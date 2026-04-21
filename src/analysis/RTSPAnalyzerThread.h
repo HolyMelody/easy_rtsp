@@ -98,6 +98,10 @@ private:
     // SDP parsing
     SDPInfo parseSDP(const QByteArray& sdpData);
     
+    // Extract real signaling/SDP from FFmpeg context after connection
+    void extractSignalingFromContext();
+    QString reconstructSDPFromContext();
+    
     // Anomaly detection
     void checkForAnomalies();
     

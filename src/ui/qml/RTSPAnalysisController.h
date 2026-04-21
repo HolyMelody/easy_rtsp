@@ -4,8 +4,15 @@
 #include <QObject>
 #include <QAbstractListModel>
 #include <QString>
+#include <QVector>
+#include <QStringList>
+#include "analysis/RTSPAnalyzerThread.h"
 
 namespace nccs::qml {
+
+class SignalingRecordModel;
+class QoSDataModel;
+class ScoreModel;
 
 class RTSPAnalysisController : public QObject {
     Q_OBJECT
@@ -13,14 +20,28 @@ class RTSPAnalysisController : public QObject {
     Q_PROPERTY(QString rtspUrl READ rtspUrl WRITE setRtspUrl NOTIFY rtspUrlChanged)
     Q_PROPERTY(bool isAnalyzing READ isAnalyzing NOTIFY isAnalyzingChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    
+    // Models for UI
+    Q_PROPERTY(SignalingRecordModel* signalingModel READ signalingModel CONSTANT)
+    Q_PROPERTY(QString sdpContent READ sdpContent NOTIFY sdpContentChanged)
+    Q_PROPERTY(QoSDataModel* qosData READ qosData CONSTANT)
+    Q_PROPERTY(ScoreModel* scoreData READ scoreData CONSTANT)
+    Q_PROPERTY(QString sequenceData READ sequenceData NOTIFY sequenceDataChanged)
 
 public:
     explicit RTSPAnalysisController(QObject* parent = nullptr);
+    ~RTSPAnalysisController() override;
 
     QString channelId() const { return m_channelId; }
     QString rtspUrl() const { return m_rtspUrl; }
     bool isAnalyzing() const { return m_isAnalyzing; }
     QString status() const { return m_status; }
+
+    SignalingRecordModel* signalingModel() const { return m_signalingModel; }
+    QString sdpContent() const { return m_sdpContent; }
+    QoSDataModel* qosData() const { return m_qosData; }
+    ScoreModel* scoreData() const { return m_scoreData; }
+    QString sequenceData() const { return m_sequenceData; }
 
 public slots:
     void setChannelId(const QString& channelId);
@@ -33,13 +54,31 @@ signals:
     void rtspUrlChanged();
     void isAnalyzingChanged();
     void statusChanged();
+    void sdpContentChanged();
+    void sequenceDataChanged();
     void analysisComplete();
 
+private slots:
+    void onSignalingRecordCaptured(const nccs::SignalingRecord& record);
+    void onSdpParsed(const nccs::SDPInfo& sdpInfo);
+    void onRtpStatsUpdated(const nccs::RTPStats& stats);
+    void onErrorOccurred(const QString& error);
+
 private:
+    void updateSequenceDiagram(const nccs::SignalingRecord& record);
+
     QString m_channelId;
     QString m_rtspUrl;
     bool m_isAnalyzing;
     QString m_status;
+
+    SignalingRecordModel* m_signalingModel;
+    QString m_sdpContent;
+    QoSDataModel* m_qosData;
+    ScoreModel* m_scoreData;
+    QString m_sequenceData;
+
+    nccs::RTSPAnalyzerThread* m_analyzerThread;
 };
 
 // Signaling record model

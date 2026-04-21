@@ -1,5 +1,6 @@
 #include "RTSPAnalysisPage.h"
 #include "ui/qt/VideoRenderWidget.h"
+#include "ui/qt/SequenceDiagramWidget.h"
 #include "ModernMessageDialog.h"
 #include "analysis/RTSPDataModels.h"
 #include "analysis/SDPParser.h"
@@ -15,6 +16,7 @@
 #include <QDateTime>
 #include <QMessageBox>
 #include <QTimer>
+#include <QScrollArea>
 #ifdef QT_WEBENGINE_AVAILABLE
 #include <QWebEngineView>
 #endif
@@ -31,9 +33,7 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     , m_videoContainer(nullptr)
     , m_analysisTabs(nullptr)
     , m_sequenceDiagramWidget(nullptr)
-#ifdef QT_WEBENGINE_AVAILABLE
-    , m_sequenceView(nullptr)
-#endif
+    , m_sequenceWidget(nullptr)
     , m_signalingViewWidget(nullptr)
     , m_sdpTranslationWidget(nullptr)
     , m_qosChartsWidget(nullptr)
@@ -62,8 +62,6 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     , m_complianceScorer(nullptr)
     , m_transportScorer(nullptr)
     , m_isAnalyzing(false)
-    , m_hasRealData(false)
-    , m_demoStartTimer(nullptr)
 {
     setupUi();
     applyModernStyle();
@@ -136,16 +134,6 @@ void RTSPAnalysisPage::onPlayClicked()
     m_sdpTranslationText->clear();
     m_statusLabel->setText(QString("Connecting to: %1").arg(url));
 
-    // Reset real data flag
-    m_hasRealData = false;
-
-    // Stop and delete old demo timer
-    if (m_demoStartTimer) {
-        m_demoStartTimer->stop();
-        m_demoStartTimer->deleteLater();
-        m_demoStartTimer = nullptr;
-    }
-
     // Start video playback
     qDebug() << "[RTSPAnalysisPage] Starting video playback and analysis thread";
     m_videoWidget->play(url);
@@ -154,16 +142,6 @@ void RTSPAnalysisPage::onPlayClicked()
     qDebug() << "[RTSPAnalysisPage] Calling m_analyzer->startAnalysis";
     m_analyzer->startAnalysis(url);
     m_isAnalyzing = true;
-
-    // Demo mode: only generate demo data if no real data arrives within 1.5 seconds
-    m_demoStartTimer = new QTimer(this);
-    m_demoStartTimer->setSingleShot(true);
-    connect(m_demoStartTimer, &QTimer::timeout, this, [this]() {
-        if (!m_hasRealData) {
-            generateDemoData();
-        }
-    });
-    m_demoStartTimer->start(1500);
 
     qDebug() << "[RTSPAnalysisPage] ===== onPlayClicked completed =====";
 }
@@ -180,140 +158,10 @@ void RTSPAnalysisPage::onPauseClicked()
     m_statusLabel->setText("已暂停");
 }
 
-void RTSPAnalysisPage::generateDemoData()
-{
-    qDebug() << "[RTSPAnalysisPage] 开始逐步生成演示数据";
-
-    // 模拟RTSP信令 - 逐步生成
-    QTimer* timer = new QTimer(this);
-    int step = 0;
-
-    connect(timer, &QTimer::timeout, this, [this, timer, step]() mutable {
-        switch (step) {
-            case 0: {
-                SignalingRecord optionsRecord;
-                optionsRecord.timestampMs = 0;
-                optionsRecord.direction = "C->S";
-                optionsRecord.method = "OPTIONS";
-                optionsRecord.statusCode = 0;
-                optionsRecord.headers["CSeq"] = "1";
-                optionsRecord.headers["User-Agent"] = "NCCS-RTSP-Analyzer";
-                emit m_analyzer->signalingRecordCaptured(optionsRecord);
-                break;
-            }
-            case 1: {
-                SignalingRecord describeRecord;
-                describeRecord.timestampMs = 50;
-                describeRecord.direction = "C->S";
-                describeRecord.method = "DESCRIBE";
-                describeRecord.statusCode = 0;
-                describeRecord.headers["CSeq"] = "2";
-                describeRecord.headers["Accept"] = "application/sdp";
-                emit m_analyzer->signalingRecordCaptured(describeRecord);
-                break;
-            }
-            case 2: {
-                SignalingRecord describeResponse;
-                describeResponse.timestampMs = 100;
-                describeResponse.direction = "S->C";
-                describeResponse.method = "DESCRIBE";
-                describeResponse.statusCode = 200;
-                describeResponse.headers["CSeq"] = "2";
-                describeResponse.headers["Content-Type"] = "application/sdp";
-
-                QString sdpData = "v=0\r\n"
-                                  "o=- 123456 2 IN IP4 127.0.0.1\r\n"
-                                  "s=RTSP Stream\r\n"
-                                  "c=IN IP4 127.0.0.1\r\n"
-                                  "t=0 0\r\n"
-                                  "m=video 0 RTP/AVP 96\r\n"
-                                  "a=rtpmap:96 H264/90000\r\n"
-                                  "a=fmtp:96 profile-level-id=42e01f\r\n"
-                                  "a=control:track1\r\n";
-                describeResponse.rawBody = sdpData.toUtf8();
-                emit m_analyzer->signalingRecordCaptured(describeResponse);
-
-                SDPInfo sdpInfo;
-                sdpInfo.version = "0";
-                sdpInfo.sessionName = "RTSP Stream";
-                sdpInfo.connectionAddr = "127.0.0.1";
-                sdpInfo.rawLines = sdpData.split("\r\n");
-
-                SDPMediaDesc videoMedia;
-                videoMedia.mediaType = "video";
-                videoMedia.payloadType = 96;
-                videoMedia.codec = "H264";
-                videoMedia.clockRate = 90000;
-                videoMedia.profileLevelId = "42e01f";
-                sdpInfo.mediaStreams.append(videoMedia);
-
-                emit m_analyzer->sdpParsed(sdpInfo);
-                break;
-            }
-            case 3: {
-                SignalingRecord setupRecord;
-                setupRecord.timestampMs = 150;
-                setupRecord.direction = "C->S";
-                setupRecord.method = "SETUP";
-                setupRecord.statusCode = 0;
-                setupRecord.headers["CSeq"] = "3";
-                setupRecord.headers["Transport"] = "RTP/AVP;unicast;client_port=5000-5001";
-                emit m_analyzer->signalingRecordCaptured(setupRecord);
-                break;
-            }
-            case 4: {
-                SignalingRecord setupResponse;
-                setupResponse.timestampMs = 200;
-                setupResponse.direction = "S->C";
-                setupResponse.method = "SETUP";
-                setupResponse.statusCode = 200;
-                setupResponse.headers["CSeq"] = "3";
-                setupResponse.headers["Transport"] = "RTP/AVP;unicast;server_port=5000-5001";
-                emit m_analyzer->signalingRecordCaptured(setupResponse);
-                break;
-            }
-            case 5: {
-                SignalingRecord playRecord;
-                playRecord.timestampMs = 250;
-                playRecord.direction = "C->S";
-                playRecord.method = "PLAY";
-                playRecord.statusCode = 0;
-                playRecord.headers["CSeq"] = "4";
-                playRecord.headers["Session"] = "123456";
-                emit m_analyzer->signalingRecordCaptured(playRecord);
-                break;
-            }
-            case 6: {
-                SignalingRecord playResponse;
-                playResponse.timestampMs = 300;
-                playResponse.direction = "S->C";
-                playResponse.method = "PLAY";
-                playResponse.statusCode = 200;
-                playResponse.headers["CSeq"] = "4";
-                playResponse.headers["Session"] = "123456";
-                emit m_analyzer->signalingRecordCaptured(playResponse);
-
-                timer->stop();
-                timer->deleteLater();
-                qDebug() << "[RTSPAnalysisPage] 演示数据生成完成";
-                return;
-            }
-        }
-        step++;
-    });
-
-    timer->start(500);  // 每500毫秒生成一条数据
-}
 
 void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 {
     qDebug() << "[RTSPAnalysisPage] onSignalingRecordCaptured called, method:" << record.method << "statusCode:" << record.statusCode;
-    m_hasRealData = true;
-    if (m_demoStartTimer) {
-        m_demoStartTimer->stop();
-        m_demoStartTimer->deleteLater();
-        m_demoStartTimer = nullptr;
-    }
     addSignalingToTable(record);
     updateSequenceDiagram();
     updateScores();
@@ -468,41 +316,14 @@ void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
 
 void RTSPAnalysisPage::updateSequenceDiagram()
 {
-#ifdef QT_WEBENGINE_AVAILABLE
-    if (!m_sequenceView || !m_analyzer) return;
+    if (!m_sequenceWidget || !m_analyzer) return;
 
     QVector<SignalingRecord> records = m_analyzer->getSignalingRecords();
-    QString mermaidScript = generateMermaidScript(records);
-    
-    QString html = QString(R"(
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
-            <script>
-                mermaid.initialize({ startOnLoad: true, theme: 'default' });
-                function updateDiagram(code) {
-                    const element = document.getElementById('diagram');
-                    element.removeAttribute('data-processed');
-                    element.innerHTML = code;
-                    mermaid.run({ nodes: [element] });
-                }
-            </script>
-            <style>
-                body { background-color: #FAFAFA; margin: 0; padding: 20px; font-family: sans-serif; }
-                #diagram { width: 100%%; }
-            </style>
-        </head>
-        <body>
-            <div id="diagram" class="mermaid">
-                %1
-            </div>
-        </body>
-        </html>
-    )").arg(mermaidScript);
+    m_sequenceWidget->setRecords(records);
 
-    m_sequenceView->setHtml(html);
-#endif
+    // Dynamically adjust minimum height based on record count
+    int minH = qMax(400, 60 + records.size() * 48 + 40);
+    m_sequenceWidget->setMinimumHeight(minH);
 }
 
 QString RTSPAnalysisPage::generateMermaidScript(const QVector<SignalingRecord>& records)
@@ -696,25 +517,21 @@ void RTSPAnalysisPage::setupAnalysisArea()
 
 void RTSPAnalysisPage::setupSequenceDiagramArea()
 {
-    qDebug() << "[RTSPAnalysisPage] Setting up sequence diagram area";
+    qDebug() << "[RTSPAnalysisPage] Setting up sequence diagram area (QPainter)";
     m_sequenceDiagramWidget = new QWidget(this);
     auto* layout = new QVBoxLayout(m_sequenceDiagramWidget);
     layout->setContentsMargins(10, 10, 10, 10);
 
-#ifdef QT_WEBENGINE_AVAILABLE
-    qDebug() << "[RTSPAnalysisPage] QtWebEngine available, creating QWebEngineView";
-    m_sequenceView = new QWebEngineView(m_sequenceDiagramWidget);
-    layout->addWidget(m_sequenceView);
+    // Use scroll area for the sequence diagram
+    auto* scrollArea = new QScrollArea(m_sequenceDiagramWidget);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setStyleSheet("QScrollArea { border: none; background: #FFFFFF; }");
 
-    // Initial empty state
-    updateSequenceDiagram();
-#else
-    qDebug() << "[RTSPAnalysisPage] QtWebEngine not available, showing placeholder";
-    auto* placeholder = new QLabel("序列图区域\n\n(提示: QtWebEngine 未安装，无法显示 Mermaid 交互图)\n后续将支持 QPainter 静态图显示", m_sequenceDiagramWidget);
-    placeholder->setAlignment(Qt::AlignCenter);
-    placeholder->setStyleSheet("color: #666666; font-size: 14px;");
-    layout->addWidget(placeholder);
-#endif
+    m_sequenceWidget = new SequenceDiagramWidget(scrollArea);
+    m_sequenceWidget->setMinimumHeight(400);
+    scrollArea->setWidget(m_sequenceWidget);
+
+    layout->addWidget(scrollArea);
     qDebug() << "[RTSPAnalysisPage] Sequence diagram area setup complete";
 }
 

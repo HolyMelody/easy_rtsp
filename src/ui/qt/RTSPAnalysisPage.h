@@ -31,6 +31,7 @@ class SDPParser;
 class SDPTranslator;
 class ComplianceScorer;
 class TransportHealthScorer;
+class SequenceDiagramWidget;
 
 class RTSPAnalysisPage : public QWidget
 {
@@ -89,9 +90,7 @@ private:
     // Analysis tabs
     QTabWidget* m_analysisTabs;
     QWidget* m_sequenceDiagramWidget;
-#ifdef QT_WEBENGINE_AVAILABLE
-    QWebEngineView* m_sequenceView;
-#endif
+    SequenceDiagramWidget* m_sequenceWidget;
     QWidget* m_signalingViewWidget;
     QWidget* m_sdpTranslationWidget;
     QWidget* m_qosChartsWidget;
@@ -138,10 +137,6 @@ private:
     
     // Session state
     bool m_isAnalyzing;
-
-    // Demo data control
-    bool m_hasRealData;
-    QTimer* m_demoStartTimer;
 };
 
 } // namespace nccs

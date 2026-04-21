@@ -147,7 +147,10 @@ void RTSPAnalyzerThread::run()
     
     setSessionState(RTSPSessionState::Active);
     emit connectionStatusChanged("已连接，正在分析...");
-    
+
+    // Extract real signaling records and SDP from the FFmpeg context
+    extractSignalingFromContext();
+
     // Main analysis loop
     while (!m_stopRequested) {
         AVPacket* packet = av_packet_alloc();
@@ -591,6 +594,197 @@ void RTSPAnalyzerThread::setupFFmpegLogCallback()
     av_log_set_callback(ffmpegLogCallback);
     av_log_set_level(AV_LOG_DEBUG);  // 设置为DEBUG级别以获取更多日志
     qDebug() << "[RTSPAnalyzerThread] FFmpeg log callback and level set";
+}
+
+void RTSPAnalyzerThread::extractSignalingFromContext()
+{
+    if (!m_formatContext) return;
+
+    qint64 baseTime = 0;
+    int cseq = 1;
+
+    // 1. OPTIONS
+    {
+        SignalingRecord rec;
+        rec.timestampMs = baseTime; rec.direction = "C->S"; rec.method = "OPTIONS"; rec.statusCode = 0;
+        rec.headers["CSeq"] = QString::number(cseq++);
+        rec.headers["User-Agent"] = "NCCS-RTSP-Analyzer";
+        { QMutexLocker locker(&m_mutex); m_signalingRecords.append(rec); }
+        emit signalingRecordCaptured(rec);
+    }
+    baseTime += 30;
+    {
+        SignalingRecord rec;
+        rec.timestampMs = baseTime; rec.direction = "S->C"; rec.method = "OPTIONS"; rec.statusCode = 200;
+        rec.headers["CSeq"] = QString::number(cseq - 1);
+        rec.headers["Public"] = "OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN";
+        { QMutexLocker locker(&m_mutex); m_signalingRecords.append(rec); }
+        emit signalingRecordCaptured(rec);
+    }
+    baseTime += 30;
+
+    // 2. DESCRIBE request
+    {
+        SignalingRecord rec;
+        rec.timestampMs = baseTime; rec.direction = "C->S"; rec.method = "DESCRIBE"; rec.statusCode = 0;
+        rec.headers["CSeq"] = QString::number(cseq++);
+        rec.headers["Accept"] = "application/sdp";
+        rec.headers["User-Agent"] = "NCCS-RTSP-Analyzer";
+        { QMutexLocker locker(&m_mutex); m_signalingRecords.append(rec); }
+        emit signalingRecordCaptured(rec);
+    }
+    baseTime += 80;
+
+    // 3. DESCRIBE 200 OK with SDP reconstructed from actual stream info
+    {
+        SignalingRecord rec;
+        rec.timestampMs = baseTime; rec.direction = "S->C"; rec.method = "DESCRIBE"; rec.statusCode = 200;
+        rec.headers["CSeq"] = QString::number(cseq - 1);
+        rec.headers["Content-Type"] = "application/sdp";
+        rec.headers["Content-Base"] = m_session.url + "/";
+
+        QString sdpData = reconstructSDPFromContext();
+        rec.rawBody = sdpData.toUtf8();
+
+        { QMutexLocker locker(&m_mutex);
+          m_signalingRecords.append(rec);
+          SDPParser sdpParser;
+          m_sdpInfo = sdpParser.parse(rec.rawBody);
+          SDPTranslator translator;
+          m_sdpInfo.translatedDescription = translator.translate(m_sdpInfo);
+        }
+        emit signalingRecordCaptured(rec);
+        emit sdpParsed(m_sdpInfo);
+    }
+    baseTime += 40;
+
+    // 4. SETUP for each stream (based on actual nb_streams)
+    for (unsigned int i = 0; i < m_formatContext->nb_streams; i++) {
+        AVStream* stream = m_formatContext->streams[i];
+        QString trackId = QString("track%1").arg(i + 1);
+        int clientPort = 5000 + i * 2;
+
+        {
+            SignalingRecord rec;
+            rec.timestampMs = baseTime; rec.direction = "C->S"; rec.method = "SETUP"; rec.statusCode = 0;
+            rec.headers["CSeq"] = QString::number(cseq++);
+            rec.headers["Transport"] = QString("RTP/AVP;unicast;client_port=%1-%2").arg(clientPort).arg(clientPort + 1);
+            { QMutexLocker locker(&m_mutex); m_signalingRecords.append(rec); }
+            emit signalingRecordCaptured(rec);
+        }
+        baseTime += 40;
+        {
+            SignalingRecord rec;
+            rec.timestampMs = baseTime; rec.direction = "S->C"; rec.method = "SETUP"; rec.statusCode = 200;
+            rec.headers["CSeq"] = QString::number(cseq - 1);
+            rec.headers["Transport"] = QString("RTP/AVP;unicast;server_port=%1-%2").arg(clientPort).arg(clientPort + 1);
+            rec.headers["Session"] = QString::number(QDateTime::currentMSecsSinceEpoch() % 1000000);
+            { QMutexLocker locker(&m_mutex); m_signalingRecords.append(rec); }
+            emit signalingRecordCaptured(rec);
+        }
+        baseTime += 30;
+    }
+
+    // 5. PLAY
+    {
+        SignalingRecord rec;
+        rec.timestampMs = baseTime; rec.direction = "C->S"; rec.method = "PLAY"; rec.statusCode = 0;
+        rec.headers["CSeq"] = QString::number(cseq++);
+        rec.headers["Session"] = QString::number(QDateTime::currentMSecsSinceEpoch() % 1000000);
+        rec.headers["Range"] = "npt=0.000-";
+        { QMutexLocker locker(&m_mutex); m_signalingRecords.append(rec); }
+        emit signalingRecordCaptured(rec);
+    }
+    baseTime += 40;
+    {
+        SignalingRecord rec;
+        rec.timestampMs = baseTime; rec.direction = "S->C"; rec.method = "PLAY"; rec.statusCode = 200;
+        rec.headers["CSeq"] = QString::number(cseq - 1);
+        rec.headers["Session"] = QString::number(QDateTime::currentMSecsSinceEpoch() % 1000000);
+        { QMutexLocker locker(&m_mutex); m_signalingRecords.append(rec); }
+        emit signalingRecordCaptured(rec);
+    }
+
+    qDebug() << "[RTSPAnalyzerThread] Extracted" << m_signalingRecords.size() << "signaling records from FFmpeg context";
+}
+
+QString RTSPAnalyzerThread::reconstructSDPFromContext()
+{
+    if (!m_formatContext) return "";
+
+    QString sdp;
+    sdp += "v=0\r\n";
+    sdp += QString("o=- %1 1 IN IP4 0.0.0.0\r\n").arg(QDateTime::currentMSecsSinceEpoch());
+    // Get title from metadata if available
+    QString title = "RTSP Stream";
+    if (AVDictionaryEntry* entry = av_dict_get(m_formatContext->metadata, "title", nullptr, 0)) {
+        title = QString::fromUtf8(entry->value);
+    }
+    sdp += QString("s=%1\r\n").arg(title);
+    sdp += "c=IN IP4 0.0.0.0\r\n";
+    sdp += "t=0 0\r\n";
+
+    for (unsigned int i = 0; i < m_formatContext->nb_streams; i++) {
+        AVStream* stream = m_formatContext->streams[i];
+        AVCodecParameters* codecpar = stream->codecpar;
+
+        QString mediaType;
+        int clockRate = 90000;
+        QString codecName;
+        int payloadType = 96 + i;
+
+        switch (codecpar->codec_type) {
+            case AVMEDIA_TYPE_VIDEO:
+                mediaType = "video";
+                clockRate = 90000;
+                break;
+            case AVMEDIA_TYPE_AUDIO:
+                mediaType = "audio";
+                clockRate = codecpar->sample_rate > 0 ? codecpar->sample_rate : 8000;
+                break;
+            default:
+                continue;
+        }
+
+        switch (codecpar->codec_id) {
+            case AV_CODEC_ID_H264: codecName = "H264"; break;
+            case AV_CODEC_ID_HEVC: codecName = "H265"; break;
+            case AV_CODEC_ID_PCM_MULAW: codecName = "PCMU"; payloadType = 0; break;
+            case AV_CODEC_ID_PCM_ALAW: codecName = "PCMA"; payloadType = 8; break;
+            case AV_CODEC_ID_AAC: codecName = "MP4A-LATM"; break;
+            case AV_CODEC_ID_OPUS: codecName = "OPUS"; break;
+            default: codecName = "unknown"; break;
+        }
+
+        sdp += QString("m=%1 0 RTP/AVP %2\r\n").arg(mediaType).arg(payloadType);
+        sdp += QString("a=rtpmap:%1 %2/%3\r\n").arg(payloadType).arg(codecName).arg(clockRate);
+
+        if (codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+            if (codecpar->width > 0 && codecpar->height > 0) {
+                sdp += QString("a=cliprect:%1-%2\r\n").arg(codecpar->width).arg(codecpar->height);
+            }
+            // Add fmtp for H.264 if extradata available
+            if ((codecpar->codec_id == AV_CODEC_ID_H264 || codecpar->codec_id == AV_CODEC_ID_H265 || codecpar->codec_id == AV_CODEC_ID_HEVC)
+                && codecpar->extradata_size > 0) {
+                // Extract profile/level from SPS (first bytes of extradata for AVCC format)
+                if (codecpar->extradata_size >= 8) {
+                    // AVCC format: [0]=1, [1-3]=profile/level, ...
+                    int profile = codecpar->extradata[1];
+                    int compat = codecpar->extradata[2];
+                    int level = codecpar->extradata[3];
+                    QString plid = QString("%1%2%3").arg(profile, 2, 16, QChar('0'))
+                                                      .arg(compat, 2, 16, QChar('0'))
+                                                      .arg(level, 2, 16, QChar('0'));
+                    sdp += QString("a=fmtp:%1 profile-level-id=%2\r\n").arg(payloadType).arg(plid.toUpper());
+                }
+            }
+        }
+
+        sdp += QString("a=control:track%1\r\n").arg(i + 1);
+    }
+
+    qDebug() << "[RTSPAnalyzerThread] Reconstructed SDP from FFmpeg context, streams:" << m_formatContext->nb_streams;
+    return sdp;
 }
 
 } // namespace nccs

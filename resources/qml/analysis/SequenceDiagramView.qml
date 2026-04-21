@@ -27,13 +27,25 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            background: Rectangle {
-                color: "#16162a"
-                radius: 4
+            property bool isLoaded: false
+
+            onLoadingChanged: {
+                if (loadRequest.status === WebEngineView.LoadSucceededStatus) {
+                    isLoaded = true;
+                    if (root.sequenceData !== "") {
+                        updateDiagram();
+                    }
+                }
+            }
+
+            function updateDiagram() {
+                if (isLoaded) {
+                    var html = generateMermaidHtml(root.sequenceData);
+                    loadHtml(html);
+                }
             }
 
             Component.onCompleted: {
-                // Initialize with mermaid.js
                 loadHtml(generateMermaidHtml(root.sequenceData || "sequenceDiagram\n    participant Client\n    participant Server\n    Note over Client,Server: 等待捕获信令..."))
             }
         }
@@ -41,7 +53,7 @@ Rectangle {
         Connections {
             target: root
             function onSequenceDataChanged() {
-                webEngineView.loadHtml(generateMermaidHtml(root.sequenceData))
+                webEngineView.updateDiagram()
             }
         }
     }
