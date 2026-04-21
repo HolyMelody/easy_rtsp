@@ -1,6 +1,8 @@
 #include "RTSPAnalyzerThread.h"
 #include "analysis/RTSPHeaderParser.h"
 #include "analysis/SDPParser.h"
+#include "analysis/SDPTranslator.h"
+#include "analysis/RTCPParser.h"
 #include <QDebug>
 #include <QDateTime>
 #include <QRegularExpression>
@@ -10,6 +12,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/opt.h>
 #include <libavutil/mem.h>
+#include <libavutil/log.h>
 }
 
 namespace nccs {
@@ -28,6 +31,9 @@ RTSPAnalyzerThread::RTSPAnalyzerThread(QObject* parent)
     , m_formatContext(nullptr)
     , m_customAvio(nullptr)
     , m_sessionStartTimeMs(0)
+    , m_lastRTCPNTPSeconds(0)
+    , m_lastRTCPNTPFraction(0)
+    , m_hasReceivedRTCP(false)
 {
 }
 
@@ -39,11 +45,14 @@ RTSPAnalyzerThread::~RTSPAnalyzerThread()
 
 void RTSPAnalyzerThread::startAnalysis(const QString& url)
 {
+    qDebug() << "[RTSPAnalyzerThread] Starting analysis for:" << url;
+    
     QMutexLocker locker(&m_mutex);
     
     if (m_running) {
-        qWarning() << "Analysis already running";
-        return;
+        qDebug() << "[RTSPAnalyzerThread] Analysis already running, stopping first";
+        stopAnalysis();
+        wait();
     }
     
     m_session.url = url;
@@ -55,10 +64,19 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
     m_rtpStats = RTPStats();
     m_anomalies.clear();
     m_reassemblyBuffer.clear();
+    m_lastRTCPNTPSeconds = 0;
+    m_lastRTCPNTPFraction = 0;
+    m_hasReceivedRTCP = false;
+    m_logBuffer.clear();
+    
+    qDebug() << "[RTSPAnalyzerThread] Setting up FFmpeg log callback for RTSP signaling interception";
+    // Setup FFmpeg log callback to intercept RTSP signaling
+    setupFFmpegLogCallback();
     
     m_running = true;
     m_stopRequested = false;
     
+    qDebug() << "[RTSPAnalyzerThread] Starting analysis thread";
     start();
 }
 
@@ -67,6 +85,9 @@ void RTSPAnalyzerThread::stopAnalysis()
     QMutexLocker locker(&m_mutex);
     m_stopRequested = true;
     m_waitCondition.wakeAll();
+    
+    // Reset FFmpeg log callback
+    av_log_set_callback(nullptr);
 }
 
 RTSPSession RTSPAnalyzerThread::getSessionInfo() const
@@ -161,20 +182,24 @@ void RTSPAnalyzerThread::run()
 bool RTSPAnalyzerThread::openFFmpegContext(const QString& url)
 {
     qDebug() << "[RTSPAnalyzerThread] Opening FFmpeg context for:" << url;
-    
+
     m_formatContext = avformat_alloc_context();
-    if (!m_formatContext) return false;
+    if (!m_formatContext) {
+        qDebug() << "[RTSPAnalyzerThread] Failed to allocate format context";
+        return false;
+    }
 
     AVDictionary* options = nullptr;
-    av_dict_set(&options, "rtsp_transport", "tcp", 0); // 强制TCP便于信令拦截
+    av_dict_set(&options, "rtsp_transport", "udp", 0); // UDP传输以准确统计丢包
     av_dict_set(&options, "stimeout", "5000000", 0);   // 5s timeout
     av_dict_set(&options, "user_agent", "NCCS-RTSP-Analyzer", 0);
 
     // FFmpeg 并不直接支持在 RTSP 协议层注入自定义 AVIO 来拦截信令
-    // 这里的“拦截”通过 FFmpeg 的日志系统或者特定的封装层实现更稳。
+    // 这里的"拦截"通过 FFmpeg 的日志系统或者特定的封装层实现更稳。
     // 但在 P0 阶段，我们先尝试通过正常的 avformat_open_input 流程，
     // 并通过 RTSPAnalyzerThread 内部解析信令。
-    
+
+    qDebug() << "[RTSPAnalyzerThread] Calling avformat_open_input";
     int ret = avformat_open_input(&m_formatContext, url.toStdString().c_str(), nullptr, &options);
     av_dict_free(&options);
 
@@ -182,15 +207,19 @@ bool RTSPAnalyzerThread::openFFmpegContext(const QString& url)
         char errBuf[128];
         av_strerror(ret, errBuf, sizeof(errBuf));
         qWarning() << "[RTSPAnalyzerThread] Failed to open input:" << errBuf;
+        emit errorOccurred(QString("无法打开RTSP连接: %1").arg(errBuf));
         return false;
     }
 
+    qDebug() << "[RTSPAnalyzerThread] avformat_open_input success, calling avformat_find_stream_info";
     ret = avformat_find_stream_info(m_formatContext, nullptr);
     if (ret < 0) {
         qWarning() << "[RTSPAnalyzerThread] Failed to find stream info";
+        emit errorOccurred("无法获取流信息");
         return false;
     }
 
+    qDebug() << "[RTSPAnalyzerThread] Stream info found successfully";
     m_session.connectTime = QDateTime::currentDateTime();
     return true;
 }
@@ -246,12 +275,16 @@ void RTSPAnalyzerThread::reassembleRTSPMessage(const QByteArray& data)
 
 void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message)
 {
-    qDebug() << "[RTSPAnalyzerThread] Caught RTSP Message:" << message.size();
-    
+    qDebug() << "[RTSPAnalyzerThread] Processing complete RTSP message, size:" << message.size();
+
     RTSPHeaderParser parser;
     SignalingRecord record = parser.parseMessage(message);
     record.timestampMs = QDateTime::currentMSecsSinceEpoch() - m_sessionStartTimeMs;
-    
+
+    qDebug() << "[RTSPAnalyzerThread] Parsed signaling record - method:" << record.method
+             << "statusCode:" << record.statusCode
+             << "headers count:" << record.headers.size();
+
     {
         QMutexLocker locker(&m_mutex);
         m_signalingRecords.append(record);
@@ -259,22 +292,142 @@ void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message)
             m_signalingRecords.removeFirst();
         }
 
-        // 如果包含 SDP，触发 SDP 解析
-        if (record.headers.contains("Content-Type") && 
+        // 如果包含 SDP，触发 SDP 解析和翻译
+        if (record.headers.contains("Content-Type") &&
             record.headers["Content-Type"].contains("application/sdp")) {
+            qDebug() << "[RTSPAnalyzerThread] Message contains SDP, parsing and translating...";
             SDPParser sdpParser;
             m_sdpInfo = sdpParser.parse(record.rawBody);
+
+            // SDP 翻译
+            SDPTranslator translator;
+            QString translatedSDP = translator.translate(m_sdpInfo);
+
+            qDebug() << "[RTSPAnalyzerThread] SDP translation completed, length:" << translatedSDP.length();
+
+            // 将翻译结果保存到 SDPInfo
+            m_sdpInfo.translatedDescription = translatedSDP;
+
             emit sdpParsed(m_sdpInfo);
         }
     }
 
+    qDebug() << "[RTSPAnalyzerThread] Emitting signalingRecordCaptured signal";
     emit signalingRecordCaptured(record);
+}
+
+void RTSPAnalyzerThread::processRTCPPacket(const uint8_t* data, int size)
+{
+    QMutexLocker locker(&m_mutex);
+    m_hasReceivedRTCP = true;
+    
+    RTCPParser parser;
+    QByteArray rtcpData = QByteArray(reinterpret_cast<const char*>(data), size);
+    
+    // 解析复合RTCP包
+    QVector<RTCPPacket> packets = parser.parseCompound(rtcpData);
+    
+    for (const RTCPPacket& packet : packets) {
+        if (!packet.isValid) {
+            continue;
+        }
+        
+        if (packet.type == RTCPPacketType::SR) {
+            // 处理Sender Report
+            const RTCPSenderReport& sr = packet.sr;
+            
+            // 保存NTP时间戳用于RTT计算
+            m_lastRTCPNTPSeconds = static_cast<uint32_t>(sr.ntpTimestamp >> 32);
+            m_lastRTCPNTPFraction = static_cast<uint32_t>(sr.ntpTimestamp & 0xFFFFFFFF);
+            
+            // 更新发送端统计
+            // 注意：SR中的packetCount和octetCount是发送端的累计值
+            // 可以用于计算发送端的发送速率
+            
+            qDebug() << "[RTCP] SR received - SSRC:" << sr.ssrc
+                     << "NTP:" << sr.ntpTimestamp
+                     << "RTP TS:" << sr.rtpTimestamp
+                     << "Packets:" << sr.packetCount
+                     << "Octets:" << sr.octetCount;
+            
+            // 如果有report blocks，可以计算接收端反馈的RTT
+            for (int i = 0; i < sr.ssrcList.size(); i++) {
+                uint32_t lsr = sr.lsr[i];
+                uint32_t dlsr = sr.dlsr[i];
+                
+                if (lsr != 0 && dlsr != 0) {
+                    // 计算RTT
+                    uint64_t currentNTP = (static_cast<uint64_t>(m_lastRTCPNTPSeconds) << 32) | m_lastRTCPNTPFraction;
+                    double rtt = RTCPParser::calculateRTT(currentNTP, lsr, dlsr);
+                    m_rtpStats.rttMs = rtt;
+                    
+                    qDebug() << "[RTCP] RTT calculated:" << rtt << "ms";
+                }
+            }
+        }
+        else if (packet.type == RTCPPacketType::RR) {
+            // 处理Receiver Report
+            const RTCPReceiverReport& rr = packet.rr;
+            
+            qDebug() << "[RTCP] RR received - SSRC:" << rr.ssrc;
+            
+            // 使用RTCP RR的丢包率更新统计（比RTP序列号检测更准确）
+            for (int i = 0; i < rr.ssrcList.size(); i++) {
+                uint8_t fractionLost = rr.fractionLost[i];
+                uint32_t cumulativeLost = rr.cumulativeLost[i];
+                uint32_t jitter = rr.jitter[i];
+                
+                // 转换为百分比
+                double lossRate = RTCPParser::fractionLostToPercentage(fractionLost);
+                
+                // 更新丢包统计
+                if (cumulativeLost > 0) {
+                    m_rtpStats.lostPackets = cumulativeLost;
+                }
+                
+                // 更新抖动（RTCP的抖动单位是时钟速率，需要转换）
+                // 假设90kHz时钟，转换为毫秒
+                if (jitter > 0) {
+                    m_rtpStats.jitterMs = jitter / 90.0;
+                }
+                
+                qDebug() << "[RTCP] Report block" << i
+                         << "- Fraction lost:" << fractionLost
+                         << "(" << lossRate << "%)"
+                         << "- Cumulative lost:" << cumulativeLost
+                         << "- Jitter:" << jitter
+                         << "- LSR:" << rr.lsr[i]
+                         << "- DLSR:" << rr.dlsr[i];
+            }
+        }
+        else if (packet.type == RTCPPacketType::SDES) {
+            // 处理Source Description
+            qDebug() << "[RTCP] SDES received - SSRC:" << packet.sdes.ssrc;
+        }
+        else if (packet.type == RTCPPacketType::BYE) {
+            // 处理Goodbye
+            qDebug() << "[RTCP] BYE received - SSRC count:" << packet.bye.ssrcList.size();
+        }
+    }
 }
 
 void RTSPAnalyzerThread::processRTPPacket(const uint8_t* data, int size)
 {
     // 简易 RTP 指标提取
     if (size < 12) return;
+    
+    // 检查是否为 RTCP 包（RTP 和 RTCP 在同一个端口，通过版本号区分）
+    // RTP: Version 2, PT < 128 (bit 7 = 0)
+    // RTCP: Version 2, PT >= 128 (bit 7 = 1) or PT in range 200-207
+    uint8_t firstByte = data[0];
+    uint8_t version = (firstByte >> 6) & 0x03;
+    uint8_t payloadType = data[1];
+    
+    if (version == 2 && (payloadType >= 200 && payloadType <= 207)) {
+        // RTCP 包
+        processRTCPPacket(data, size);
+        return;
+    }
 
     QMutexLocker locker(&m_mutex);
     m_rtpStats.totalPackets++;
@@ -374,5 +527,60 @@ void RTSPAnalyzerThread::setSessionState(RTSPSessionState state)
 int RTSPAnalyzerThread::avioReadCallback(void* opaque, uint8_t* buf, int buf_size) { return 0; }
 int RTSPAnalyzerThread::avioWriteCallback(void* opaque, uint8_t* buf, int buf_size) { return 0; }
 int64_t RTSPAnalyzerThread::avioSeekCallback(void* opaque, int64_t offset, int whence) { return -1; }
+
+void RTSPAnalyzerThread::ffmpegLogCallback(void* ptr, int level, const char* fmt, va_list vl)
+{
+    static int callCount = 0;
+    callCount++;
+
+    // Log every 100 calls to avoid spam
+    if (callCount % 100 == 0) {
+        qDebug() << "[RTSPAnalyzerThread] FFmpeg log callback called, count:" << callCount << "level:" << level;
+    }
+
+    // Only process info/debug level logs which contain RTSP signaling
+    if (level > AV_LOG_INFO) {
+        return;
+    }
+
+    char buf[1024];
+    vsnprintf(buf, sizeof(buf), fmt, vl);
+
+    // Check if this log contains RTSP signaling
+    QString logMsg = QString::fromUtf8(buf);
+
+    if (logMsg.contains("RTSP") ||
+        logMsg.contains("OPTIONS") ||
+        logMsg.contains("DESCRIBE") ||
+        logMsg.contains("SETUP") ||
+        logMsg.contains("PLAY") ||
+        logMsg.contains("Content-Type: application/sdp")) {
+
+        qDebug() << "[RTSPAnalyzerThread] FFmpeg Log (RTSP signaling):" << logMsg.trimmed();
+
+        RTSPAnalyzerThread* thread = static_cast<RTSPAnalyzerThread*>(ptr);
+        if (thread) {
+            thread->m_logBuffer.append(logMsg.toUtf8());
+
+            // Try to extract complete RTSP message
+            if (logMsg.contains("\r\n\r\n") || logMsg.contains("\n\n")) {
+                QByteArray message = thread->m_logBuffer;
+                thread->m_logBuffer.clear();
+
+                qDebug() << "[RTSPAnalyzerThread] Extracted complete RTSP message, size:" << message.size();
+                // Process the RTSP message
+                thread->processCompleteMessage(message);
+            }
+        }
+    }
+}
+
+void RTSPAnalyzerThread::setupFFmpegLogCallback()
+{
+    qDebug() << "[RTSPAnalyzerThread] Setting up FFmpeg log callback";
+    av_log_set_callback(ffmpegLogCallback);
+    av_log_set_level(AV_LOG_DEBUG);  // 设置为DEBUG级别以获取更多日志
+    qDebug() << "[RTSPAnalyzerThread] FFmpeg log callback and level set";
+}
 
 } // namespace nccs

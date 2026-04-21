@@ -8,7 +8,49 @@ SDPParser::SDPParser()
     : m_warnings()
     , m_inMediaSection(false)
     , m_currentMedia(nullptr)
+    , m_maxLineCount(1000)      // Default 1000 lines
+    , m_parseTimeoutMs(5000)   // Default 5 seconds
+    , m_didTimeout(false)
 {
+}
+
+void SDPParser::setMaxLineCount(int maxLines)
+{
+    if (maxLines > 0) {
+        m_maxLineCount = maxLines;
+    }
+}
+
+int SDPParser::getMaxLineCount() const
+{
+    return m_maxLineCount;
+}
+
+void SDPParser::setParseTimeout(int timeoutMs)
+{
+    if (timeoutMs > 0) {
+        m_parseTimeoutMs = timeoutMs;
+    }
+}
+
+int SDPParser::getParseTimeout() const
+{
+    return m_parseTimeoutMs;
+}
+
+bool SDPParser::didTimeout() const
+{
+    return m_didTimeout;
+}
+
+bool SDPParser::checkTimeout()
+{
+    if (m_parseTimer.elapsed() > m_parseTimeoutMs) {
+        m_didTimeout = true;
+        qWarning() << "SDP parse timeout after" << m_parseTimer.elapsed() << "ms";
+        return true;
+    }
+    return false;
 }
 
 SDPInfo SDPParser::parse(const QString& sdpContent)
@@ -17,11 +59,28 @@ SDPInfo SDPParser::parse(const QString& sdpContent)
     m_warnings.clear();
     m_inMediaSection = false;
     m_currentMedia = nullptr;
+    m_didTimeout = false;
+    m_parseTimer.start();
     
     QStringList lines = sdpContent.split('\n', Qt::SkipEmptyParts);
+    
+    // Check line count limit
+    if (lines.size() > m_maxLineCount) {
+        qWarning() << "SDP has too many lines:" << lines.size() << "(max:" << m_maxLineCount << ")";
+        addWarning("SDP exceeds maximum line count, truncating");
+        lines = lines.mid(0, m_maxLineCount);
+    }
+    
     info.rawLines = lines;
     
+    int lineIndex = 0;
     for (const QString& line : lines) {
+        lineIndex++;
+        
+        if (checkTimeout()) {
+            return info;
+        }
+        
         QString trimmed = line.trimmed();
         
         if (trimmed.isEmpty()) {

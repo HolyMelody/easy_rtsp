@@ -3,6 +3,7 @@
 #include <QString>
 #include <QStringList>
 #include <QMap>
+#include <QElapsedTimer>
 #include "analysis/RTSPDataModels.h"
 
 namespace nccs {
@@ -12,6 +13,14 @@ class SDPParser
 public:
     SDPParser();
     ~SDPParser() = default;
+    
+    // Set maximum line count (default 1000)
+    void setMaxLineCount(int maxLines);
+    int getMaxLineCount() const;
+    
+    // Set parse timeout in milliseconds (default 5000ms)
+    void setParseTimeout(int timeoutMs);
+    int getParseTimeout() const;
     
     // Parse SDP content into structured SDPInfo
     SDPInfo parse(const QString& sdpContent);
@@ -24,6 +33,9 @@ public:
     
     // Check if parsing had warnings
     bool hasWarnings() const;
+    
+    // Check if last parse timed out
+    bool didTimeout() const;
 
 private:
     // Parse individual SDP lines
@@ -44,6 +56,7 @@ private:
     void addWarning(const QString& warning);
     QString getDefaultValueForMissingField(const QString& fieldName);
     bool isStandardAttribute(const QString& attrName);
+    bool checkTimeout();
     
     // Codec parsing
     QString parseCodecFromRtpMap(const QString& rtpMap);
@@ -54,6 +67,10 @@ private:
     QStringList m_warnings;
     bool m_inMediaSection;
     SDPMediaDesc* m_currentMedia;
+    int m_maxLineCount;      // Default 1000 lines
+    int m_parseTimeoutMs;    // Default 5000ms
+    bool m_didTimeout;
+    QElapsedTimer m_parseTimer;
 };
 
 } // namespace nccs

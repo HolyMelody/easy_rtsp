@@ -70,6 +70,7 @@ private:
     void updateQoSDisplay(const RTPStats& stats);
     void updateSequenceDiagram();
     QString generateMermaidScript(const QVector<SignalingRecord>& records);
+    void generateDemoData();
     
     // Scoring
     void updateScores();

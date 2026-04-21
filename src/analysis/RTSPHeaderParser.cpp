@@ -5,7 +5,49 @@
 namespace nccs {
 
 RTSPHeaderParser::RTSPHeaderParser()
+    : m_maxMessageSize(65536)  // 64KB
+    , m_parseTimeoutMs(5000)   // 5 seconds
+    , m_didTimeout(false)
 {
+}
+
+void RTSPHeaderParser::setMaxMessageSize(int maxSize)
+{
+    if (maxSize > 0) {
+        m_maxMessageSize = maxSize;
+    }
+}
+
+int RTSPHeaderParser::getMaxMessageSize() const
+{
+    return m_maxMessageSize;
+}
+
+void RTSPHeaderParser::setParseTimeout(int timeoutMs)
+{
+    if (timeoutMs > 0) {
+        m_parseTimeoutMs = timeoutMs;
+    }
+}
+
+int RTSPHeaderParser::getParseTimeout() const
+{
+    return m_parseTimeoutMs;
+}
+
+bool RTSPHeaderParser::didTimeout() const
+{
+    return m_didTimeout;
+}
+
+bool RTSPHeaderParser::checkTimeout()
+{
+    if (m_parseTimer.elapsed() > m_parseTimeoutMs) {
+        m_didTimeout = true;
+        qWarning() << "RTSP parse timeout after" << m_parseTimer.elapsed() << "ms";
+        return true;
+    }
+    return false;
 }
 
 bool RTSPHeaderParser::parseRequestLine(const QString& line, QString& method, QString& url, QString& version)
@@ -49,6 +91,10 @@ QMap<QString, QString> RTSPHeaderParser::parseHeaders(const QStringList& lines)
     QMap<QString, QString> headers;
     
     for (const QString& line : lines) {
+        if (checkTimeout()) {
+            return headers;
+        }
+        
         QString trimmed = trimLine(line);
         
         if (trimmed.isEmpty()) {
@@ -75,11 +121,27 @@ QMap<QString, QString> RTSPHeaderParser::parseHeaders(const QStringList& lines)
 SignalingRecord RTSPHeaderParser::parseMessage(const QByteArray& message)
 {
     SignalingRecord record;
+    m_didTimeout = false;
+    m_parseTimer.start();
+    
+    // Check message size limit
+    if (message.size() > m_maxMessageSize) {
+        qWarning() << "RTSP message too large:" << message.size() << "bytes (max:" << m_maxMessageSize << ")";
+        return record;
+    }
+    
+    if (checkTimeout()) {
+        return record;
+    }
     
     QString messageStr = QString::fromUtf8(message);
     QStringList lines = messageStr.split('\n', Qt::SkipEmptyParts);
     
     if (lines.isEmpty()) {
+        return record;
+    }
+    
+    if (checkTimeout()) {
         return record;
     }
     

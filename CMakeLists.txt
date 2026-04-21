@@ -14,7 +14,7 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_PREFIX_PATH "E:/QT/6.11.0/msvc2022_64")
 
 find_package(Qt6 6.11.0 REQUIRED COMPONENTS Widgets Concurrent Network PrintSupport)
-find_package(Qt6 6.11.0 COMPONENTS WebEngineWidgets)
+# find_package(Qt6 6.11.0 COMPONENTS WebEngineWidgets)  # 暂时禁用QtWebEngine
 
 # Core library sources
 set(RTSP_ANALYZER_CORE_SOURCES
@@ -22,6 +22,9 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/RTSPHeaderParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/SDPParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/SDPTranslator.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/RTPParser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/RTCPParser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/JitterCalculator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/ComplianceScorer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/TransportHealthScorer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/ReportExporterJson.cpp
@@ -30,8 +33,12 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/HttpClient.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/ConnectionMonitor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/SocketManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/MemoryMonitor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/CPUMonitor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/HandleMonitor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utility/string/StringUtil.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utility/time/TimeUtil.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/utility/time/TimeUtils.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/application/controllers/RTSPPlayerController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/VideoRenderWidget.cpp

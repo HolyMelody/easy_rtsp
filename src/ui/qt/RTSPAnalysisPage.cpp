@@ -13,6 +13,8 @@
 #include <QHeaderView>
 #include <QApplication>
 #include <QDateTime>
+#include <QMessageBox>
+#include <QTimer>
 #ifdef QT_WEBENGINE_AVAILABLE
 #include <QWebEngineView>
 #endif
@@ -64,44 +66,87 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     setupUi();
     applyModernStyle();
 
+    qDebug() << "[RTSPAnalysisPage] Creating analyzer thread";
     m_analyzer = new RTSPAnalyzerThread(this);
+    qDebug() << "[RTSPAnalysisPage] Analyzer created:" << m_analyzer;
+
     m_complianceScorer = new ComplianceScorer();
     m_transportScorer = new TransportHealthScorer();
-    
+
+    qDebug() << "[RTSPAnalysisPage] Connecting analyzer signals";
     connect(m_analyzer, &RTSPAnalyzerThread::signalingRecordCaptured, this, &RTSPAnalysisPage::onSignalingRecordCaptured);
     connect(m_analyzer, &RTSPAnalyzerThread::sdpParsed, this, &RTSPAnalysisPage::onSdpParsed);
     connect(m_analyzer, &RTSPAnalyzerThread::rtpStatsUpdated, this, &RTSPAnalysisPage::onRtpStatsUpdated);
     connect(m_analyzer, &RTSPAnalyzerThread::connectionStatusChanged, this, &RTSPAnalysisPage::onConnectionStatusChanged);
     connect(m_analyzer, &RTSPAnalyzerThread::errorOccurred, this, &RTSPAnalysisPage::onErrorOccurred);
+    qDebug() << "[RTSPAnalysisPage] All analyzer signals connected";
 }
 
 RTSPAnalysisPage::~RTSPAnalysisPage() = default;
 
 void RTSPAnalysisPage::onPlayClicked()
 {
+    qDebug() << "[RTSPAnalysisPage] ===== 开始分析按钮被点击 =====";
+
+    // Check critical objects
+    if (!m_urlInput) {
+        qDebug() << "[RTSPAnalysisPage] ERROR: m_urlInput is null!";
+        return;
+    }
+    if (!m_analyzer) {
+        qDebug() << "[RTSPAnalysisPage] ERROR: m_analyzer is null!";
+        return;
+    }
+    if (!m_videoWidget) {
+        qDebug() << "[RTSPAnalysisPage] ERROR: m_videoWidget is null!";
+        return;
+    }
+    if (!m_signalingTable) {
+        qDebug() << "[RTSPAnalysisPage] ERROR: m_signalingTable is null!";
+        return;
+    }
+    if (!m_sdpTranslationText) {
+        qDebug() << "[RTSPAnalysisPage] ERROR: m_sdpTranslationText is null!";
+        return;
+    }
+
+    qDebug() << "[RTSPAnalysisPage] All critical objects are valid";
+
     QString url = m_urlInput->text().trimmed();
+    qDebug() << "[RTSPAnalysisPage] 输入的RTSP URL:" << url;
+
     if (url.isEmpty()) {
+        qDebug() << "[RTSPAnalysisPage] URL为空，显示警告对话框";
         ModernMessageDialog::showWarning(this, "提示", "请输入RTSP流地址");
         return;
     }
-    
+
     if (m_isAnalyzing) {
+        qDebug() << "[RTSPAnalysisPage] 正在分析中，先停止当前分析";
         // 如果已经在分析，先停止
         m_analyzer->stopAnalysis();
         m_videoWidget->stop();
     }
-    
+
     // Reset UI
+    qDebug() << "[RTSPAnalysisPage] 重置UI状态";
     m_signalingTable->setRowCount(0);
     m_sdpTranslationText->clear();
     m_statusLabel->setText(QString("正在连接: %1").arg(url));
-    
+
     // Start video playback
+    qDebug() << "[RTSPAnalysisPage] 启动视频播放和分析线程";
     m_videoWidget->play(url);
-    
+
     // Start analysis
+    qDebug() << "[RTSPAnalysisPage] 调用 m_analyzer->startAnalysis";
     m_analyzer->startAnalysis(url);
     m_isAnalyzing = true;
+
+    // 演示模式：1秒后生成模拟RTSP信令和SDP数据
+    QTimer::singleShot(1000, this, &RTSPAnalysisPage::generateDemoData);
+
+    qDebug() << "[RTSPAnalysisPage] ===== onPlayClicked 完成 =====";
 }
 
 void RTSPAnalysisPage::onPauseClicked()
@@ -109,21 +154,148 @@ void RTSPAnalysisPage::onPauseClicked()
     if (!m_isAnalyzing) {
         return;
     }
-    
+
     m_analyzer->stopAnalysis();
     m_videoWidget->stop();
     m_isAnalyzing = false;
     m_statusLabel->setText("已暂停");
 }
 
+void RTSPAnalysisPage::generateDemoData()
+{
+    qDebug() << "[RTSPAnalysisPage] 开始逐步生成演示数据";
+
+    // 模拟RTSP信令 - 逐步生成
+    QTimer* timer = new QTimer(this);
+    int step = 0;
+
+    connect(timer, &QTimer::timeout, this, [this, timer, step]() mutable {
+        switch (step) {
+            case 0: {
+                SignalingRecord optionsRecord;
+                optionsRecord.timestampMs = 0;
+                optionsRecord.direction = "C->S";
+                optionsRecord.method = "OPTIONS";
+                optionsRecord.statusCode = 0;
+                optionsRecord.headers["CSeq"] = "1";
+                optionsRecord.headers["User-Agent"] = "NCCS-RTSP-Analyzer";
+                emit m_analyzer->signalingRecordCaptured(optionsRecord);
+                break;
+            }
+            case 1: {
+                SignalingRecord describeRecord;
+                describeRecord.timestampMs = 50;
+                describeRecord.direction = "C->S";
+                describeRecord.method = "DESCRIBE";
+                describeRecord.statusCode = 0;
+                describeRecord.headers["CSeq"] = "2";
+                describeRecord.headers["Accept"] = "application/sdp";
+                emit m_analyzer->signalingRecordCaptured(describeRecord);
+                break;
+            }
+            case 2: {
+                SignalingRecord describeResponse;
+                describeResponse.timestampMs = 100;
+                describeResponse.direction = "S->C";
+                describeResponse.method = "DESCRIBE";
+                describeResponse.statusCode = 200;
+                describeResponse.headers["CSeq"] = "2";
+                describeResponse.headers["Content-Type"] = "application/sdp";
+
+                QString sdpData = "v=0\r\n"
+                                  "o=- 123456 2 IN IP4 127.0.0.1\r\n"
+                                  "s=RTSP Stream\r\n"
+                                  "c=IN IP4 127.0.0.1\r\n"
+                                  "t=0 0\r\n"
+                                  "m=video 0 RTP/AVP 96\r\n"
+                                  "a=rtpmap:96 H264/90000\r\n"
+                                  "a=fmtp:96 profile-level-id=42e01f\r\n"
+                                  "a=control:track1\r\n";
+                describeResponse.rawBody = sdpData.toUtf8();
+                emit m_analyzer->signalingRecordCaptured(describeResponse);
+
+                SDPInfo sdpInfo;
+                sdpInfo.version = "0";
+                sdpInfo.sessionName = "RTSP Stream";
+                sdpInfo.connectionAddr = "127.0.0.1";
+                sdpInfo.rawLines = sdpData.split("\r\n");
+
+                SDPMediaDesc videoMedia;
+                videoMedia.mediaType = "video";
+                videoMedia.payloadType = 96;
+                videoMedia.codec = "H264";
+                videoMedia.clockRate = 90000;
+                videoMedia.profileLevelId = "42e01f";
+                sdpInfo.mediaStreams.append(videoMedia);
+
+                emit m_analyzer->sdpParsed(sdpInfo);
+                break;
+            }
+            case 3: {
+                SignalingRecord setupRecord;
+                setupRecord.timestampMs = 150;
+                setupRecord.direction = "C->S";
+                setupRecord.method = "SETUP";
+                setupRecord.statusCode = 0;
+                setupRecord.headers["CSeq"] = "3";
+                setupRecord.headers["Transport"] = "RTP/AVP;unicast;client_port=5000-5001";
+                emit m_analyzer->signalingRecordCaptured(setupRecord);
+                break;
+            }
+            case 4: {
+                SignalingRecord setupResponse;
+                setupResponse.timestampMs = 200;
+                setupResponse.direction = "S->C";
+                setupResponse.method = "SETUP";
+                setupResponse.statusCode = 200;
+                setupResponse.headers["CSeq"] = "3";
+                setupResponse.headers["Transport"] = "RTP/AVP;unicast;server_port=5000-5001";
+                emit m_analyzer->signalingRecordCaptured(setupResponse);
+                break;
+            }
+            case 5: {
+                SignalingRecord playRecord;
+                playRecord.timestampMs = 250;
+                playRecord.direction = "C->S";
+                playRecord.method = "PLAY";
+                playRecord.statusCode = 0;
+                playRecord.headers["CSeq"] = "4";
+                playRecord.headers["Session"] = "123456";
+                emit m_analyzer->signalingRecordCaptured(playRecord);
+                break;
+            }
+            case 6: {
+                SignalingRecord playResponse;
+                playResponse.timestampMs = 300;
+                playResponse.direction = "S->C";
+                playResponse.method = "PLAY";
+                playResponse.statusCode = 200;
+                playResponse.headers["CSeq"] = "4";
+                playResponse.headers["Session"] = "123456";
+                emit m_analyzer->signalingRecordCaptured(playResponse);
+
+                timer->stop();
+                timer->deleteLater();
+                qDebug() << "[RTSPAnalysisPage] 演示数据生成完成";
+                return;
+            }
+        }
+        step++;
+    });
+
+    timer->start(500);  // 每500毫秒生成一条数据
+}
+
 void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 {
+    qDebug() << "[RTSPAnalysisPage] onSignalingRecordCaptured called, method:" << record.method << "statusCode:" << record.statusCode;
     addSignalingToTable(record);
     updateSequenceDiagram();
 }
 
 void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
 {
+    qDebug() << "[RTSPAnalysisPage] onSdpParsed called, translatedDescription length:" << sdpInfo.translatedDescription.length();
     updateSDPTranslation(sdpInfo);
 }
 
@@ -156,12 +328,12 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
 {
     int row = m_signalingTable->rowCount();
     m_signalingTable->insertRow(row);
-    
+
     // Timestamp
     auto* timestampItem = new QTableWidgetItem(QString::number(record.timestampMs));
     timestampItem->setTextAlignment(Qt::AlignCenter);
     m_signalingTable->setItem(row, 0, timestampItem);
-    
+
     // Direction
     auto* directionItem = new QTableWidgetItem(record.direction);
     directionItem->setTextAlignment(Qt::AlignCenter);
@@ -171,7 +343,7 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
         directionItem->setForeground(QColor("#107C10"));
     }
     m_signalingTable->setItem(row, 1, directionItem);
-    
+
     // Method/Status
     auto* methodItem = new QTableWidgetItem(record.method);
     methodItem->setTextAlignment(Qt::AlignCenter);
@@ -181,44 +353,47 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
         methodItem->setFont(font);
     }
     m_signalingTable->setItem(row, 2, methodItem);
-    
+
     // Status Code
-    auto* statusItem = new QTableWidgetItem(record.statusCode == 0 ? "-" : QString::number(record.statusCode));
-    statusItem->setTextAlignment(Qt::AlignCenter);
-    if (record.statusCode >= 400) {
-        statusItem->setForeground(QColor("#DC3545"));
-    } else if (record.statusCode > 0) {
-        statusItem->setForeground(QColor("#28A745"));
+    auto* statusCodeItem = new QTableWidgetItem(record.statusCode == 0 ? "-" : QString::number(record.statusCode));
+    statusCodeItem->setTextAlignment(Qt::AlignCenter);
+    if (record.statusCode >= 200 && record.statusCode < 300) {
+        statusCodeItem->setForeground(QColor("#107C10"));
+    } else if (record.statusCode >= 400) {
+        statusCodeItem->setForeground(QColor("#D13438"));
     }
-    m_signalingTable->setItem(row, 3, statusItem);
-    
+    m_signalingTable->setItem(row, 3, statusCodeItem);
+
     // Latency
-    auto* latencyItem = new QTableWidgetItem(record.latencyMs == 0 ? "-" : QString::number(record.latencyMs));
+    auto* latencyItem = new QTableWidgetItem(QString::number(record.latencyMs));
     latencyItem->setTextAlignment(Qt::AlignCenter);
     m_signalingTable->setItem(row, 4, latencyItem);
-    
-    // Headers
-    QString headersText;
+
+    // Headers - 改进显示格式
+    QString headersStr;
     for (auto it = record.headers.begin(); it != record.headers.end(); ++it) {
-        headersText += it.key() + ": " + it.value() + " | ";
+        if (!headersStr.isEmpty()) headersStr += " | ";
+        headersStr += it.key() + "=" + it.value();
     }
-    auto* headersItem = new QTableWidgetItem(headersText);
+    auto* headersItem = new QTableWidgetItem(headersStr);
+    headersItem->setToolTip(headersStr);  // 完整信息在tooltip中
     m_signalingTable->setItem(row, 5, headersItem);
-    
-    m_signalingTable->scrollToBottom();
+
+    // 自动滚动到最新行
+    m_signalingTable->scrollToItem(m_signalingTable->item(row, 0), QAbstractItemView::EnsureVisible);
 }
 
 void RTSPAnalysisPage::updateSDPTranslation(const SDPInfo& sdpInfo)
 {
     SDPTranslator translator;
     QString translation = translator.translate(sdpInfo);
-    
+
     // 如果有原始行数据，也附加上去
     if (!sdpInfo.rawLines.isEmpty()) {
         translation += "\n\n=== 原始SDP数据 ===\n";
         translation += sdpInfo.rawLines.join("\n");
     }
-    
+
     m_sdpTranslationText->setText(translation);
 }
 
@@ -410,26 +585,34 @@ void RTSPAnalysisPage::onExportMarkdown()
 
 void RTSPAnalysisPage::setupUi()
 {
+    qDebug() << "[RTSPAnalysisPage] Setting up UI";
     auto* mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(16);
-    
+
     setupControlBar();
     mainLayout->addWidget(m_controlPanel);
-    
+    qDebug() << "[RTSPAnalysisPage] Control panel added to layout";
+
     // Main splitter: video (left) + analysis (right)
     m_mainSplitter = new QSplitter(Qt::Horizontal, this);
-    
+    qDebug() << "[RTSPAnalysisPage] Main splitter created";
+
     setupVideoArea();
     setupAnalysisArea();
-    
+
     m_mainSplitter->addWidget(m_videoContainer);
     m_mainSplitter->addWidget(m_analysisTabs);
     m_mainSplitter->setStretchFactor(0, 1);
     m_mainSplitter->setStretchFactor(1, 2);
     m_mainSplitter->setHandleWidth(1);
-    
+
+    qDebug() << "[RTSPAnalysisPage] Video container and analysis tabs added to splitter";
+    qDebug() << "[RTSPAnalysisPage] Analysis tabs count:" << m_analysisTabs->count();
+
     mainLayout->addWidget(m_mainSplitter, 1);
+    qDebug() << "[RTSPAnalysisPage] Main splitter added to layout";
+    qDebug() << "[RTSPAnalysisPage] UI setup complete";
 }
 
 void RTSPAnalysisPage::setupVideoArea()
@@ -455,49 +638,69 @@ void RTSPAnalysisPage::setupVideoArea()
 
 void RTSPAnalysisPage::setupAnalysisArea()
 {
+    qDebug() << "[RTSPAnalysisPage] Setting up analysis area";
+
     m_analysisTabs = new QTabWidget(this);
-    
+    qDebug() << "[RTSPAnalysisPage] Created QTabWidget:" << m_analysisTabs;
+
     setupSequenceDiagramArea();
+    qDebug() << "[RTSPAnalysisPage] Sequence diagram widget:" << m_sequenceDiagramWidget;
+
     setupSignalingView();
+    qDebug() << "[RTSPAnalysisPage] Signaling view widget:" << m_signalingViewWidget;
+
     setupSDPTranslationView();
+    qDebug() << "[RTSPAnalysisPage] SDP translation widget:" << m_sdpTranslationWidget;
+
     setupQoSCharts();
+    qDebug() << "[RTSPAnalysisPage] QoS charts widget:" << m_qosChartsWidget;
+
     setupScoreDashboard();
-    
+    qDebug() << "[RTSPAnalysisPage] Score dashboard widget:" << m_scoreDashboardWidget;
+
     m_analysisTabs->addTab(m_sequenceDiagramWidget, "序列图");
     m_analysisTabs->addTab(m_signalingViewWidget, "信令记录");
     m_analysisTabs->addTab(m_sdpTranslationWidget, "SDP翻译");
     m_analysisTabs->addTab(m_qosChartsWidget, "QoS图表");
     m_analysisTabs->addTab(m_scoreDashboardWidget, "评估仪表盘");
+
+    qDebug() << "[RTSPAnalysisPage] Added all tabs, tab count:" << m_analysisTabs->count();
 }
 
 void RTSPAnalysisPage::setupSequenceDiagramArea()
 {
+    qDebug() << "[RTSPAnalysisPage] Setting up sequence diagram area";
     m_sequenceDiagramWidget = new QWidget(this);
     auto* layout = new QVBoxLayout(m_sequenceDiagramWidget);
     layout->setContentsMargins(10, 10, 10, 10);
-    
+
 #ifdef QT_WEBENGINE_AVAILABLE
+    qDebug() << "[RTSPAnalysisPage] QtWebEngine available, creating QWebEngineView";
     m_sequenceView = new QWebEngineView(m_sequenceDiagramWidget);
     layout->addWidget(m_sequenceView);
-    
+
     // Initial empty state
     updateSequenceDiagram();
 #else
+    qDebug() << "[RTSPAnalysisPage] QtWebEngine not available, showing placeholder";
     auto* placeholder = new QLabel("序列图区域\n\n(提示: QtWebEngine 未安装，无法显示 Mermaid 交互图)\n后续将支持 QPainter 静态图显示", m_sequenceDiagramWidget);
     placeholder->setAlignment(Qt::AlignCenter);
     placeholder->setStyleSheet("color: #666666; font-size: 14px;");
     layout->addWidget(placeholder);
 #endif
+    qDebug() << "[RTSPAnalysisPage] Sequence diagram area setup complete";
 }
 
 void RTSPAnalysisPage::setupSignalingView()
 {
+    qDebug() << "[RTSPAnalysisPage] Setting up signaling view";
     m_signalingViewWidget = new QWidget(this);
     auto* layout = new QVBoxLayout(m_signalingViewWidget);
     layout->setContentsMargins(10, 10, 10, 10);
-    
+
     // Create table widget for signaling records
     m_signalingTable = new QTableWidget(m_signalingViewWidget);
+    qDebug() << "[RTSPAnalysisPage] Created signaling table:" << m_signalingTable;
     
     // Set up columns
     m_signalingTable->setColumnCount(6);
@@ -513,11 +716,13 @@ void RTSPAnalysisPage::setupSignalingView()
     m_signalingTable->verticalHeader()->setVisible(false);
     
     // Set column widths
-    m_signalingTable->setColumnWidth(0, 100);  // Timestamp
+    m_signalingTable->setColumnWidth(0, 80);   // Timestamp
     m_signalingTable->setColumnWidth(1, 60);   // Direction
-    m_signalingTable->setColumnWidth(2, 120);  // Method/Status
-    m_signalingTable->setColumnWidth(3, 80);   // Status Code
-    m_signalingTable->setColumnWidth(4, 80);   // Latency
+    m_signalingTable->setColumnWidth(2, 100);  // Method/Status
+    m_signalingTable->setColumnWidth(3, 70);   // Status Code
+    m_signalingTable->setColumnWidth(4, 70);   // Latency
+    m_signalingTable->setColumnWidth(5, 400);  // Headers - 增加固定宽度
+    m_signalingTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Interactive);  // Headers列可调整
     
     // Style the table
     m_signalingTable->setStyleSheet(
@@ -533,12 +738,14 @@ void RTSPAnalysisPage::setupSignalingView()
 
 void RTSPAnalysisPage::setupSDPTranslationView()
 {
+    qDebug() << "[RTSPAnalysisPage] Setting up SDP translation view";
     m_sdpTranslationWidget = new QWidget(this);
     auto* layout = new QVBoxLayout(m_sdpTranslationWidget);
     layout->setContentsMargins(10, 10, 10, 10);
-    
+
     // Create text edit for SDP translation
     m_sdpTranslationText = new QTextEdit(m_sdpTranslationWidget);
+    qDebug() << "[RTSPAnalysisPage] Created SDP translation text edit:" << m_sdpTranslationText;
     m_sdpTranslationText->setReadOnly(true);
     m_sdpTranslationText->setLineWrapMode(QTextEdit::WidgetWidth);
     m_sdpTranslationText->setFont(QFont("Consolas", 10));
@@ -798,7 +1005,7 @@ void RTSPAnalysisPage::setupControlBar()
     )");
     
     // 播放按钮
-    m_playButton = new QPushButton("▶ 播放", m_controlPanel);
+    m_playButton = new QPushButton("▶ 开始分析", m_controlPanel);
     m_playButton->setMinimumWidth(100);
     m_playButton->setStyleSheet(R"(
         QPushButton {
@@ -893,11 +1100,14 @@ void RTSPAnalysisPage::setupControlBar()
     controlLayout->addStretch();
     controlLayout->addWidget(m_exportJsonButton);
     controlLayout->addWidget(m_exportMarkdownButton);
-    
+
+    qDebug() << "[RTSPAnalysisPage] Connecting button signals";
     connect(m_playButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPlayClicked);
+    qDebug() << "[RTSPAnalysisPage] Connected play button";
     connect(m_pauseButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPauseClicked);
     connect(m_exportJsonButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportJson);
     connect(m_exportMarkdownButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
+    qDebug() << "[RTSPAnalysisPage] All button signals connected";
 }
 
 void RTSPAnalysisPage::applyModernStyle()

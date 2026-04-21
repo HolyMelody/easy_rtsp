@@ -51,12 +51,17 @@ struct SDPMediaDesc {
 
 // SDP Parse Result
 struct SDPInfo {
-    QString sessionName;                   // s= field
-    QString origin;                        // o= field
-    QString connectionAddr;                // c= field
+    QString version;
+    QString origin;
+    QString sessionName;
+    QString sessionInfo;
+    QString connectionAddr;
+    qint64 sessionStartTime = 0;
+    qint64 sessionStopTime = 0;
     QVector<SDPMediaDesc> mediaStreams;
     QMap<QString, QString> attributes;
-    QStringList rawLines;                  // Original lines for backtracking
+    QStringList rawLines;
+    QString translatedDescription;  // SDP 
     bool hasWarnings = false;
     QStringList warnings;
 };

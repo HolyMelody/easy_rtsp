@@ -84,7 +84,12 @@ private:
     void closeFFmpegContext();
     void processRTSPData(const QByteArray& data, bool isRequest);
     void processRTPPacket(const uint8_t* data, int size);
+    void processRTCPPacket(const uint8_t* data, int size);
     void updateRTPStats(const uint8_t* rtpHeader, int size);
+    
+    // FFmpeg log callback for RTSP signaling interception
+    static void ffmpegLogCallback(void* ptr, int level, const char* fmt, va_list vl);
+    void setupFFmpegLogCallback();
     
     // RTSP message reassembly
     void reassembleRTSPMessage(const QByteArray& data);
@@ -124,6 +129,14 @@ private:
     
     // Timing
     qint64 m_sessionStartTimeMs;
+    
+    // RTCP state
+    uint32_t m_lastRTCPNTPSeconds;
+    uint32_t m_lastRTCPNTPFraction;
+    bool m_hasReceivedRTCP;
+    
+    // FFmpeg log interception
+    QByteArray m_logBuffer;
     
     // Configuration
     static const int MAX_SIGNaling_RECORDS = 1000;

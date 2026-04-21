@@ -75,26 +75,52 @@ RTSP-Analyzer/
 1. 安装Qt 6.11.0 (MSVC 2022 64位)
 2. 安装CMake 3.23或更高版本
 3. 安装Visual Studio 2022
+4. FFmpeg库已包含在项目中（位于 `third_party/ffmpeg` 目录）
 
-### 构建步骤
+### 构建步骤（Windows）
 
-```bash
-# 进入项目目录
-cd RTSP-Analyzer
+```powershell
+# 1. 进入项目根目录
+cd D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\RTSP-Analyzer
 
-# 创建构建目录
-mkdir build
+# 2. 创建构建目录（如果不存在）
+if (-not (Test-Path build)) {
+    mkdir build
+}
+
+# 3. 进入构建目录
 cd build
 
-# 配置CMake
-cmake .. -DCMAKE_PREFIX_PATH="E:/QT/6.11.0/msvc2022_64"
+# 4. 配置CMake（根据实际Qt安装路径调整CMAKE_PREFIX_PATH）
+cmake .. -DCMAKE_PREFIX_PATH="C:/Qt/6.11.0/msvc2022_64"
 
-# 编译
+# 5. 编译Release版本
 cmake --build . --config Release
 
-# 运行
-./Release/RTSPAnalyzer.exe
+# 6. 运行程序
+.\Release\RTSPAnalyzer.exe
 ```
+
+### 快速启动
+
+如果已经编译过，直接运行：
+
+```powershell
+cd D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\RTSP-Analyzer\build\Release
+.\RTSPAnalyzer.exe
+```
+
+### 调试信息
+
+程序启动后，终端会输出调试信息，包括：
+- UI按钮点击事件
+- RTSP连接状态
+- 信令捕获记录
+- SDP解析和翻译
+- RTP/RTCP包处理
+- FFmpeg日志回调
+
+如果遇到问题，请查看终端输出的调试信息。
 
 ## 使用方法
 
