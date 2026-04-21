@@ -1,0 +1,305 @@
+#include "SDPParser.h"
+#include <QDebug>
+#include <QStringList>
+
+namespace nccs {
+
+SDPParser::SDPParser()
+    : m_warnings()
+    , m_inMediaSection(false)
+    , m_currentMedia(nullptr)
+{
+}
+
+SDPInfo SDPParser::parse(const QString& sdpContent)
+{
+    SDPInfo info;
+    m_warnings.clear();
+    m_inMediaSection = false;
+    m_currentMedia = nullptr;
+    
+    QStringList lines = sdpContent.split('\n', Qt::SkipEmptyParts);
+    info.rawLines = lines;
+    
+    for (const QString& line : lines) {
+        QString trimmed = line.trimmed();
+        
+        if (trimmed.isEmpty()) {
+            continue;
+        }
+        
+        if (trimmed.length() < 2) {
+            continue; // Invalid SDP line (must be at least 2 chars: type=value)
+        }
+        
+        QString type = trimmed.left(1);
+        QString value = trimmed.mid(1).trimmed();
+        
+        switch (type.at(0).toLatin1()) {
+            case 'v':
+                parseProtocolVersion(value, info);
+                break;
+            case 'o':
+                parseOrigin(value, info);
+                break;
+            case 's':
+                parseSessionName(value, info);
+                break;
+            case 'c':
+                parseConnectionInfo(value, info);
+                break;
+            case 't':
+                parseTiming(value, info);
+                break;
+            case 'm':
+                parseMediaDescription(value, info);
+                break;
+            case 'a':
+                parseAttribute(value, info, m_inMediaSection);
+                break;
+            default:
+                // Unknown or optional field - store as attribute
+                if (!isStandardAttribute(type)) {
+                    info.attributes[type] = value;
+                }
+                break;
+        }
+    }
+    
+    // Fault tolerance: Check for missing required fields
+    if (info.sessionName.isEmpty()) {
+        info.sessionName = "Unnamed Session";
+        addWarning("Missing required 's=' field, using default value");
+        info.hasWarnings = true;
+    }
+    
+    if (info.origin.isEmpty()) {
+        info.origin = "-";
+        addWarning("Missing required 'o=' field, using default value");
+        info.hasWarnings = true;
+    }
+    
+    info.warnings = m_warnings;
+    info.hasWarnings = !m_warnings.isEmpty();
+    
+    return info;
+}
+
+SDPInfo SDPParser::parse(const QByteArray& sdpData)
+{
+    return parse(QString::fromUtf8(sdpData));
+}
+
+QStringList SDPParser::getWarnings() const
+{
+    return m_warnings;
+}
+
+bool SDPParser::hasWarnings() const
+{
+    return !m_warnings.isEmpty();
+}
+
+void SDPParser::parseProtocolVersion(const QString& line, SDPInfo& info)
+{
+    // v=0
+    Q_UNUSED(line);
+    // Version is always 0 for SDP
+}
+
+void SDPParser::parseOrigin(const QString& line, SDPInfo& info)
+{
+    // o=username session-id version nettype addrtype addr
+    // Example: o=- 1234567890 1234567890 IN IP4 192.168.1.100
+    info.origin = line;
+}
+
+void SDPParser::parseSessionName(const QString& line, SDPInfo& info)
+{
+    // s=session-name
+    info.sessionName = line;
+}
+
+void SDPParser::parseConnectionInfo(const QString& line, SDPInfo& info)
+{
+    // c=nettype addrtype connection-address
+    // Example: c=IN IP4 0.0.0.0
+    info.connectionAddr = line;
+}
+
+void SDPParser::parseTiming(const QString& line, SDPInfo& info)
+{
+    // t=start-time stop-time
+    // Example: t=0 0
+    Q_UNUSED(line);
+    // Store if needed later
+}
+
+void SDPParser::parseMediaDescription(const QString& line, SDPInfo& info)
+{
+    // m=media port transport payload-list
+    // Example: m=video 0 RTP/AVP 96
+    // Example: m=audio 0 RTP/AVP 97
+    
+    m_inMediaSection = true;
+    
+    QStringList parts = line.split(' ', Qt::SkipEmptyParts);
+    if (parts.size() < 4) {
+        addWarning(QString("Invalid media description: %1").arg(line));
+        return;
+    }
+    
+    SDPMediaDesc media;
+    media.mediaType = parts[0]; // video or audio
+    // parts[1] is port (often 0 for RTSP)
+    // parts[2] is transport (RTP/AVP)
+    
+    // Parse payload types
+    QStringList payloadStrs = parts.mid(3);
+    if (!payloadStrs.isEmpty()) {
+        media.payloadType = payloadStrs[0].toInt();
+    }
+    
+    info.mediaStreams.append(media);
+    m_currentMedia = &info.mediaStreams.last();
+}
+
+void SDPParser::parseAttribute(const QString& line, SDPInfo& info, bool inMediaSection)
+{
+    // a=attribute:value or a=attribute
+    // Example: a=rtpmap:96 H264/90000
+    // Example: a=fmtp:96 profile-level-id=640029
+    
+    if (inMediaSection && m_currentMedia) {
+        // Media-level attribute
+        if (line.startsWith("rtpmap:")) {
+            parseRtpMapAttribute(line.mid(7), *m_currentMedia);
+        } else if (line.startsWith("fmtp:")) {
+            parseFmtpAttribute(line.mid(5), *m_currentMedia);
+        } else if (line.startsWith("control:")) {
+            parseControlAttribute(line.mid(8), info, true);
+        } else {
+            // Store other attributes
+            m_currentMedia->attributes[line] = "";
+        }
+    } else {
+        // Session-level attribute
+        if (line.startsWith("control:")) {
+            parseControlAttribute(line.mid(8), info, false);
+        } else {
+            info.attributes[line] = "";
+        }
+    }
+}
+
+void SDPParser::parseRtpMapAttribute(const QString& value, SDPMediaDesc& media)
+{
+    // rtpmap:payload-type encoding-name/clock-rate[/encoding-params]
+    // Example: 96 H264/90000
+    
+    QStringList parts = value.split(' ', Qt::SkipEmptyParts);
+    if (parts.size() < 2) {
+        addWarning(QString("Invalid rtpmap attribute: %1").arg(value));
+        return;
+    }
+    
+    // parts[0] is payload type (already set from m= line)
+    QString codecInfo = parts[1];
+    
+    QStringList codecParts = codecInfo.split('/');
+    if (codecParts.size() >= 2) {
+        media.codec = codecParts[0];
+        media.clockRate = codecParts[1].toInt();
+    }
+}
+
+void SDPParser::parseFmtpAttribute(const QString& value, SDPMediaDesc& media)
+{
+    // fmtp:payload-type parameter=value;parameter=value...
+    // Example: 96 profile-level-id=640029;sprop-parameter-sets=Z2...
+    
+    QStringList parts = value.split(' ', Qt::SkipEmptyParts);
+    if (parts.size() < 2) {
+        return;
+    }
+    
+    QString params = parts.mid(1).join(' ');
+    
+    // Parse H264/H265 specific parameters
+    media.profileLevelId = parseProfileLevelId(params);
+    media.spropParameterSets = parseSpropParameterSets(params);
+}
+
+void SDPParser::parseControlAttribute(const QString& value, SDPInfo& info, bool inMediaSection)
+{
+    // control:trackID=1 or control:* or control:rtsp://...
+    Q_UNUSED(info);
+    Q_UNUSED(inMediaSection);
+    Q_UNUSED(value);
+    // Store control URL for later use
+}
+
+void SDPParser::addWarning(const QString& warning)
+{
+    m_warnings.append(warning);
+}
+
+QString SDPParser::getDefaultValueForMissingField(const QString& fieldName)
+{
+    if (fieldName == "s") {
+        return "Unnamed Session";
+    } else if (fieldName == "o") {
+        return "-";
+    } else if (fieldName == "c") {
+        return "IN IP4 0.0.0.0";
+    }
+    return "";
+}
+
+bool SDPParser::isStandardAttribute(const QString& attrName)
+{
+    // Standard SDP attributes
+    QStringList standardAttrs = {"v", "o", "s", "i", "u", "e", "p", "c", "b", "t", "r", "z", "k", "a", "m"};
+    return standardAttrs.contains(attrName);
+}
+
+QString SDPParser::parseCodecFromRtpMap(const QString& rtpMap)
+{
+    QStringList parts = rtpMap.split('/');
+    if (!parts.isEmpty()) {
+        return parts[0];
+    }
+    return "";
+}
+
+QString SDPParser::parseProfileLevelId(const QString& fmtp)
+{
+    // profile-level-id=XXXXXX
+    QStringList params = fmtp.split(';');
+    for (const QString& param : params) {
+        if (param.trimmed().startsWith("profile-level-id=")) {
+            QStringList kv = param.split('=');
+            if (kv.size() >= 2) {
+                return kv[1].trimmed();
+            }
+        }
+    }
+    return "";
+}
+
+QString SDPParser::parseSpropParameterSets(const QString& fmtp)
+{
+    // sprop-parameter-sets=BASE64_DATA
+    QStringList params = fmtp.split(';');
+    for (const QString& param : params) {
+        if (param.trimmed().startsWith("sprop-parameter-sets=")) {
+            QStringList kv = param.split('=');
+            if (kv.size() >= 2) {
+                return kv[1].trimmed();
+            }
+        }
+    }
+    return "";
+}
+
+} // namespace nccs

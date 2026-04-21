@@ -1,0 +1,85 @@
+#pragma once
+
+#include <QObject>
+#include <QByteArray>
+#include <string>
+#include <memory>
+#include <functional>
+
+namespace nccs {
+
+enum class PlaybackMode {
+    SelfResearch    // 自研播放（MyFFDecoder + D3D）
+};
+
+// 视频帧回调
+using VideoFrameCallback = std::function<void(int channelId, const char* data, int size, int width, int height)>;
+
+// 状态回调
+using StatusCallback = std::function<void(const std::string& status)>;
+
+// 错误回调
+using ErrorCallback = std::function<void(const std::string& error)>;
+
+// 断线回调
+using DisconnectionCallback = std::function<void()>;
+
+class RTSPPlayerController : public QObject
+{
+    Q_OBJECT
+
+public:
+    RTSPPlayerController();
+    ~RTSPPlayerController();
+    
+    // 初始化/清理
+    bool initialize();
+    void cleanup();
+    
+    // 播放控制
+    bool play(const std::string& url, int channelId = 0);
+    bool stop(int channelId = 0);
+    bool stopAll();
+    
+    // 回调设置
+    void setVideoFrameCallback(VideoFrameCallback callback);
+    void setStatusCallback(StatusCallback callback);
+    void setErrorCallback(ErrorCallback callback);
+    void setDisconnectionCallback(DisconnectionCallback callback);
+    
+    // 状态查询
+    bool isPlaying(int channelId = 0) const;
+    std::string getStatus() const;
+    
+    // 渲染格式
+    void setRenderFormat(const std::string& format);
+    std::string getRenderFormat() const;
+
+    void setRenderWindowHandle(void* hwnd);
+
+    // 播放配置选项
+    void setUseTcp(bool useTcp);
+    bool getUseTcp() const;
+    
+    void setEnableOsd(bool enable);
+    bool getEnableOsd() const;
+    
+    void setEnableHardwareDecode(bool enable);
+    bool getEnableHardwareDecode() const;
+    
+    void setMaintainAspectRatio(bool maintain);
+    bool getMaintainAspectRatio() const;
+
+signals:
+    void frameReady(int channelId, const QByteArray& frameData, int width, int height);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+    
+    // 私有方法
+    bool playSelfResearch();
+    void readLoop(int videoStreamIndex);
+};
+
+} // namespace nccs

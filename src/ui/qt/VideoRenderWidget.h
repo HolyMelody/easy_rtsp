@@ -1,0 +1,43 @@
+#pragma once
+
+#include <QWidget>
+#include <QVBoxLayout>
+#include <QImage>
+#include <QTimer>
+#include <QLabel>
+#include <memory>
+
+namespace nccs {
+
+class RTSPPlayerController;
+
+class VideoRenderWidget : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit VideoRenderWidget(QWidget* parent = nullptr, int index = 0);
+    ~VideoRenderWidget() override;
+
+    void play(const QString& url);
+    void stop();
+    void setSizePolicy(QSizePolicy::Policy horizontal, QSizePolicy::Policy vertical);
+
+private slots:
+    void updateFrame();
+    void onStatusChanged(const std::string& status);
+    void onErrorOccurred(const std::string& error);
+    void handleFrameReceived(const QByteArray& frameData, int width, int height);
+
+signals:
+    void frameReceived(const QByteArray& frameData, int width, int height);
+
+private:
+    int m_index;
+    QLabel* m_videoContainer;
+    RTSPPlayerController* m_player;
+    QImage m_currentFrame;
+    QTimer* m_updateTimer;
+};
+
+} // namespace nccs

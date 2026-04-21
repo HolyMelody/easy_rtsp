@@ -1,0 +1,49 @@
+# Build directories
+build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.vcxproj
+*.vcxproj.filters
+*.sln
+
+# Compiled files
+*.o
+*.obj
+*.so
+*.dll
+*.exe
+*.a
+*.lib
+*.exp
+
+# Qt files
+*.autosave
+*.user
+mocs_*.cpp
+qrc_*.cpp
+ui_*.h
+
+# Debug files
+*.log
+*.pdb
+*.ilk
+
+# IDE files
+.vs/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# FFmpeg DLLs (if copied to build directory)
+avcodec-*.dll
+avformat-*.dll
+avutil-*.dll
+swscale-*.dll
+swresample-*.dll

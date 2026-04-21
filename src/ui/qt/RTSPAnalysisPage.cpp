@@ -1,0 +1,1195 @@
+#include "RTSPAnalysisPage.h"
+#include "ui/qt/VideoRenderWidget.h"
+#include "ModernMessageDialog.h"
+#include "analysis/RTSPDataModels.h"
+#include "analysis/SDPParser.h"
+#include "analysis/SDPTranslator.h"
+#include "analysis/ReportExporterJson.h"
+#include "analysis/RTSPAnalyzerThread.h"
+#include "analysis/ComplianceScorer.h"
+#include "analysis/TransportHealthScorer.h"
+#include "qcustomplot.h"
+#include <QFileDialog>
+#include <QHeaderView>
+#include <QApplication>
+#include <QDateTime>
+#ifdef QT_WEBENGINE_AVAILABLE
+#include <QWebEngineView>
+#endif
+#include <memory>
+
+namespace nccs {
+
+RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
+    : QWidget(parent)
+    , m_controlPanel(nullptr)
+    , m_mainSplitter(nullptr)
+    , m_analysisSplitter(nullptr)
+    , m_videoWidget(nullptr)
+    , m_videoContainer(nullptr)
+    , m_analysisTabs(nullptr)
+    , m_sequenceDiagramWidget(nullptr)
+#ifdef QT_WEBENGINE_AVAILABLE
+    , m_sequenceView(nullptr)
+#endif
+    , m_signalingViewWidget(nullptr)
+    , m_sdpTranslationWidget(nullptr)
+    , m_qosChartsWidget(nullptr)
+    , m_scoreDashboardWidget(nullptr)
+    , m_signalingTable(nullptr)
+    , m_sdpTranslationText(nullptr)
+    , m_lossChart(nullptr)
+    , m_bitrateChart(nullptr)
+    , m_jitterChart(nullptr)
+    , m_lossGraph(nullptr)
+    , m_bitrateGraph(nullptr)
+    , m_jitterGraph(nullptr)
+    , m_urlInput(nullptr)
+    , m_playButton(nullptr)
+    , m_pauseButton(nullptr)
+    , m_exportJsonButton(nullptr)
+    , m_exportMarkdownButton(nullptr)
+    , m_statusLabel(nullptr)
+    , m_overallScoreLabel(nullptr)
+    , m_scoreCategoryLabel(nullptr)
+    , m_complianceScoreLabel(nullptr)
+    , m_complianceDeductionLabel(nullptr)
+    , m_transportScoreLabel(nullptr)
+    , m_transportConfidenceLabel(nullptr)
+    , m_analyzer(nullptr)
+    , m_complianceScorer(nullptr)
+    , m_transportScorer(nullptr)
+    , m_isAnalyzing(false)
+{
+    setupUi();
+    applyModernStyle();
+
+    m_analyzer = new RTSPAnalyzerThread(this);
+    m_complianceScorer = new ComplianceScorer();
+    m_transportScorer = new TransportHealthScorer();
+    
+    connect(m_analyzer, &RTSPAnalyzerThread::signalingRecordCaptured, this, &RTSPAnalysisPage::onSignalingRecordCaptured);
+    connect(m_analyzer, &RTSPAnalyzerThread::sdpParsed, this, &RTSPAnalysisPage::onSdpParsed);
+    connect(m_analyzer, &RTSPAnalyzerThread::rtpStatsUpdated, this, &RTSPAnalysisPage::onRtpStatsUpdated);
+    connect(m_analyzer, &RTSPAnalyzerThread::connectionStatusChanged, this, &RTSPAnalysisPage::onConnectionStatusChanged);
+    connect(m_analyzer, &RTSPAnalyzerThread::errorOccurred, this, &RTSPAnalysisPage::onErrorOccurred);
+}
+
+RTSPAnalysisPage::~RTSPAnalysisPage() = default;
+
+void RTSPAnalysisPage::onPlayClicked()
+{
+    QString url = m_urlInput->text().trimmed();
+    if (url.isEmpty()) {
+        ModernMessageDialog::showWarning(this, "提示", "请输入RTSP流地址");
+        return;
+    }
+    
+    if (m_isAnalyzing) {
+        // 如果已经在分析，先停止
+        m_analyzer->stopAnalysis();
+        m_videoWidget->stop();
+    }
+    
+    // Reset UI
+    m_signalingTable->setRowCount(0);
+    m_sdpTranslationText->clear();
+    m_statusLabel->setText(QString("正在连接: %1").arg(url));
+    
+    // Start video playback
+    m_videoWidget->play(url);
+    
+    // Start analysis
+    m_analyzer->startAnalysis(url);
+    m_isAnalyzing = true;
+}
+
+void RTSPAnalysisPage::onPauseClicked()
+{
+    if (!m_isAnalyzing) {
+        return;
+    }
+    
+    m_analyzer->stopAnalysis();
+    m_videoWidget->stop();
+    m_isAnalyzing = false;
+    m_statusLabel->setText("已暂停");
+}
+
+void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
+{
+    addSignalingToTable(record);
+    updateSequenceDiagram();
+}
+
+void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
+{
+    updateSDPTranslation(sdpInfo);
+}
+
+void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
+{
+    updateQoSDisplay(stats);
+    
+    // Save QoS sample for scoring (keep last 100 samples)
+    m_qosSamples.append(stats);
+    if (m_qosSamples.size() > 100) {
+        m_qosSamples.removeFirst();
+    }
+    
+    // Update scores
+    updateScores();
+}
+
+void RTSPAnalysisPage::onConnectionStatusChanged(const QString& status)
+{
+    m_statusLabel->setText(status);
+}
+
+void RTSPAnalysisPage::onErrorOccurred(const QString& error)
+{
+    m_statusLabel->setText(QString("错误: %1").arg(error));
+    ModernMessageDialog::showError(this, "分析错误", error);
+}
+
+void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
+{
+    int row = m_signalingTable->rowCount();
+    m_signalingTable->insertRow(row);
+    
+    // Timestamp
+    auto* timestampItem = new QTableWidgetItem(QString::number(record.timestampMs));
+    timestampItem->setTextAlignment(Qt::AlignCenter);
+    m_signalingTable->setItem(row, 0, timestampItem);
+    
+    // Direction
+    auto* directionItem = new QTableWidgetItem(record.direction);
+    directionItem->setTextAlignment(Qt::AlignCenter);
+    if (record.direction == "C->S") {
+        directionItem->setForeground(QColor("#0F6CBD"));
+    } else {
+        directionItem->setForeground(QColor("#107C10"));
+    }
+    m_signalingTable->setItem(row, 1, directionItem);
+    
+    // Method/Status
+    auto* methodItem = new QTableWidgetItem(record.method);
+    methodItem->setTextAlignment(Qt::AlignCenter);
+    if (record.statusCode == 0) {
+        QFont font = methodItem->font();
+        font.setBold(true);
+        methodItem->setFont(font);
+    }
+    m_signalingTable->setItem(row, 2, methodItem);
+    
+    // Status Code
+    auto* statusItem = new QTableWidgetItem(record.statusCode == 0 ? "-" : QString::number(record.statusCode));
+    statusItem->setTextAlignment(Qt::AlignCenter);
+    if (record.statusCode >= 400) {
+        statusItem->setForeground(QColor("#DC3545"));
+    } else if (record.statusCode > 0) {
+        statusItem->setForeground(QColor("#28A745"));
+    }
+    m_signalingTable->setItem(row, 3, statusItem);
+    
+    // Latency
+    auto* latencyItem = new QTableWidgetItem(record.latencyMs == 0 ? "-" : QString::number(record.latencyMs));
+    latencyItem->setTextAlignment(Qt::AlignCenter);
+    m_signalingTable->setItem(row, 4, latencyItem);
+    
+    // Headers
+    QString headersText;
+    for (auto it = record.headers.begin(); it != record.headers.end(); ++it) {
+        headersText += it.key() + ": " + it.value() + " | ";
+    }
+    auto* headersItem = new QTableWidgetItem(headersText);
+    m_signalingTable->setItem(row, 5, headersItem);
+    
+    m_signalingTable->scrollToBottom();
+}
+
+void RTSPAnalysisPage::updateSDPTranslation(const SDPInfo& sdpInfo)
+{
+    SDPTranslator translator;
+    QString translation = translator.translate(sdpInfo);
+    
+    // 如果有原始行数据，也附加上去
+    if (!sdpInfo.rawLines.isEmpty()) {
+        translation += "\n\n=== 原始SDP数据 ===\n";
+        translation += sdpInfo.rawLines.join("\n");
+    }
+    
+    m_sdpTranslationText->setText(translation);
+}
+
+void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
+{
+    // 获取相对时间（秒）
+    static qint64 startTime = QDateTime::currentMSecsSinceEpoch();
+    double currentTime = (QDateTime::currentMSecsSinceEpoch() - startTime) / 1000.0;
+    
+    // 更新状态栏简要显示
+    QString qosStatus = QString("丢包: %1 | 乱序: %2 | 总包数: %3")
+        .arg(stats.lostPackets)
+        .arg(stats.disorderedPackets)
+        .arg(stats.totalPackets);
+    m_statusLabel->setText(qosStatus);
+    
+    // 1. 更新丢包率图表
+    if (m_lossGraph && m_lossChart) {
+        double lossRate = stats.totalPackets > 0 ? (stats.lostPackets * 100.0 / stats.totalPackets) : 0.0;
+        m_lossGraph->addData(currentTime, lossRate);
+        m_lossChart->xAxis->setRange(currentTime, 60, Qt::AlignRight);
+        m_lossChart->yAxis->rescale();
+        if (m_lossChart->yAxis->range().upper < 5) m_lossChart->yAxis->setRangeUpper(5);
+        m_lossChart->replot();
+    }
+    
+    // 2. 更新比特率图表
+    if (m_bitrateGraph && m_bitrateChart) {
+        m_bitrateGraph->addData(currentTime, stats.bitrateKbps);
+        m_bitrateChart->xAxis->setRange(currentTime, 60, Qt::AlignRight);
+        m_bitrateChart->yAxis->rescale();
+        if (m_bitrateChart->yAxis->range().upper < 1000) m_bitrateChart->yAxis->setRangeUpper(2000);
+        m_bitrateChart->replot();
+    }
+    
+    // 3. 更新抖动图表
+    if (m_jitterGraph && m_jitterChart) {
+        m_jitterGraph->addData(currentTime, stats.jitterMs);
+        m_jitterChart->xAxis->setRange(currentTime, 60, Qt::AlignRight);
+        m_jitterChart->yAxis->rescale();
+        if (m_jitterChart->yAxis->range().upper < 10) m_jitterChart->yAxis->setRangeUpper(20);
+        m_jitterChart->replot();
+    }
+}
+
+void RTSPAnalysisPage::updateSequenceDiagram()
+{
+#ifdef QT_WEBENGINE_AVAILABLE
+    if (!m_sequenceView || !m_analyzer) return;
+
+    QVector<SignalingRecord> records = m_analyzer->getSignalingRecords();
+    QString mermaidScript = generateMermaidScript(records);
+    
+    QString html = QString(R"(
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+            <script>
+                mermaid.initialize({ startOnLoad: true, theme: 'default' });
+                function updateDiagram(code) {
+                    const element = document.getElementById('diagram');
+                    element.removeAttribute('data-processed');
+                    element.innerHTML = code;
+                    mermaid.run({ nodes: [element] });
+                }
+            </script>
+            <style>
+                body { background-color: #FAFAFA; margin: 0; padding: 20px; font-family: sans-serif; }
+                #diagram { width: 100%%; }
+            </style>
+        </head>
+        <body>
+            <div id="diagram" class="mermaid">
+                %1
+            </div>
+        </body>
+        </html>
+    )").arg(mermaidScript);
+
+    m_sequenceView->setHtml(html);
+#endif
+}
+
+QString RTSPAnalysisPage::generateMermaidScript(const QVector<SignalingRecord>& records)
+{
+    QString script = "sequenceDiagram\n";
+    script += "    participant Client\n";
+    script += "    participant Server\n";
+    
+    for (const auto& rec : records) {
+        QString label = rec.method;
+        if (rec.statusCode > 0) {
+            label = QString("%1 %2").arg(QString::number(rec.statusCode), rec.method);
+        }
+        
+        if (rec.direction == "C->S") {
+            script += QString("    Client->>Server: %1\n").arg(label);
+        } else {
+            script += QString("    Server-->>Client: %1\n").arg(label);
+        }
+    }
+    
+    if (records.isEmpty()) {
+        script += "    Note over Client,Server: 等待捕获信令...\n";
+    }
+    
+    return script;
+}
+
+void RTSPAnalysisPage::onExportJson()
+{
+    try {
+        if (!m_isAnalyzing) {
+            ModernMessageDialog::showWarning(this, "导出JSON", "请先开始分析后再导出报告");
+            return;
+        }
+        
+        // Get file path from user
+        QString filePath = QFileDialog::getSaveFileName(
+            this,
+            "导出JSON分析报告",
+            QString("rtsp_analysis_%1.json").arg(QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss")),
+            "JSON文件 (*.json)"
+        );
+        
+        if (filePath.isEmpty()) {
+            return; // User cancelled
+        }
+        
+        // Get real data from analyzer
+        QString targetUrl = m_urlInput->text().trimmed();
+        QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
+        SDPInfo sdpInfo = m_analyzer->getSDPInfo();
+        RTPStats currentStats = m_analyzer->getRTPStats();
+        QVector<RTPStats> qosSamples = { currentStats }; // Currently only latest sample
+        QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
+        
+        // Calculate scores (Placeholder scores for now)
+        ComplianceScore complianceScore;
+        complianceScore.rfcCompliance = 90.0;
+        complianceScore.overallScore = 85.0;
+        
+        TransportHealthScore transportScore;
+        double lossRate = currentStats.totalPackets > 0 ? 
+            (currentStats.lostPackets * 100.0 / currentStats.totalPackets) : 0.0;
+        transportScore.packetLossRate = lossRate;
+        transportScore.overallScore = qMax(0.0, 100.0 - lossRate * 5.0);
+        transportScore.confidence = ConfidenceLevel::LevelB;
+        
+        // Export to JSON
+        ReportExporterJson exporter;
+        QString jsonContent = exporter.exportReport(
+            targetUrl,
+            signalingRecords,
+            sdpInfo,
+            qosSamples,
+            anomalies,
+            complianceScore,
+            transportScore
+        );
+        
+        if (jsonContent.isEmpty()) {
+            ModernMessageDialog::showError(this, "导出失败", "生成JSON内容失败");
+            return;
+        }
+        
+        // Save to file
+        if (exporter.saveToFile(filePath, jsonContent)) {
+            ModernMessageDialog::showInfo(this, "导出成功", 
+                QString("JSON分析报告已成功导出到:\n%1\n\n文件大小: %2 字节")
+                .arg(filePath, QString::number(jsonContent.length())));
+        } else {
+            ModernMessageDialog::showError(this, "导出失败", 
+                QString("导出JSON报告时发生错误:\n%1").arg(exporter.getLastError()));
+        }
+    } catch (const std::exception& e) {
+        ModernMessageDialog::showError(this, "导出异常", 
+            QString("导出过程中发生异常:\n%1").arg(e.what()));
+    } catch (...) {
+        ModernMessageDialog::showError(this, "导出异常", "导出过程中发生未知异常");
+    }
+}
+
+void RTSPAnalysisPage::onExportMarkdown()
+{
+    ModernMessageDialog::showInfo(this, "导出Markdown", "Markdown导出功能将在P2阶段实现");
+}
+
+void RTSPAnalysisPage::setupUi()
+{
+    auto* mainLayout = new QVBoxLayout(this);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+    mainLayout->setSpacing(16);
+    
+    setupControlBar();
+    mainLayout->addWidget(m_controlPanel);
+    
+    // Main splitter: video (left) + analysis (right)
+    m_mainSplitter = new QSplitter(Qt::Horizontal, this);
+    
+    setupVideoArea();
+    setupAnalysisArea();
+    
+    m_mainSplitter->addWidget(m_videoContainer);
+    m_mainSplitter->addWidget(m_analysisTabs);
+    m_mainSplitter->setStretchFactor(0, 1);
+    m_mainSplitter->setStretchFactor(1, 2);
+    m_mainSplitter->setHandleWidth(1);
+    
+    mainLayout->addWidget(m_mainSplitter, 1);
+}
+
+void RTSPAnalysisPage::setupVideoArea()
+{
+    m_videoContainer = new QGroupBox("视频播放", this);
+    auto* videoLayout = new QVBoxLayout(m_videoContainer);
+    videoLayout->setContentsMargins(16, 16, 16, 16);
+    videoLayout->setSpacing(0);
+    
+    // Create a black background container for video
+    auto* videoFrame = new QFrame(m_videoContainer);
+    videoFrame->setStyleSheet("background-color: #000000; border: none;");
+    auto* frameLayout = new QVBoxLayout(videoFrame);
+    frameLayout->setContentsMargins(0, 0, 0, 0);
+    
+    // Create single video widget for analysis
+    m_videoWidget = new VideoRenderWidget(this, 0);
+    m_videoWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    frameLayout->addWidget(m_videoWidget);
+    
+    videoLayout->addWidget(videoFrame, 1);
+}
+
+void RTSPAnalysisPage::setupAnalysisArea()
+{
+    m_analysisTabs = new QTabWidget(this);
+    
+    setupSequenceDiagramArea();
+    setupSignalingView();
+    setupSDPTranslationView();
+    setupQoSCharts();
+    setupScoreDashboard();
+    
+    m_analysisTabs->addTab(m_sequenceDiagramWidget, "序列图");
+    m_analysisTabs->addTab(m_signalingViewWidget, "信令记录");
+    m_analysisTabs->addTab(m_sdpTranslationWidget, "SDP翻译");
+    m_analysisTabs->addTab(m_qosChartsWidget, "QoS图表");
+    m_analysisTabs->addTab(m_scoreDashboardWidget, "评估仪表盘");
+}
+
+void RTSPAnalysisPage::setupSequenceDiagramArea()
+{
+    m_sequenceDiagramWidget = new QWidget(this);
+    auto* layout = new QVBoxLayout(m_sequenceDiagramWidget);
+    layout->setContentsMargins(10, 10, 10, 10);
+    
+#ifdef QT_WEBENGINE_AVAILABLE
+    m_sequenceView = new QWebEngineView(m_sequenceDiagramWidget);
+    layout->addWidget(m_sequenceView);
+    
+    // Initial empty state
+    updateSequenceDiagram();
+#else
+    auto* placeholder = new QLabel("序列图区域\n\n(提示: QtWebEngine 未安装，无法显示 Mermaid 交互图)\n后续将支持 QPainter 静态图显示", m_sequenceDiagramWidget);
+    placeholder->setAlignment(Qt::AlignCenter);
+    placeholder->setStyleSheet("color: #666666; font-size: 14px;");
+    layout->addWidget(placeholder);
+#endif
+}
+
+void RTSPAnalysisPage::setupSignalingView()
+{
+    m_signalingViewWidget = new QWidget(this);
+    auto* layout = new QVBoxLayout(m_signalingViewWidget);
+    layout->setContentsMargins(10, 10, 10, 10);
+    
+    // Create table widget for signaling records
+    m_signalingTable = new QTableWidget(m_signalingViewWidget);
+    
+    // Set up columns
+    m_signalingTable->setColumnCount(6);
+    QStringList headers;
+    headers << "时间戳(ms)" << "方向" << "方法/状态" << "状态码" << "延迟(ms)" << "头部信息";
+    m_signalingTable->setHorizontalHeaderLabels(headers);
+    
+    // Configure table appearance
+    m_signalingTable->setAlternatingRowColors(true);
+    m_signalingTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_signalingTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_signalingTable->horizontalHeader()->setStretchLastSection(true);
+    m_signalingTable->verticalHeader()->setVisible(false);
+    
+    // Set column widths
+    m_signalingTable->setColumnWidth(0, 100);  // Timestamp
+    m_signalingTable->setColumnWidth(1, 60);   // Direction
+    m_signalingTable->setColumnWidth(2, 120);  // Method/Status
+    m_signalingTable->setColumnWidth(3, 80);   // Status Code
+    m_signalingTable->setColumnWidth(4, 80);   // Latency
+    
+    // Style the table
+    m_signalingTable->setStyleSheet(
+        "QTableWidget { background-color: #FFFFFF; border: 1px solid #E5E5E5; gridline-color: #F0F0F0; }"
+        "QTableWidget::item { padding: 8px; }"
+        "QTableWidget::item:selected { background-color: #E8F4FD; color: #0F6CBD; }"
+        "QHeaderView::section { background-color: #F8F9FA; color: #333333; padding: 8px; border: none; border-bottom: 2px solid #E5E5E5; font-weight: 600; }"
+        "QTableWidget::item:alternate { background-color: #FAFBFC; }"
+    );
+    
+    layout->addWidget(m_signalingTable);
+}
+
+void RTSPAnalysisPage::setupSDPTranslationView()
+{
+    m_sdpTranslationWidget = new QWidget(this);
+    auto* layout = new QVBoxLayout(m_sdpTranslationWidget);
+    layout->setContentsMargins(10, 10, 10, 10);
+    
+    // Create text edit for SDP translation
+    m_sdpTranslationText = new QTextEdit(m_sdpTranslationWidget);
+    m_sdpTranslationText->setReadOnly(true);
+    m_sdpTranslationText->setLineWrapMode(QTextEdit::WidgetWidth);
+    m_sdpTranslationText->setFont(QFont("Consolas", 10));
+    
+    // Style the text edit (light theme)
+    m_sdpTranslationText->setStyleSheet(
+        "QTextEdit { "
+        "background-color: #FFFFFF; "
+        "color: #1A1A1A; "
+        "border: 1px solid #E5E5E5; "
+        "border-radius: 6px; "
+        "padding: 8px; "
+        "selection-background-color: #CFE8FF; "
+        "}"
+    );
+    
+    layout->addWidget(m_sdpTranslationText);
+}
+
+void RTSPAnalysisPage::setupQoSCharts()
+{
+    m_qosChartsWidget = new QWidget(this);
+    auto* layout = new QVBoxLayout(m_qosChartsWidget);
+    layout->setContentsMargins(10, 10, 10, 10);
+    layout->setSpacing(15);
+    
+    auto createChart = [this](const QString& title, const QString& yAxisLabel, QColor color) {
+        auto* container = new QGroupBox(title, this);
+        auto* vLayout = new QVBoxLayout(container);
+        auto* chart = new QCustomPlot(container);
+        vLayout->addWidget(chart);
+        
+        chart->setBackground(QBrush(Qt::white));
+        chart->xAxis->setLabel("时间 (s)");
+        chart->yAxis->setLabel(yAxisLabel);
+        
+        auto* graph = chart->addGraph();
+        graph->setPen(QPen(color, 2));
+        graph->setBrush(QBrush(color.lighter(150)));
+        
+        chart->xAxis->setRange(0, 60); // 默认显示60秒
+        chart->yAxis->setRange(0, 10); // 初始Y轴范围
+        
+        chart->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom);
+        
+        return std::make_pair(chart, graph);
+    };
+    
+    auto lossResult = createChart("丢包率统计 (%)", "丢包率", QColor(220, 53, 69));
+    m_lossChart = lossResult.first;
+    m_lossGraph = lossResult.second;
+    layout->addWidget(m_lossChart->parentWidget());
+    
+    auto bitrateResult = createChart("码率波动 (kbps)", "比特率", QColor(13, 110, 253));
+    m_bitrateChart = bitrateResult.first;
+    m_bitrateGraph = bitrateResult.second;
+    layout->addWidget(m_bitrateChart->parentWidget());
+    
+    auto jitterResult = createChart("抖动分析 (ms)", "抖动", QColor(255, 193, 7));
+    m_jitterChart = jitterResult.first;
+    m_jitterGraph = jitterResult.second;
+    layout->addWidget(m_jitterChart->parentWidget());
+}
+
+void RTSPAnalysisPage::setupScoreDashboard()
+{
+    m_scoreDashboardWidget = new QWidget(this);
+    auto* layout = new QVBoxLayout(m_scoreDashboardWidget);
+    layout->setContentsMargins(10, 10, 10, 10);
+    layout->setSpacing(15);
+    
+    // Overall score section
+    auto* overallGroup = new QGroupBox("综合评分", m_scoreDashboardWidget);
+    auto* overallLayout = new QHBoxLayout(overallGroup);
+    
+    m_overallScoreLabel = new QLabel("0.0", overallGroup);
+    m_overallScoreLabel->setAlignment(Qt::AlignCenter);
+    m_overallScoreLabel->setStyleSheet(
+        "font-size: 48px; font-weight: bold; color: #0078D4; background: #F0F8FF; "
+        "border-radius: 10px; padding: 20px; min-width: 120px;"
+    );
+    
+    m_scoreCategoryLabel = new QLabel("等待分析...", overallGroup);
+    m_scoreCategoryLabel->setAlignment(Qt::AlignCenter);
+    m_scoreCategoryLabel->setStyleSheet("font-size: 16px; color: #666666; padding: 10px;");
+    m_scoreCategoryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    
+    overallLayout->addWidget(m_overallScoreLabel);
+    overallLayout->addWidget(m_scoreCategoryLabel, 1);
+    layout->addWidget(overallGroup);
+    
+    // Compliance score section
+    auto* complianceGroup = new QGroupBox("协议合规性评分", m_scoreDashboardWidget);
+    auto* complianceLayout = new QVBoxLayout(complianceGroup);
+    
+    m_complianceScoreLabel = new QLabel("RFC合规: 0 | SDP标准: 0 | RTP合规: 0 | 时序正确性: 0 | 错误处理: 0", complianceGroup);
+    m_complianceScoreLabel->setStyleSheet("font-size: 13px; color: #333333; padding: 5px;");
+    m_complianceScoreLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    complianceLayout->addWidget(m_complianceScoreLabel);
+    
+    m_complianceDeductionLabel = new QLabel("扣分明细: 暂无数据", complianceGroup);
+    m_complianceDeductionLabel->setStyleSheet("font-size: 12px; color: #666666; padding: 5px;");
+    m_complianceDeductionLabel->setWordWrap(true);
+    m_complianceDeductionLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    complianceLayout->addWidget(m_complianceDeductionLabel);
+    
+    layout->addWidget(complianceGroup);
+    
+    // Transport health section
+    auto* transportGroup = new QGroupBox("传输健康度评分", m_scoreDashboardWidget);
+    auto* transportLayout = new QVBoxLayout(transportGroup);
+    
+    m_transportScoreLabel = new QLabel("平滑度: 0 | 丢包率: 0% | 抖动: 0ms | RTT: 0ms", transportGroup);
+    m_transportScoreLabel->setStyleSheet("font-size: 13px; color: #333333; padding: 5px;");
+    m_transportScoreLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    transportLayout->addWidget(m_transportScoreLabel);
+    
+    m_transportConfidenceLabel = new QLabel("置信度: Level C", transportGroup);
+    m_transportConfidenceLabel->setStyleSheet("font-size: 12px; color: #666666; padding: 5px;");
+    m_transportConfidenceLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    transportLayout->addWidget(m_transportConfidenceLabel);
+    
+    layout->addWidget(transportGroup);
+    
+    // Scoring criteria section (scrollable)
+    auto* criteriaGroup = new QGroupBox("评分标准说明", m_scoreDashboardWidget);
+    auto* criteriaLayout = new QVBoxLayout(criteriaGroup);
+    
+    auto* scrollArea = new QScrollArea(criteriaGroup);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setMaximumHeight(300);
+    scrollArea->setStyleSheet(
+        "QScrollArea { border: 1px solid #E5E5E5; border-radius: 6px; background-color: #FFFFFF; }"
+        "QScrollBar:vertical { width: 10px; background-color: #F0F0F0; }"
+        "QScrollBar::handle:vertical { background-color: #C0C0C0; border-radius: 5px; }"
+    );
+    
+    auto* criteriaContent = new QWidget(scrollArea);
+    auto* criteriaContentLayout = new QVBoxLayout(criteriaContent);
+    criteriaContentLayout->setContentsMargins(10, 10, 10, 10);
+    criteriaContentLayout->setSpacing(10);
+    
+    // Compliance criteria
+    auto* complianceCriteria = new QLabel(
+        "<b>协议合规性评分标准：</b><br><br>"
+        "<b>1. RFC 2326 合规性 (权重 30%)</b><br>"
+        "- 包含必需方法：OPTIONS (+10分), DESCRIBE (+15分), SETUP (+20分), PLAY (+15分), TEARDOWN (+5分)<br>"
+        "- 包含 Session 头 (+20分)<br>"
+        "- 包含 CSeq 头 (+25分)<br>"
+        "- 状态码有效 (1xx-5xx) (+20分)<br><br>"
+        "<b>2. SDP 标准合规性 (权重 20%)</b><br>"
+        "- 包含版本字段 v= (+20分)<br>"
+        "- 包含源字段 o= (+15分)<br>"
+        "- 包含会话名 s= (+10分)<br>"
+        "- 包含连接字段 c= (+15分)<br>"
+        "- 包含时间字段 t= (+15分)<br>"
+        "- 包含媒体字段 m= (+25分)<br>"
+        "- 媒体流参数有效 (+10分)<br><br>"
+        "<b>3. RTP 合规性 (权重 20%)</b><br>"
+        "- 丢包率：0% 无扣分，每1%扣2分<br>"
+        "- 乱序率：每1%扣1分<br>"
+        "- 抖动：>100ms 开始扣分，每1ms扣0.5分<br>"
+        "- RTT：>500ms 开始扣分，每1ms扣0.1分<br><br>"
+        "<b>4. 时序正确性 (权重 15%)</b><br>"
+        "- 高延迟 (>1000ms) 每次扣5分<br>"
+        "- 中延迟 (>500ms) 每次扣2分<br>"
+        "- 平均延迟 >200ms 扣10分，>100ms 扣5分<br>"
+        "- CSeq 不单调扣5分<br><br>"
+        "<b>5. 错误处理 (权重 15%)</b><br>"
+        "- 错误率：每1%扣1.5分<br>"
+        "- 服务器错误 (5xx) 每次扣5分<br>"
+        "- 无错误恢复扣5分",
+        criteriaContent
+    );
+    complianceCriteria->setWordWrap(true);
+    complianceCriteria->setStyleSheet("font-size: 12px; color: #333333; background-color: #FFFFFF;");
+    complianceCriteria->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    criteriaContentLayout->addWidget(complianceCriteria);
+    
+    // Transport criteria
+    auto* transportCriteria = new QLabel(
+        "<b><br>传输健康度评分标准：</b><br><br>"
+        "<b>1. 平滑度指数</b><br>"
+        "- 基于比特率和抖动的稳定性分析<br>"
+        "- 系数变异度 (CV) 越低，平滑度越高<br>"
+        "- 扣分：CV × 50<br><br>"
+        "<b>2. 丢包率</b><br>"
+        "- 优秀：≤0.1% (无扣分)<br>"
+        "- 良好：≤1% (超出0.1%部分每1%扣10分)<br>"
+        "- 可接受：≤3% (超出1%部分每1%扣15分)<br>"
+        "- 差：>3% (超出3%部分每1%扣20分)<br><br>"
+        "<b>3. 抖动</b><br>"
+        "- 优秀：≤10ms (无扣分)<br>"
+        "- 良好：≤30ms (超出10ms部分每1ms扣0.5分)<br>"
+        "- 可接受：≤50ms (超出30ms部分每1ms扣1分)<br>"
+        "- 差：>50ms (超出50ms部分每1ms扣1.5分)<br><br>"
+        "<b>4. RTT (往返时延)</b><br>"
+        "- 优秀：≤50ms (无扣分)<br>"
+        "- 良好：≤100ms (超出50ms部分每1ms扣0.2分)<br>"
+        "- 可接受：≤200ms (超出100ms部分每1ms扣0.3分)<br>"
+        "- 差：>200ms (超出200ms部分每1ms扣0.5分)<br><br>"
+        "<b>5. 综合评分</b><br>"
+        "- 综合评分 = (协议合规性 + 传输健康度) / 2<br>"
+        "- ≥90分：优秀 (绿色)<br>"
+        "- ≥75分：良好 (黄色)<br>"
+        "- ≥60分：及格 (黄色)<br>"
+        "- <60分：需改进 (红色)<br><br>"
+        "<b>6. 置信度等级</b><br>"
+        "- Level A：数据充足 (>1000包, ≥10样本)，严格符合 RFC<br>"
+        "- Level B：数据一般 (>100包, ≥3样本)，近似评估<br>"
+        "- Level C：数据不足，评估不可靠",
+        criteriaContent
+    );
+    transportCriteria->setWordWrap(true);
+    transportCriteria->setStyleSheet("font-size: 12px; color: #333333; background-color: #FFFFFF;");
+    transportCriteria->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    criteriaContentLayout->addWidget(transportCriteria);
+    
+    criteriaContentLayout->addStretch();
+    scrollArea->setWidget(criteriaContent);
+    criteriaLayout->addWidget(scrollArea);
+    
+    layout->addWidget(criteriaGroup);
+    
+    layout->addStretch();
+}
+
+void RTSPAnalysisPage::setupControlBar()
+{
+    m_controlPanel = new QGroupBox(this);
+    m_controlPanel->setMaximumHeight(120);
+    m_controlPanel->setStyleSheet("QGroupBox { border: none; background-color: #FFFFFF; margin: 0; padding: 0; } QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0; }");
+    auto* controlLayout = new QHBoxLayout(m_controlPanel);
+    controlLayout->setContentsMargins(24, 20, 24, 20);
+    controlLayout->setSpacing(16);
+    
+    // URL输入框
+    auto* urlLabel = new QLabel("RTSP地址:", m_controlPanel);
+    urlLabel->setStyleSheet("font-size: 14px; color: #1D1D1F; font-weight: 500;");
+    
+    m_urlInput = new QLineEdit(m_controlPanel);
+    m_urlInput->setPlaceholderText("rtsp://example.com/stream");
+    m_urlInput->setMinimumWidth(400);
+    m_urlInput->setStyleSheet(R"(
+        QLineEdit {
+            padding: 10px 14px;
+            border: 1px solid #D1D5DB;
+            border-radius: 8px;
+            background-color: #FFFFFF;
+            font-size: 13px;
+            color: #1F2937;
+        }
+        QLineEdit:focus {
+            border: 2px solid #007AFF;
+            outline: none;
+        }
+    )");
+    
+    // 播放按钮
+    m_playButton = new QPushButton("▶ 播放", m_controlPanel);
+    m_playButton->setMinimumWidth(100);
+    m_playButton->setStyleSheet(R"(
+        QPushButton {
+            padding: 10px 20px;
+            background-color: #007AFF;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        QPushButton:hover {
+            background-color: #0051D5;
+        }
+        QPushButton:pressed {
+            background-color: #003D9C;
+        }
+    )");
+    
+    // 暂停按钮
+    m_pauseButton = new QPushButton("⏸ 暂停", m_controlPanel);
+    m_pauseButton->setMinimumWidth(100);
+    m_pauseButton->setStyleSheet(R"(
+        QPushButton {
+            padding: 10px 20px;
+            background-color: #8E8E93;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        QPushButton:hover {
+            background-color: #636366;
+        }
+        QPushButton:pressed {
+            background-color: #48484A;
+        }
+    )");
+    
+    // 状态标签
+    m_statusLabel = new QLabel("就绪", m_controlPanel);
+    m_statusLabel->setStyleSheet("font-size: 13px; color: #86868B; font-weight: 500;");
+    m_statusLabel->setMinimumWidth(150);
+    
+    // 导出按钮
+    m_exportJsonButton = new QPushButton("导出JSON", m_controlPanel);
+    m_exportJsonButton->setMinimumWidth(100);
+    m_exportJsonButton->setStyleSheet(R"(
+        QPushButton {
+            padding: 10px 20px;
+            background-color: #34C759;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        QPushButton:hover {
+            background-color: #248A3D;
+        }
+        QPushButton:pressed {
+            background-color: #1A622C;
+        }
+    )");
+    
+    m_exportMarkdownButton = new QPushButton("导出Markdown", m_controlPanel);
+    m_exportMarkdownButton->setMinimumWidth(130);
+    m_exportMarkdownButton->setStyleSheet(R"(
+        QPushButton {
+            padding: 10px 20px;
+            background-color: #AF52DE;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        QPushButton:hover {
+            background-color: #8E3CB8;
+        }
+        QPushButton:pressed {
+            background-color: #6D2A91;
+        }
+    )");
+    
+    controlLayout->addWidget(urlLabel);
+    controlLayout->addWidget(m_urlInput);
+    controlLayout->addWidget(m_playButton);
+    controlLayout->addWidget(m_pauseButton);
+    controlLayout->addWidget(m_statusLabel);
+    controlLayout->addStretch();
+    controlLayout->addWidget(m_exportJsonButton);
+    controlLayout->addWidget(m_exportMarkdownButton);
+    
+    connect(m_playButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPlayClicked);
+    connect(m_pauseButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPauseClicked);
+    connect(m_exportJsonButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportJson);
+    connect(m_exportMarkdownButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
+}
+
+void RTSPAnalysisPage::applyModernStyle()
+{
+    setStyleSheet(R"(
+        RTSPAnalysisPage {
+            background-color: #F5F5F7;
+        }
+        
+        QWidget {
+            background-color: #F5F5F7;
+        }
+        
+        QGroupBox {
+            font-weight: 600;
+            border: 1px solid #E5E5E5;
+            border-radius: 12px;
+            margin-top: 12px;
+            padding-top: 16px;
+            background-color: #FFFFFF;
+            color: #1D1D1F;
+            font-size: 14px;
+        }
+        
+        QGroupBox::title {
+            subcontrol-origin: margin;
+            subcontrol-position: top left;
+            padding: 0 12px;
+            color: #1D1D1F;
+            font-size: 14px;
+        }
+        
+        QTabWidget::pane {
+            border: 1px solid #E5E5E5;
+            border-radius: 12px;
+            background-color: #FFFFFF;
+        }
+        
+        QTabBar::tab {
+            background-color: #F5F5F7;
+            color: #86868B;
+            padding: 12px 20px;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+            margin-right: 4px;
+            font-size: 13px;
+            font-weight: 500;
+        }
+        
+        QTabBar::tab:selected {
+            background-color: #FFFFFF;
+            color: #007AFF;
+            border-bottom: 2px solid #007AFF;
+        }
+        
+        QTabBar::tab:hover:!selected {
+            background-color: #E8E8ED;
+            color: #1D1D1F;
+        }
+        
+        QSplitter::handle {
+            background-color: #E5E5E5;
+            width: 1px;
+        }
+        
+        QSplitter::handle:hover {
+            background-color: #007AFF;
+            width: 2px;
+        }
+        
+        QLabel {
+            color: #1D1D1F;
+            font-size: 13px;
+        }
+        
+        QTableWidget {
+            background-color: #FFFFFF;
+            border: 1px solid #E5E5E5;
+            border-radius: 8px;
+            gridline-color: #F5F5F7;
+            selection-background-color: #007AFF;
+            selection-color: #FFFFFF;
+        }
+        
+        QTableWidget::item {
+            padding: 8px;
+            color: #1D1D1F;
+        }
+        
+        QTableWidget::item:selected {
+            background-color: #007AFF;
+            color: #FFFFFF;
+        }
+        
+        QHeaderView::section {
+            background-color: #F5F5F7;
+            color: #1D1D1F;
+            padding: 10px 12px;
+            border: none;
+            border-bottom: 1px solid #E5E5E5;
+            border-right: 1px solid #E5E5E5;
+            font-weight: 600;
+            font-size: 12px;
+        }
+        
+        QTableWidget::item:alternate {
+            background-color: #F9F9FA;
+        }
+        
+        QTextEdit {
+            background-color: #FFFFFF;
+            border: 1px solid #E5E5E5;
+            border-radius: 8px;
+            padding: 12px;
+            color: #1D1D1F;
+            font-size: 13px;
+        }
+        
+        QScrollBar:vertical {
+            border: none;
+            background-color: #F5F5F7;
+            width: 10px;
+            border-radius: 5px;
+        }
+        
+        QScrollBar::handle:vertical {
+            background-color: #C7C7CC;
+            border-radius: 5px;
+            min-height: 30px;
+        }
+        
+        QScrollBar::handle:vertical:hover {
+            background-color: #8E8E93;
+        }
+        
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+            border: none;
+            background: none;
+        }
+        
+        QScrollBar:horizontal {
+            border: none;
+            background-color: #F5F5F7;
+            height: 10px;
+            border-radius: 5px;
+        }
+        
+        QScrollBar::handle:horizontal {
+            background-color: #C7C7CC;
+            border-radius: 5px;
+            min-width: 30px;
+        }
+        
+        QScrollBar::handle:horizontal:hover {
+            background-color: #8E8E93;
+        }
+        
+        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+            border: none;
+            background: none;
+        }
+    )");
+}
+
+void RTSPAnalysisPage::updateScores()
+{
+    if (!m_complianceScorer || !m_transportScorer || !m_analyzer) {
+        return;
+    }
+
+    // Get current data from analyzer
+    QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
+    SDPInfo sdpInfo = m_analyzer->getSDPInfo();
+    RTPStats currentStats = m_analyzer->getRTPStats();
+
+    // Calculate compliance score
+    ComplianceScore complianceScore = m_complianceScorer->calculateScore(
+        signalingRecords, sdpInfo, currentStats
+    );
+
+    // Calculate transport health score
+    TransportHealthScore transportScore = m_transportScorer->calculateScore(
+        currentStats, m_qosSamples
+    );
+
+    // Update overall score display
+    const bool hasComplianceData = !signalingRecords.isEmpty();
+    const bool hasTransportData = currentStats.totalPackets > 0;
+
+    double overallScore = 0.0;
+    int overallParts = 0;
+    if (hasComplianceData) {
+        overallScore += complianceScore.overallScore;
+        overallParts++;
+    }
+    if (hasTransportData) {
+        overallScore += transportScore.overallScore;
+        overallParts++;
+    }
+    overallScore = (overallParts > 0) ? (overallScore / overallParts) : 0.0;
+    if (m_overallScoreLabel) {
+        m_overallScoreLabel->setText(QString::number(overallScore, 'f', 1));
+        
+        // Set color based on score
+        if (overallScore >= 80) {
+            m_overallScoreLabel->setStyleSheet(
+                "font-size: 48px; font-weight: bold; color: #28A745; background: #F0FFF4; "
+                "border-radius: 10px; padding: 20px; min-width: 120px;"
+            );
+        } else if (overallScore >= 60) {
+            m_overallScoreLabel->setStyleSheet(
+                "font-size: 48px; font-weight: bold; color: #FFC107; background: #FFFBEB; "
+                "border-radius: 10px; padding: 20px; min-width: 120px;"
+            );
+        } else {
+            m_overallScoreLabel->setStyleSheet(
+                "font-size: 48px; font-weight: bold; color: #DC3545; background: #FFF5F5; "
+                "border-radius: 10px; padding: 20px; min-width: 120px;"
+            );
+        }
+    }
+    
+    if (m_scoreCategoryLabel) {
+        if (overallScore >= 90) {
+            m_scoreCategoryLabel->setText("优秀");
+        } else if (overallScore >= 75) {
+            m_scoreCategoryLabel->setText("良好");
+        } else if (overallScore >= 60) {
+            m_scoreCategoryLabel->setText("及格");
+        } else {
+            m_scoreCategoryLabel->setText("需改进");
+        }
+    }
+
+    // Update compliance score display
+    if (m_complianceScoreLabel) {
+        if (!hasComplianceData) {
+            m_complianceScoreLabel->setText("协议合规: 数据不足（未捕获到 RTSP 信令）");
+        } else {
+            m_complianceScoreLabel->setText(
+                QString("RFC合规: %1 | SDP标准: %2 | RTP合规: %3 | 时序正确性: %4 | 错误处理: %5")
+                .arg(QString::number(complianceScore.rfcCompliance, 'f', 1))
+                .arg(QString::number(complianceScore.sdpStandard, 'f', 1))
+                .arg(QString::number(complianceScore.rtpCompliance, 'f', 1))
+                .arg(QString::number(complianceScore.timingCorrectness, 'f', 1))
+                .arg(QString::number(complianceScore.errorHandling, 'f', 1))
+            );
+        }
+    }
+
+    // Update compliance deduction details
+    if (m_complianceDeductionLabel) {
+        if (!hasComplianceData) {
+            m_complianceDeductionLabel->setText("扣分明细: 数据不足");
+        } else if (complianceScore.deductionDetails.isEmpty()) {
+            m_complianceDeductionLabel->setText("扣分明细: 无扣分项");
+        } else {
+            QString deductionText = "扣分明细:\n";
+            for (auto it = complianceScore.deductionDetails.begin(); it != complianceScore.deductionDetails.end(); ++it) {
+                deductionText += QString("• %1: %2\n").arg(it.key(), it.value());
+            }
+            m_complianceDeductionLabel->setText(deductionText);
+        }
+    }
+
+    // Update transport health score display
+    if (m_transportScoreLabel) {
+        m_transportScoreLabel->setText(
+            QString("平滑度: %1 | 丢包率: %2% | 抖动: %3ms | RTT: %4ms")
+            .arg(QString::number(transportScore.smoothnessIndex, 'f', 1))
+            .arg(QString::number(transportScore.packetLossRate, 'f', 2))
+            .arg(QString::number(transportScore.jitterMs, 'f', 1))
+            .arg(QString::number(transportScore.rttMs, 'f', 1))
+        );
+    }
+
+    // Update confidence level
+    if (m_transportConfidenceLabel) {
+        QString confidenceText;
+        switch (transportScore.confidence) {
+            case ConfidenceLevel::LevelA:
+                confidenceText = "置信度: Level A (严格符合RFC)";
+                break;
+            case ConfidenceLevel::LevelB:
+                confidenceText = "置信度: Level B (近似评估)";
+                break;
+            case ConfidenceLevel::LevelC:
+                confidenceText = "置信度: Level C (数据不足)";
+                break;
+        }
+        m_transportConfidenceLabel->setText(confidenceText);
+    }
+}
+
+} // namespace nccs

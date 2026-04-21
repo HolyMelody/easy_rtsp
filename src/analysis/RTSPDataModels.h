@@ -1,0 +1,139 @@
+#pragma once
+
+#include <QString>
+#include <QDateTime>
+#include <QMap>
+#include <QVector>
+#include <QByteArray>
+
+namespace nccs {
+
+// RTSP Session State
+enum class RTSPSessionState {
+    Idle,
+    Connecting,
+    Active,
+    Error
+};
+
+// RTSP Session Context
+struct RTSPSession {
+    QString url;
+    QString sessionId;
+    int cSeq = 0;
+    QString authMethod;                    // "None" / "Basic" / "Digest"
+    QDateTime connectTime;
+    QDateTime disconnectTime;
+    RTSPSessionState state = RTSPSessionState::Idle;
+};
+
+// Single Signaling Interaction Record
+struct SignalingRecord {
+    qint64 timestampMs;                    // Relative to session start (ms)
+    QString direction;                     // "C->S" / "S->C"
+    QString method;                         // OPTIONS / DESCRIBE / SETUP / PLAY / ...
+    int statusCode = 0;                     // Response status code (0 = request)
+    QMap<QString, QString> headers;
+    QByteArray rawBody;                     // SDP / response body
+    qint64 latencyMs = 0;                  // Request to response latency
+};
+
+// SDP Media Description
+struct SDPMediaDesc {
+    QString mediaType;                     // "video" / "audio"
+    int payloadType = 0;
+    QString codec;                         // "H264" / "H265" / "PCMU"
+    int clockRate = 0;
+    QString profileLevelId;
+    QString spropParameterSets;            // SPS/PPS base64
+    QMap<QString, QString> attributes;
+};
+
+// SDP Parse Result
+struct SDPInfo {
+    QString sessionName;                   // s= field
+    QString origin;                        // o= field
+    QString connectionAddr;                // c= field
+    QVector<SDPMediaDesc> mediaStreams;
+    QMap<QString, QString> attributes;
+    QStringList rawLines;                  // Original lines for backtracking
+    bool hasWarnings = false;
+    QStringList warnings;
+};
+
+// RTP Statistics
+struct RTPStats {
+    quint32 expectedSeqNum = 0;
+    quint32 lastSeqNum = 0;
+    quint64 totalPackets = 0;
+    quint64 lostPackets = 0;
+    quint64 disorderedPackets = 0;
+    quint64 totalBytes = 0;  // Total bytes received for bitrate calculation
+    double jitterMs = 0.0;
+    double bitrateKbps = 0.0;
+    quint32 lastRTPTimestamp = 0;
+    qint64 lastNTPTimestampMs = 0;
+    double rttMs = 0.0;
+    quint32 iFrameInterval = 0;
+};
+
+// Confidence Level for Metrics
+enum class ConfidenceLevel {
+    LevelA,  // Strict RFC
+    LevelB,  // Approximation
+    LevelC   // Unavailable
+};
+
+// Anomaly Detection Rule Result
+struct Anomaly {
+    QString id;
+    QString severity;                      // "warning" / "error"
+    QString category;                      // "network" / "protocol" / "sdp"
+    QString description;
+    QString suggestion;
+    QString rfcReference;
+    qint64 timestampMs;
+};
+
+// Compliance Score
+struct ComplianceScore {
+    double rfcCompliance = 0.0;            // RFC 2326 compliance (0-100)
+    double sdpStandard = 0.0;              // SDP standard (0-100)
+    double rtpCompliance = 0.0;            // RTP compliance (0-100)
+    double timingCorrectness = 0.0;        // Timing correctness (0-100)
+    double errorHandling = 0.0;            // Error handling (0-100)
+    double overallScore = 0.0;              // Weighted overall (0-100)
+    
+    QMap<QString, ConfidenceLevel> confidenceLevels;
+    QMap<QString, QString> deductionDetails;
+};
+
+// Transport Health Score
+struct TransportHealthScore {
+    double smoothnessIndex = 0.0;          // Smoothness (0-100)
+    double packetLossRate = 0.0;           // Packet loss rate (%)
+    double jitterMs = 0.0;                 // Jitter (ms)
+    double rttMs = 0.0;                    // RTT (ms)
+    double overallScore = 0.0;             // Overall health (0-100)
+    
+    ConfidenceLevel confidence = ConfidenceLevel::LevelA;
+};
+
+// Device Capability Profile
+enum class DeviceBehavior {
+    RequiresUserAgent,
+    ShortSessionTimeout,       // < 60s
+    AVPFNotSupported,
+    NoOptionsSupport,          // OPTIONS returns 405
+    NonStandardInterleaved    // Interleaved channels not 0-1
+};
+
+struct DeviceProfile {
+    QString manufacturer;
+    QString model;
+    QString firmwareVersion;
+    QVector<DeviceBehavior> specialBehaviors;
+    QMap<QString, QString> customHeaders;
+};
+
+} // namespace nccs
