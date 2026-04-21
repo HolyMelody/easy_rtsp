@@ -62,6 +62,8 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     , m_complianceScorer(nullptr)
     , m_transportScorer(nullptr)
     , m_isAnalyzing(false)
+    , m_hasRealData(false)
+    , m_demoStartTimer(nullptr)
 {
     setupUi();
     applyModernStyle();
@@ -129,24 +131,41 @@ void RTSPAnalysisPage::onPlayClicked()
     }
 
     // Reset UI
-    qDebug() << "[RTSPAnalysisPage] 重置UI状态";
+    qDebug() << "[RTSPAnalysisPage] Resetting UI state";
     m_signalingTable->setRowCount(0);
     m_sdpTranslationText->clear();
-    m_statusLabel->setText(QString("正在连接: %1").arg(url));
+    m_statusLabel->setText(QString("Connecting to: %1").arg(url));
+
+    // Reset real data flag
+    m_hasRealData = false;
+
+    // Stop and delete old demo timer
+    if (m_demoStartTimer) {
+        m_demoStartTimer->stop();
+        m_demoStartTimer->deleteLater();
+        m_demoStartTimer = nullptr;
+    }
 
     // Start video playback
-    qDebug() << "[RTSPAnalysisPage] 启动视频播放和分析线程";
+    qDebug() << "[RTSPAnalysisPage] Starting video playback and analysis thread";
     m_videoWidget->play(url);
 
     // Start analysis
-    qDebug() << "[RTSPAnalysisPage] 调用 m_analyzer->startAnalysis";
+    qDebug() << "[RTSPAnalysisPage] Calling m_analyzer->startAnalysis";
     m_analyzer->startAnalysis(url);
     m_isAnalyzing = true;
 
-    // 演示模式：1秒后生成模拟RTSP信令和SDP数据
-    QTimer::singleShot(1000, this, &RTSPAnalysisPage::generateDemoData);
+    // Demo mode: only generate demo data if no real data arrives within 1.5 seconds
+    m_demoStartTimer = new QTimer(this);
+    m_demoStartTimer->setSingleShot(true);
+    connect(m_demoStartTimer, &QTimer::timeout, this, [this]() {
+        if (!m_hasRealData) {
+            generateDemoData();
+        }
+    });
+    m_demoStartTimer->start(1500);
 
-    qDebug() << "[RTSPAnalysisPage] ===== onPlayClicked 完成 =====";
+    qDebug() << "[RTSPAnalysisPage] ===== onPlayClicked completed =====";
 }
 
 void RTSPAnalysisPage::onPauseClicked()
@@ -289,14 +308,22 @@ void RTSPAnalysisPage::generateDemoData()
 void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 {
     qDebug() << "[RTSPAnalysisPage] onSignalingRecordCaptured called, method:" << record.method << "statusCode:" << record.statusCode;
+    m_hasRealData = true;
+    if (m_demoStartTimer) {
+        m_demoStartTimer->stop();
+        m_demoStartTimer->deleteLater();
+        m_demoStartTimer = nullptr;
+    }
     addSignalingToTable(record);
     updateSequenceDiagram();
+    updateScores();
 }
 
 void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
 {
     qDebug() << "[RTSPAnalysisPage] onSdpParsed called, translatedDescription length:" << sdpInfo.translatedDescription.length();
     updateSDPTranslation(sdpInfo);
+    updateScores();
 }
 
 void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)

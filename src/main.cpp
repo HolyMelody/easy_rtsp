@@ -3,6 +3,10 @@
 #include <QDir>
 #include <QMessageBox>
 #include <QLoggingCategory>
+#include <QFile>
+#include <QTextStream>
+#include <QDateTime>
+#include <QMutex>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -13,6 +17,31 @@
 #include "ui/qt/RTSPAnalysisPage.h"
 
 using namespace nccs;
+
+// Global file for logging
+QFile* g_logFile = nullptr;
+QTextStream* g_logStream = nullptr;
+QMutex g_logMutex;
+
+void customMessageHandler(QtMsgType type, const QMessageLogContext& context, const QString& msg)
+{
+    Q_UNUSED(type);
+    Q_UNUSED(context);
+
+    QMutexLocker locker(&g_logMutex);
+    QString timestamp = QDateTime::currentDateTime().toString("hh:mm:ss.zzz");
+    QString logMsg = QString("[%1] %2\n").arg(timestamp, msg);
+
+    // Write to console
+    fprintf(stderr, "%s", logMsg.toUtf8().constData());
+    fflush(stderr);
+
+    // Write to file
+    if (g_logFile && g_logStream) {
+        *g_logStream << logMsg;
+        g_logStream->flush();
+    }
+}
 
 int main(int argc, char* argv[])
 {
@@ -25,6 +54,19 @@ int main(int argc, char* argv[])
         SetConsoleOutputCP(CP_UTF8);
     }
 #endif
+
+    // Setup file logging
+    QString logPath = "rtsp_analyzer.log";
+    g_logFile = new QFile(logPath);
+    if (g_logFile->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        g_logStream = new QTextStream(g_logFile);
+        qInstallMessageHandler(customMessageHandler);
+        qDebug() << "[Main] Logging initialized, log file:" << logPath;
+    } else {
+        qWarning() << "[Main] Failed to open log file:" << logPath;
+        delete g_logFile;
+        g_logFile = nullptr;
+    }
 
     QApplication app(argc, argv);
 
@@ -45,5 +87,19 @@ int main(int argc, char* argv[])
     analysisPage.resize(1600, 1000);
     analysisPage.show();
 
-    return app.exec();
+    int result = app.exec();
+
+    // Cleanup logging
+    if (g_logStream) {
+        g_logStream->flush();
+        delete g_logStream;
+        g_logStream = nullptr;
+    }
+    if (g_logFile) {
+        g_logFile->close();
+        delete g_logFile;
+        g_logFile = nullptr;
+    }
+
+    return result;
 }

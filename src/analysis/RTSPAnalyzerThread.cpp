@@ -27,6 +27,7 @@ struct AVIOContextData {
 RTSPAnalyzerThread::RTSPAnalyzerThread(QObject* parent)
     : QThread(parent)
     , m_running(false)
+    , m_starting(false)
     , m_stopRequested(false)
     , m_formatContext(nullptr)
     , m_customAvio(nullptr)
@@ -46,19 +47,27 @@ RTSPAnalyzerThread::~RTSPAnalyzerThread()
 void RTSPAnalyzerThread::startAnalysis(const QString& url)
 {
     qDebug() << "[RTSPAnalyzerThread] Starting analysis for:" << url;
-    
+
+    // Prevent concurrent startAnalysis calls
+    if (m_starting.exchange(true)) {
+        qDebug() << "[RTSPAnalyzerThread] Already starting, ignoring duplicate request";
+        return;
+    }
+
     QMutexLocker locker(&m_mutex);
-    
+
     if (m_running) {
         qDebug() << "[RTSPAnalyzerThread] Analysis already running, stopping first";
+        locker.unlock();
         stopAnalysis();
         wait();
+        locker.relock();
     }
-    
+
     m_session.url = url;
     m_session.state = RTSPSessionState::Idle;
     m_sessionStartTimeMs = QDateTime::currentMSecsSinceEpoch();
-    
+
     m_signalingRecords.clear();
     m_sdpInfo = SDPInfo();
     m_rtpStats = RTPStats();
@@ -68,14 +77,14 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
     m_lastRTCPNTPFraction = 0;
     m_hasReceivedRTCP = false;
     m_logBuffer.clear();
-    
+
     qDebug() << "[RTSPAnalyzerThread] Setting up FFmpeg log callback for RTSP signaling interception";
     // Setup FFmpeg log callback to intercept RTSP signaling
     setupFFmpegLogCallback();
-    
+
     m_running = true;
     m_stopRequested = false;
-    
+
     qDebug() << "[RTSPAnalyzerThread] Starting analysis thread";
     start();
 }
@@ -84,8 +93,9 @@ void RTSPAnalyzerThread::stopAnalysis()
 {
     QMutexLocker locker(&m_mutex);
     m_stopRequested = true;
+    m_starting = false;
     m_waitCondition.wakeAll();
-    
+
     // Reset FFmpeg log callback
     av_log_set_callback(nullptr);
 }

@@ -107,6 +107,7 @@ private:
 private:
     // Thread control
     std::atomic<bool> m_running;
+    std::atomic<bool> m_starting;
     std::atomic<bool> m_stopRequested;
     mutable QMutex m_mutex;
     QWaitCondition m_waitCondition;

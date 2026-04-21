@@ -16,6 +16,7 @@
 #include <QHeaderView>
 #include <QTextEdit>
 #include <QScrollArea>
+#include <QTimer>
 #include <memory>
 #include "analysis/RTSPDataModels.h"
 
@@ -137,6 +138,10 @@ private:
     
     // Session state
     bool m_isAnalyzing;
+
+    // Demo data control
+    bool m_hasRealData;
+    QTimer* m_demoStartTimer;
 };
 
 } // namespace nccs

@@ -92,13 +92,21 @@ if (-not (Test-Path build)) {
 cd build
 
 # 4. 配置CMake（根据实际Qt安装路径调整CMAKE_PREFIX_PATH）
-cmake .. -DCMAKE_PREFIX_PATH="C:/Qt/6.11.0/msvc2022_64"
+cmake .. -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="E:/QT/6.11.0/msvc2022_64"
 
 # 5. 编译Release版本
 cmake --build . --config Release
 
-# 6. 运行程序
-.\Release\RTSPAnalyzer.exe
+# 6. 复制Qt DLL到Release目录（如果尚未复制）
+Copy-Item "E:\QT\6.11.0\msvc2022_64\bin\Qt6*.dll" "Release\"
+
+# 7. 复制Qt平台插件
+New-Item -ItemType Directory -Path "Release\platforms" -Force | Out-Null
+Copy-Item "E:\QT\6.11.0\msvc2022_64\plugins\platforms\*.dll" "Release\platforms\"
+
+# 8. 运行程序
+cd Release
+.\RTSPAnalyzer.exe
 ```
 
 ### 快速启动
@@ -112,7 +120,11 @@ cd D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\RTSP-Analyzer\build\Release
 
 ### 调试信息
 
-程序启动后，终端会输出调试信息，包括：
+程序输出调试信息到终端和日志文件：
+- **终端**：实时调试输出
+- **日志文件**：`rtsp_analyzer.log`位于可执行文件相同目录
+
+调试信息包括：
 - UI按钮点击事件
 - RTSP连接状态
 - 信令捕获记录
@@ -120,7 +132,90 @@ cd D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\RTSP-Analyzer\build\Release
 - RTP/RTCP包处理
 - FFmpeg日志回调
 
-如果遇到问题，请查看终端输出的调试信息。
+如果遇到问题，请查看终端输出和`rtsp_analyzer.log`文件。
+
+## Troubleshooting
+
+### Program fails to start
+
+**Problem**: Double-clicking `RTSPAnalyzer.exe` shows no window or crashes immediately.
+
+**Solution**: Run from command line to see error messages:
+```powershell
+cd D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\RTSP-Analyzer\build\Release
+.\RTSPAnalyzer.exe
+```
+
+Common issues:
+- Missing Qt DLLs - Copy Qt DLLs to Release directory (see build step 6)
+- Missing platform plugins - Create `platforms` folder and copy Qt platform DLLs (see build step 7)
+- FFmpeg DLLs not found - CMake should automatically copy them, check if they exist in Release folder
+
+### "Unable to open RTSP connection" error
+
+**Problem**: Clicking "Start Analysis" shows "Unable to open RTSP connection".
+
+**Possible causes**:
+- Invalid RTSP URL format (must start with `rtsp://`)
+- Network connectivity issues
+- RTSP server not responding
+- Firewall blocking connection
+
+**Solution**:
+1. Verify RTSP URL format: `rtsp://<host>:<port>/<path>`
+2. Check network connectivity: `ping <host>`
+3. Test RTSP URL with VLC Media Player or FFmpeg:
+   ```bash
+   ffplay rtsp://<host>:<port>/<path>
+   ```
+4. Check `rtsp_analyzer.log` for detailed error messages
+
+### No data displayed in UI
+
+**Problem**: Connection succeeds but no signaling records, SDP, or QoS data appears.
+
+**Possible causes**:
+- FFmpeg log callback not capturing RTSP signaling
+- RTSP server using non-standard protocol
+- Network buffering issues
+
+**Solution**:
+1. Check `rtsp_analyzer.log` for FFmpeg callback messages
+2. Look for "FFmpeg log callback called" messages
+3. Verify RTSP server compatibility
+4. Try different RTSP URL if available
+
+### Multiple clicks causing crashes
+
+**Problem**: Rapidly clicking "Start Analysis" multiple times causes program to crash.
+
+**Solution**: This issue has been fixed. The program now uses atomic flags to prevent concurrent analysis starts. If you still experience crashes:
+1. Wait for current analysis to stop before starting new one
+2. Check `rtsp_analyzer.log` for error messages
+3. Report the issue with log file contents
+
+### Compilation errors
+
+**Problem**: CMake configuration or build fails.
+
+**Common errors**:
+- `Qt6 not found` - Check Qt installation path in CMAKE_PREFIX_PATH
+- `avcodec.lib not found` - Ensure FFmpeg libraries exist in `third_party/ffmpeg/lib`
+- `LNK1104: cannot open file` - Kill running RTSPAnalyzer.exe process:
+  ```powershell
+  Get-Process | Where-Object {$_.ProcessName -eq "RTSPAnalyzer"} | Stop-Process -Force
+  ```
+
+**Solution**:
+1. Verify Qt installation path matches CMAKE_PREFIX_PATH
+2. Ensure FFmpeg libraries are present in `third_party/ffmpeg/lib`
+3. Clean build directory and rebuild:
+   ```powershell
+   cd build
+   Remove-Item -Recurse -Force *
+   cmake .. -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="E:/QT/6.11.0/msvc2022_64"
+   cmake --build . --config Release
+   ```
 
 ## 使用方法
 
