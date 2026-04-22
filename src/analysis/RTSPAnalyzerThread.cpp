@@ -535,17 +535,22 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
         double deficitFrames = expectedFrames - s_windowFrameCount;
 
         if (deficitFrames > 1.0) {
-            // We received fewer frames than expected -> packet loss
+            // We received fewer frames than expected -> Application layer drop
             int lostFrames = static_cast<int>(deficitFrames);
-            int estimatedLostRtp = lostFrames * 20; // ~20 RTP packets per video frame
-            m_rtpStats.lostPackets += estimatedLostRtp;
-            m_rtpStats.disorderedPackets += lostFrames;
-            qDebug() << "[RTSPAnalyzerThread] Frame rate deficit detected:"
+            m_rtpStats.appLostFrames += lostFrames;
+            m_rtpStats.appTotalFramesExpected += static_cast<int>(expectedFrames);
+            
+            qDebug() << "[RTSPAnalyzerThread] App layer frame deficit detected:"
                      << "actualFps=" << QString::number(actualFps, 'f', 1)
                      << "expectedFps=" << QString::number(EXPECTED_FPS, 'f', 1)
-                     << "lostFrames=" << lostFrames
-                     << "lostRtp=" << estimatedLostRtp;
+                     << "lostFrames=" << lostFrames;
+        } else {
+            m_rtpStats.appTotalFramesExpected += static_cast<int>(expectedFrames);
         }
+        
+        // --- Network Layer Loss (RTP Sequence) ---
+        // Note: Real network loss should come from processRTPPacket seq checking.
+        // For now, we clear the previous fake logic that multiplied by 20.
 
         // Reset window
         s_windowStart = now;
@@ -937,14 +942,14 @@ void RTSPAnalyzerThread::checkForAnomalies()
             qint64 timeSinceRequest = now - m_session.lastKeepAliveRequestMs;
             qint64 timeSinceResponse = now - m_session.lastKeepAliveResponseMs;
 
-            // If it's been > 10s since a response to a keep-alive request
-            if (timeSinceResponse > 10000 && timeSinceRequest > 5000 && !existingIds.contains("protocol-heartbeat-lost")) {
+            // If it's been > 20s since a response to a keep-alive request
+            if (timeSinceResponse > 20000 && timeSinceRequest > 5000 && !existingIds.contains("protocol-heartbeat-lost")) {
                 m_session.heartbeatLost = true;
                 Anomaly a;
                 a.id = "protocol-heartbeat-lost";
                 a.severity = "error";
                 a.category = "protocol";
-                a.description = "RTSP 保活心跳丢失 (超时 > 10秒)";
+                a.description = "RTSP 保活心跳丢失 (超时 > 20秒)";
                 a.suggestion = "检查服务器是否意外断开或网络连接异常";
                 a.rfcReference = "RFC 2326 Section 10.1";
                 a.timestampMs = now;

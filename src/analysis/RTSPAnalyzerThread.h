@@ -103,6 +103,7 @@ private:
     void processRTPPacket(const uint8_t* data, int size);
     void processRTCPPacket(const uint8_t* data, int size);
     void updateRTPStats(const uint8_t* rtpHeader, int size);
+    void updateAppLossStats();
 
     // FFmpeg log callback for RTSP signaling interception
     static void ffmpegLogCallback(void* ptr, int level, const char* fmt, va_list vl);

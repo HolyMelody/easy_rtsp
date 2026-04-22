@@ -11,6 +11,7 @@
 #include "analysis/ComplianceScorer.h"
 #include "analysis/TransportHealthScorer.h"
 #include "application/controllers/RTSPPlayerController.h"
+#include <QPainter>
 #include "infrastructure/EnvironmentChecker.h"
 #include "qcustomplot.h"
 #include <QFileDialog>
@@ -124,6 +125,121 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 
 RTSPAnalysisPage::~RTSPAnalysisPage() = default;
 
+void GopBarWidget::paintEvent(QPaintEvent* event)
+{
+    Q_UNUSED(event);
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, false);
+
+    if (m_history.isEmpty()) {
+        painter.fillRect(rect(), QColor("#1a1a2e"));
+        return;
+    }
+
+    // 1. Calculate total bytes in current history window
+    qint64 totalBytes = 0;
+    for (const auto& nalu : m_history) {
+        totalBytes += nalu.size;
+    }
+    if (totalBytes == 0) return;
+
+    // 2. Zoom and Pan model
+    const double widgetWidth = width();
+    const double widgetHeight = height();
+    const double effectiveWidth = widgetWidth * m_zoomFactor;
+    
+    // currentX starts from the left. 
+    // If zoom=1, currentX=0.
+    // If zoom>1, we anchor to the right minus our pan offset.
+    double currentX = (widgetWidth - effectiveWidth) + m_panOffsetPx;
+
+    for (const auto& nalu : m_history) {
+        double ratio = (double)nalu.size / totalBytes;
+        double blockWidth = ratio * effectiveWidth;
+
+        QColor color;
+        switch (nalu.type) {
+            case NALUType::IDR:     color = QColor("#FF3B30"); break; // Vibrant Apple Red
+            case NALUType::P_Slice: color = QColor("#007AFF"); break; // Vibrant Apple Blue
+            case NALUType::B_Slice: color = QColor("#5AC8FA"); break; // Vibrant Apple Cyan
+            case NALUType::Slice:   color = QColor("#007AFF"); break;
+            case NALUType::SPS:
+            case NALUType::PPS:
+            case NALUType::VPS:     color = QColor("#34C759"); break; // Vibrant Apple Green
+            case NALUType::SEI:     color = QColor("#FFCC00"); break; // Vibrant Apple Yellow
+            default:                color = QColor("#8E8E93"); break;
+        }
+
+        // Draw the block with pure solid color (no noise/lines)
+        QRectF blockRect(currentX, 0, blockWidth + 0.5, widgetHeight); // +0.5 to avoid subpixel gaps
+        painter.fillRect(blockRect, color);
+
+        currentX += blockWidth;
+    }
+}
+
+void GopBarWidget::wheelEvent(QWheelEvent* event)
+{
+    double delta = event->angleDelta().y() / 120.0;
+    double oldZoom = m_zoomFactor;
+    
+    if (delta > 0) {
+        m_zoomFactor *= 1.25; // Faster zoom in
+    } else {
+        m_zoomFactor /= 1.25; // Faster zoom out
+    }
+    
+    m_zoomFactor = qBound(1.0, m_zoomFactor, 100.0);
+    
+    if (m_zoomFactor == 1.0) {
+        m_panOffsetPx = 0; // Reset pan when zoomed out
+    }
+    
+    if (oldZoom != m_zoomFactor) {
+        update();
+    }
+    event->accept();
+}
+
+void GopBarWidget::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton) {
+        m_dragging = true;
+        m_lastMousePos = event->pos();
+        setCursor(Qt::SizeAllCursor);
+        event->accept();
+    }
+}
+
+void GopBarWidget::mouseMoveEvent(QMouseEvent* event)
+{
+    if (m_dragging) {
+        int dx = event->pos().x() - m_lastMousePos.x();
+        m_panOffsetPx += dx;
+        
+        // Bounds check for pan: don't pan too far right or left
+        double widgetWidth = width();
+        double effectiveWidth = widgetWidth * m_zoomFactor;
+        // maxPan: when scrolled all the way to the oldest data
+        double maxPan = effectiveWidth - widgetWidth; 
+        
+        m_panOffsetPx = qBound(0.0, m_panOffsetPx, maxPan);
+        
+        m_lastMousePos = event->pos();
+        update();
+        event->accept();
+    }
+}
+
+void GopBarWidget::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton) {
+        m_dragging = false;
+        setCursor(Qt::ArrowCursor);
+        event->accept();
+    }
+}
+
 void RTSPAnalysisPage::onPlayClicked()
 {
     qDebug() << "[RTSPAnalysisPage] ===== 开始分析按钮被点击 =====";
@@ -227,6 +343,7 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
     }
 
     updateQoSDisplay(enrichedStats);
+    updateLossLabels(enrichedStats);
 
     // Save QoS sample for scoring (keep last 100 samples)
     m_qosSamples.append(enrichedStats);
@@ -252,6 +369,31 @@ void RTSPAnalysisPage::onMetadataReady(int channelId, const nccs::StreamMetadata
         .arg(metadata.fps, 0, 'f', 1);
     
     m_metadataLabel->setText("流格式详情: " + info);
+}
+
+void RTSPAnalysisPage::updateLossLabels(const RTPStats& stats)
+{
+    if (!m_lossDetailsLabel) return;
+
+    double netLossRate = (stats.totalPackets > 0) ? (stats.lostPackets * 100.0 / stats.totalPackets) : 0.0;
+    double appLossRate = (stats.appTotalFramesExpected > 0) ? (stats.appLostFrames * 100.0 / stats.appTotalFramesExpected) : 0.0;
+
+    QString info = QString("<b>网络丢包 (RTP)</b>: %1% (%2/%3) | <b>逻辑丢帧 (App)</b>: %4% (%5/%6)")
+        .arg(netLossRate, 0, 'f', 2)
+        .arg(stats.lostPackets)
+        .arg(stats.totalPackets)
+        .arg(appLossRate, 0, 'f', 2)
+        .arg(stats.appLostFrames)
+        .arg(stats.appTotalFramesExpected);
+    
+    m_lossDetailsLabel->setText("传输质量: " + info);
+
+    // Color based on severity
+    if (netLossRate > 5.0 || appLossRate > 10.0) {
+        m_lossDetailsLabel->setStyleSheet("font-size: 12px; color: #D13438; background: #FFF4F4; padding: 6px; border-radius: 4px; border: 1px solid #FFD8D8; margin: 4px 0;");
+    } else {
+        m_lossDetailsLabel->setStyleSheet("font-size: 12px; color: #107C10; background: #F3FAF3; padding: 6px; border-radius: 4px; border: 1px solid #DFEFEF; margin: 4px 0;");
+    }
 }
 
 void RTSPAnalysisPage::onConnectionStatusChanged(const QString& status)
@@ -1221,8 +1363,12 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     m_metadataLabel->setStyleSheet("font-size: 12px; color: #0078D4; background: #F0F7FF; padding: 6px; border-radius: 4px; border: 1px solid #CDE6FF; margin: 4px 0;");
     layout->addWidget(m_metadataLabel);
 
+    m_lossDetailsLabel = new QLabel("传输质量: 等待分析...", m_naluTimelineWidget);
+    m_lossDetailsLabel->setStyleSheet("font-size: 12px; color: #D13438; background: #FFF4F4; padding: 6px; border-radius: 4px; border: 1px solid #FFD8D8; margin: 4px 0;");
+    layout->addWidget(m_lossDetailsLabel);
+
     // GOP color bar — each frame is a colored block
-    m_gopBarWidget = new QWidget(m_naluTimelineWidget);
+    m_gopBarWidget = new GopBarWidget(m_naluTimelineWidget);
     m_gopBarWidget->setFixedHeight(40);
     m_gopBarWidget->setStyleSheet("background: #1a1a2e; border: 1px solid #333; border-radius: 4px;");
     layout->addWidget(m_gopBarWidget);
@@ -1271,37 +1417,7 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
 void RTSPAnalysisPage::updateGopBar()
 {
     if (!m_gopBarWidget || m_gopHistory.isEmpty()) return;
-
-    // Build a horizontal color bar using stylesheet gradient
-    // Each NALU gets a proportional width of the bar
-    int count = m_gopHistory.size();
-    if (count == 0) return;
-
-    // Build gradient stops
-    QString gradientStops;
-    for (int i = 0; i < count; ++i) {
-        double pos = i / (double)count;
-        QString color;
-        switch (m_gopHistory[i].type) {
-            case NALUType::IDR:     color = "#D13438"; break;
-            case NALUType::P_Slice: color = "#0078D4"; break;
-            case NALUType::B_Slice: color = "#00B7C3"; break;
-            case NALUType::Slice:   color = "#0078D4"; break;
-            case NALUType::SPS:
-            case NALUType::PPS:
-            case NALUType::VPS:     color = "#16C60C"; break;
-            case NALUType::SEI:     color = "#F9F1A0"; break;
-            default:                color = "#555"; break;
-        }
-        // Each stop covers a small segment
-        double nextPos = (i + 1) / (double)count;
-        gradientStops += QString("stop:%1 %2, stop:%3 %2").arg(pos, 0, 'f', 4).arg(color).arg(nextPos, 0, 'f', 4);
-        if (i < count - 1) gradientStops += ", ";
-    }
-
-    m_gopBarWidget->setStyleSheet(
-        QString("background: qlineargradient(x1:0,y1:0,x2:1,y2:0, %1); "
-                "border: 1px solid #333; border-radius: 4px;").arg(gradientStops));
+    m_gopBarWidget->updateData(m_gopHistory);
 }
 
 void RTSPAnalysisPage::setupControlBar()

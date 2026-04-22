@@ -93,7 +93,9 @@ struct RTPStats {
     quint32 expectedSeqNum = 0;
     quint32 lastSeqNum = 0;
     quint64 totalPackets = 0;
-    quint64 lostPackets = 0;
+    quint64 lostPackets = 0;         // Network layer (RTP Seq)
+    quint64 appLostFrames = 0;      // Application layer (FPS deficit)
+    quint64 appTotalFramesExpected = 0; 
     quint64 disorderedPackets = 0;
     quint64 totalBytes = 0;  // Total bytes received for bitrate calculation
     double jitterMs = 0.0;

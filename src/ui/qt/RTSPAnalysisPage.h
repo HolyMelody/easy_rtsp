@@ -34,6 +34,37 @@ class ComplianceScorer;
 class TransportHealthScorer;
 class SequenceDiagramWidget;
 
+// High-performance custom widget for GOP visualization (Phase 1 Enhancement)
+class GopBarWidget : public QWidget {
+    Q_OBJECT
+public:
+    explicit GopBarWidget(QWidget* parent = nullptr) : QWidget(parent) {
+        setBackgroundRole(QPalette::Base);
+        setAutoFillBackground(true);
+        setMouseTracking(true);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+    
+    void updateData(const QVector<NALUInfo>& history) {
+        m_history = history;
+        update(); 
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+
+private:
+    QVector<NALUInfo> m_history;
+    double m_zoomFactor = 1.0; // 1.0 = show all in history
+    double m_panOffsetPx = 0.0; // 0 = anchor right (latest). Increase to pan left (older frames)
+    bool m_dragging = false;
+    QPoint m_lastMousePos;
+};
+
 class RTSPAnalysisPage : public QWidget
 {
     Q_OBJECT
@@ -83,6 +114,7 @@ private:
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);
     void updateQoSDisplay(const RTPStats& stats);
+    void updateLossLabels(const RTPStats& stats);
     void updateSequenceDiagram();
     QString generateMermaidScript(const QVector<SignalingRecord>& records);
     void generateDemoData();
@@ -131,10 +163,11 @@ private:
     QTimer* m_naluBatchTimer;
 
     // GOP visualization
-    QWidget* m_gopBarWidget;
+    GopBarWidget* m_gopBarWidget;
     QLabel* m_gopStatsLabel;
     QLabel* m_gopPatternLabel;
     QLabel* m_metadataLabel;
+    QLabel* m_lossDetailsLabel; // Combined RTP and App loss display
     QVector<NALUInfo> m_gopHistory;  // recent NALUs for GOP bar
     int m_gopIdrCount = 0;
     int m_gopSliceCount = 0; // Total P+B or just P
