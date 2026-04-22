@@ -8,13 +8,24 @@ namespace nccs {
 TransportHealthScorer::TransportHealthScorer() = default;
 
 TransportHealthScore TransportHealthScorer::calculateScore(
-    const RTPStats& rtpStats,
     const QVector<RTPStats>& qosSamples)
 {
     TransportHealthScore score;
 
+    if (qosSamples.isEmpty()) {
+        score.overallScore = 0.0;
+        score.packetLossRate = 0.0;
+        score.jitterMs = 0.0;
+        score.rttMs = 0.0;
+        score.smoothnessIndex = 0.0;
+        score.confidence = ConfidenceLevel::LevelC;
+        return score;
+    }
+
+    const RTPStats& latestStats = qosSamples.last();
+
     // If no RTP packets received, return 0 score immediately
-    if (rtpStats.totalPackets == 0) {
+    if (latestStats.totalPackets == 0) {
         score.overallScore = 0.0;
         score.packetLossRate = 0.0;
         score.jitterMs = 0.0;
@@ -25,20 +36,20 @@ TransportHealthScore TransportHealthScorer::calculateScore(
     }
 
     // Calculate individual metrics
-    score.packetLossRate = calculatePacketLossRate(rtpStats);
-    score.jitterMs = rtpStats.jitterMs;
-    score.rttMs = rtpStats.rttMs;
+    score.packetLossRate = calculatePacketLossRate(latestStats);
+    score.jitterMs = latestStats.jitterMs;
+    score.rttMs = latestStats.rttMs;
 
     // Evaluate smoothness index if we have historical samples
     if (qosSamples.size() > 1) {
         score.smoothnessIndex = evaluateSmoothnessIndex(qosSamples);
     } else {
         // Default smoothness based on current jitter
-        if (rtpStats.jitterMs < EXCELLENT_JITTER) {
+        if (latestStats.jitterMs < EXCELLENT_JITTER) {
             score.smoothnessIndex = 100.0;
-        } else if (rtpStats.jitterMs < GOOD_JITTER) {
+        } else if (latestStats.jitterMs < GOOD_JITTER) {
             score.smoothnessIndex = 80.0;
-        } else if (rtpStats.jitterMs < ACCEPTABLE_JITTER) {
+        } else if (latestStats.jitterMs < ACCEPTABLE_JITTER) {
             score.smoothnessIndex = 60.0;
         } else {
             score.smoothnessIndex = 40.0;
@@ -46,7 +57,7 @@ TransportHealthScore TransportHealthScorer::calculateScore(
     }
 
     // Determine confidence level
-    score.confidence = determineConfidenceLevel(rtpStats, qosSamples);
+    score.confidence = determineConfidenceLevel(latestStats, qosSamples);
 
     // Calculate weighted overall score
     score.overallScore = calculateOverallScore(

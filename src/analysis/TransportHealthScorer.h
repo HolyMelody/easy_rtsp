@@ -24,8 +24,7 @@ public:
      * @return TransportHealthScore with detailed breakdown
      */
     TransportHealthScore calculateScore(
-        const RTPStats& rtpStats,
-        const QVector<RTPStats>& qosSamples = {}
+        const QVector<RTPStats>& qosSamples
     );
 
 private:

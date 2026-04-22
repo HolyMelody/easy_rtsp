@@ -9,14 +9,14 @@ ComplianceScorer::ComplianceScorer() = default;
 ComplianceScore ComplianceScorer::calculateScore(
     const QVector<SignalingRecord>& signalingRecords,
     const SDPInfo& sdpInfo,
-    const RTPStats& rtpStats)
+    const QVector<Anomaly>& anomalies)
 {
     ComplianceScore score;
 
     // Evaluate each component
     score.rfcCompliance = evaluateRFCCompliance(signalingRecords, score);
     score.sdpStandard = evaluateSDPStandard(sdpInfo, score);
-    score.rtpCompliance = evaluateRTPCompliance(rtpStats, score);
+    score.rtpCompliance = evaluateAnomalies(anomalies, score);
     score.timingCorrectness = evaluateTimingCorrectness(signalingRecords);
     score.errorHandling = evaluateErrorHandling(signalingRecords);
 
@@ -158,56 +158,24 @@ double ComplianceScorer::evaluateSDPStandard(const SDPInfo& sdpInfo, ComplianceS
     return std::max(0.0, score);
 }
 
-double ComplianceScorer::evaluateRTPCompliance(const RTPStats& stats, ComplianceScore& cs)
+double ComplianceScorer::evaluateAnomalies(const QVector<Anomaly>& anomalies, ComplianceScore& cs)
 {
-    if (stats.totalPackets == 0) {
-        return 0.0;
-    }
-
     double score = 100.0;
-
-    // Packet loss deduction - prefer VLC-style demux stats
-    double lossRate = 0.0;
-    if (stats.demuxedPackets > 0) {
-        lossRate = (stats.demuxLostPackets * 100.0) / stats.demuxedPackets;
-    } else if (stats.totalPackets > 0) {
-        const quint64 estimatedTotalRtp = stats.totalPackets * 20;
-        lossRate = (stats.lostPackets * 100.0) / estimatedTotalRtp;
+    
+    for (const auto& anomaly : anomalies) {
+        double deduct = 0.0;
+        if (anomaly.severity == "error") {
+            deduct = 10.0;
+        } else if (anomaly.severity == "warning") {
+            deduct = 5.0;
+        }
+        
+        if (deduct > 0) {
+            score -= deduct;
+            addDeduction(cs, "协议异常", QString("%1: %2").arg(anomaly.id, anomaly.description), deduct, ConfidenceLevel::LevelA);
+        }
     }
-    if (lossRate > 0) {
-        double deduct = lossRate * 2.0;
-        score -= deduct;
-        addDeduction(cs, "RTP合规", QString("丢包率%1%(1%扣2分)").arg(QString::number(lossRate,'f',1)), deduct, ConfidenceLevel::LevelB);
-    }
-
-    // Disordered/corrupt packets deduction
-    double disorderRate = 0.0;
-    if (stats.demuxedPackets > 0) {
-        disorderRate = (stats.corruptPackets * 100.0) / stats.demuxedPackets;
-    } else if (stats.totalPackets > 0) {
-        const quint64 estimatedTotalRtp = stats.totalPackets * 20;
-        disorderRate = (stats.disorderedPackets * 100.0) / estimatedTotalRtp;
-    }
-    if (disorderRate > 0) {
-        double deduct = disorderRate * 1.0;
-        score -= deduct;
-        addDeduction(cs, "RTP合规", QString("乱序率%1%").arg(QString::number(disorderRate,'f',1)), deduct, ConfidenceLevel::LevelB);
-    }
-
-    // Jitter deduction
-    if (stats.jitterMs > 100) {
-        double deduct = std::min(30.0, (stats.jitterMs - 100) * 0.5);
-        score -= deduct;
-        addDeduction(cs, "RTP合规", QString("抖动%1ms(>100ms扣分)").arg(QString::number(stats.jitterMs,'f',1)), deduct, ConfidenceLevel::LevelB);
-    }
-
-    // RTT deduction
-    if (stats.rttMs > 500) {
-        double deduct = std::min(20.0, (stats.rttMs - 500) * 0.1);
-        score -= deduct;
-        addDeduction(cs, "RTP合规", QString("RTT %1ms(>500ms扣分)").arg(QString::number(stats.rttMs,'f',1)), deduct, ConfidenceLevel::LevelB);
-    }
-
+    
     return std::max(0.0, score);
 }
 

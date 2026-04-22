@@ -28,7 +28,7 @@ public:
     ComplianceScore calculateScore(
         const QVector<SignalingRecord>& signalingRecords,
         const SDPInfo& sdpInfo,
-        const RTPStats& rtpStats
+        const QVector<Anomaly>& anomalies
     );
 
 private:
@@ -43,9 +43,9 @@ private:
     double evaluateSDPStandard(const SDPInfo& sdpInfo, ComplianceScore& score);
 
     /**
-     * @brief Evaluate RTP compliance
+     * @brief Evaluate protocol anomalies
      */
-    double evaluateRTPCompliance(const RTPStats& stats, ComplianceScore& score);
+    double evaluateAnomalies(const QVector<Anomaly>& anomalies, ComplianceScore& score);
 
     /**
      * @brief Evaluate timing correctness

@@ -1,0 +1,51 @@
+#pragma once
+
+#include <QString>
+#include <QVector>
+#include <QFile>
+#include <QTextStream>
+#include "analysis/RTSPDataModels.h"
+
+namespace nccs {
+
+class ReportExporterMd
+{
+public:
+    ReportExporterMd();
+    ~ReportExporterMd() = default;
+
+    // Export complete analysis report to Markdown
+    QString exportReport(const QString& targetUrl,
+                        const QVector<SignalingRecord>& signalingRecords,
+                        const SDPInfo& sdpInfo,
+                        const QVector<RTPStats>& qosSamples,
+                        const QVector<Anomaly>& anomalies,
+                        const ComplianceScore& complianceScore,
+                        const TransportHealthScore& transportScore);
+
+    // Save to file
+    bool saveToFile(const QString& filePath, const QString& mdContent);
+
+    // Get last error
+    QString getLastError() const;
+
+private:
+    // Section generators
+    QString generateHeader(const QString& targetUrl);
+    QString generateComplianceSection(const ComplianceScore& compliance, const TransportHealthScore& transport);
+    QString generateSignalingSequence(const QVector<SignalingRecord>& records);
+    QString generateSDPSection(const SDPInfo& sdpInfo);
+    QString generateAnomalySection(const QVector<Anomaly>& anomalies);
+    QString generateQoSSection(const QVector<RTPStats>& samples);
+    QString generateFooter();
+
+    // Helpers
+    QString escapeMd(const QString& text);
+    QString timestampToString(qint64 timestampMs);
+    QString confidenceToString(ConfidenceLevel level);
+
+private:
+    QString m_lastError;
+};
+
+} // namespace nccs

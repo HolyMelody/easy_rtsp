@@ -5,6 +5,7 @@
 #include "analysis/RTSPDataModels.h"
 #include "analysis/SDPParser.h"
 #include "analysis/SDPTranslator.h"
+#include "analysis/ReportExporterMd.h"
 #include "analysis/ReportExporterJson.h"
 #include "analysis/RTSPAnalyzerThread.h"
 #include "analysis/ComplianceScorer.h"
@@ -499,20 +500,19 @@ void RTSPAnalysisPage::onExportJson()
         QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
         SDPInfo sdpInfo = m_analyzer->getSDPInfo();
         RTPStats currentStats = m_analyzer->getRTPStats();
-        QVector<RTPStats> qosSamples = { currentStats }; // Currently only latest sample
+        QVector<RTPStats> qosSamples = m_qosSamples;
         QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
         
-        // Calculate scores (Placeholder scores for now)
+        // Use scorer to get actual scores
         ComplianceScore complianceScore;
-        complianceScore.rfcCompliance = 90.0;
-        complianceScore.overallScore = 85.0;
+        if (m_complianceScorer) {
+            complianceScore = m_complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies);
+        }
         
         TransportHealthScore transportScore;
-        double lossRate = currentStats.totalPackets > 0 ? 
-            (currentStats.lostPackets * 100.0 / currentStats.totalPackets) : 0.0;
-        transportScore.packetLossRate = lossRate;
-        transportScore.overallScore = qMax(0.0, 100.0 - lossRate * 5.0);
-        transportScore.confidence = ConfidenceLevel::LevelB;
+        if (m_transportScorer) {
+            transportScore = m_transportScorer->calculateScore(m_qosSamples);
+        }
         
         // Export to JSON
         ReportExporterJson exporter;
@@ -550,7 +550,75 @@ void RTSPAnalysisPage::onExportJson()
 
 void RTSPAnalysisPage::onExportMarkdown()
 {
-    ModernMessageDialog::showInfo(this, "导出Markdown", "Markdown导出功能将在P2阶段实现");
+    try {
+        if (!m_isAnalyzing) {
+            ModernMessageDialog::showWarning(this, "导出Markdown", "请先开始分析后再导出报告");
+            return;
+        }
+        
+        // Get file path from user
+        QString filePath = QFileDialog::getSaveFileName(
+            this,
+            "导出Markdown分析报告",
+            QString("rtsp_analysis_%1.md").arg(QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss")),
+            "Markdown文件 (*.md)"
+        );
+        
+        if (filePath.isEmpty()) {
+            return; // User cancelled
+        }
+        
+        // Get real data from analyzer
+        QString targetUrl = m_urlInput->text().trimmed();
+        QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
+        SDPInfo sdpInfo = m_analyzer->getSDPInfo();
+        RTPStats currentStats = m_analyzer->getRTPStats();
+        QVector<RTPStats> qosSamples = m_qosSamples;
+        QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
+        
+        // Use scorer to get actual scores
+        ComplianceScore complianceScore;
+        if (m_complianceScorer) {
+            complianceScore = m_complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies);
+        }
+        
+        TransportHealthScore transportScore;
+        if (m_transportScorer) {
+            transportScore = m_transportScorer->calculateScore(m_qosSamples);
+        }
+        
+        // Export to MD
+        ReportExporterMd exporter;
+        QString mdContent = exporter.exportReport(
+            targetUrl,
+            signalingRecords,
+            sdpInfo,
+            qosSamples,
+            anomalies,
+            complianceScore,
+            transportScore
+        );
+        
+        if (mdContent.isEmpty()) {
+            ModernMessageDialog::showError(this, "导出失败", "生成Markdown内容失败");
+            return;
+        }
+        
+        // Save to file
+        if (exporter.saveToFile(filePath, mdContent)) {
+            ModernMessageDialog::showInfo(this, "导出成功", 
+                QString("Markdown分析报告已成功导出到:\n%1\n\n文件大小: %2 字节")
+                .arg(filePath, QString::number(mdContent.length())));
+        } else {
+            ModernMessageDialog::showError(this, "导出失败", 
+                QString("导出Markdown报告时发生错误:\n%1").arg(exporter.getLastError()));
+        }
+    } catch (const std::exception& e) {
+        ModernMessageDialog::showError(this, "导出异常", 
+            QString("导出过程中发生异常:\n%1").arg(e.what()));
+    } catch (...) {
+        ModernMessageDialog::showError(this, "导出异常", "导出过程中发生未知异常");
+    }
 }
 
 void RTSPAnalysisPage::setupUi()
@@ -1246,132 +1314,77 @@ void RTSPAnalysisPage::applyModernStyle()
 
 void RTSPAnalysisPage::updateScores()
 {
-    if (!m_complianceScorer || !m_transportScorer || !m_analyzer) {
-        return;
-    }
+    if (!m_analyzer || !m_complianceScorer || !m_transportScorer) return;
 
-    // Get current data from analyzer
     QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
     SDPInfo sdpInfo = m_analyzer->getSDPInfo();
-    RTPStats currentStats = m_analyzer->getRTPStats();
+    QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
 
-    // Calculate compliance score
-    ComplianceScore complianceScore = m_complianceScorer->calculateScore(
-        signalingRecords, sdpInfo, currentStats
-    );
+    // 1. Update Compliance Score
+    ComplianceScore compliance = m_complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies);
 
-    // Calculate transport health score
-    TransportHealthScore transportScore = m_transportScorer->calculateScore(
-        currentStats, m_qosSamples
-    );
+    // 2. Update Transport Health Score
+    TransportHealthScore transport = m_transportScorer->calculateScore(m_qosSamples);
 
-    // Update overall score display
-    const bool hasComplianceData = !signalingRecords.isEmpty();
-    const bool hasTransportData = currentStats.totalPackets > 0;
+    // 3. Calculate overall weighted score
+    double overallScore = (compliance.overallScore + transport.overallScore) / 2.0;
 
-    double overallScore = 0.0;
-    int overallParts = 0;
-    if (hasComplianceData) {
-        overallScore += complianceScore.overallScore;
-        overallParts++;
-    }
-    if (hasTransportData) {
-        overallScore += transportScore.overallScore;
-        overallParts++;
-    }
-    overallScore = (overallParts > 0) ? (overallScore / overallParts) : 0.0;
-    if (m_overallScoreLabel) {
-        m_overallScoreLabel->setText(QString::number(overallScore, 'f', 1));
-        
-        // Set color based on score
-        if (overallScore >= 80) {
-            m_overallScoreLabel->setStyleSheet(
-                "font-size: 48px; font-weight: bold; color: #28A745; background: #F0FFF4; "
-                "border-radius: 10px; padding: 20px; min-width: 120px;"
-            );
-        } else if (overallScore >= 60) {
-            m_overallScoreLabel->setStyleSheet(
-                "font-size: 48px; font-weight: bold; color: #FFC107; background: #FFFBEB; "
-                "border-radius: 10px; padding: 20px; min-width: 120px;"
-            );
-        } else {
-            m_overallScoreLabel->setStyleSheet(
-                "font-size: 48px; font-weight: bold; color: #DC3545; background: #FFF5F5; "
-                "border-radius: 10px; padding: 20px; min-width: 120px;"
-            );
-        }
+    // Update UI
+    m_overallScoreLabel->setText(QString::number(overallScore, 'f', 1));
+    
+    // Set color based on score
+    QString color = "#D13438"; // Red
+    QString category = "需改进";
+    if (overallScore >= 90) {
+        color = "#107C10"; // Green
+        category = "优秀";
+    } else if (overallScore >= 75) {
+        color = "#D97706"; // Yellow/Orange
+        category = "良好";
+    } else if (overallScore >= 60) {
+        color = "#D97706"; // Yellow/Orange
+        category = "及格";
     }
     
-    if (m_scoreCategoryLabel) {
-        if (overallScore >= 90) {
-            m_scoreCategoryLabel->setText("优秀");
-        } else if (overallScore >= 75) {
-            m_scoreCategoryLabel->setText("良好");
-        } else if (overallScore >= 60) {
-            m_scoreCategoryLabel->setText("及格");
-        } else {
-            m_scoreCategoryLabel->setText("需改进");
+    m_overallScoreLabel->setStyleSheet(
+        QString("font-size: 48px; font-weight: bold; color: %1; background: #F0F8FF; "
+        "border-radius: 10px; padding: 20px; min-width: 120px;").arg(color)
+    );
+    m_scoreCategoryLabel->setText(category);
+
+    // Update Compliance UI
+    m_complianceScoreLabel->setText(QString("RFC合规: %1 | SDP标准: %2 | 协议异常惩罚: %3 | 时序: %4 | 错误处理: %5")
+        .arg(QString::number(compliance.rfcCompliance, 'f', 0))
+        .arg(QString::number(compliance.sdpStandard, 'f', 0))
+        .arg(QString::number(compliance.rtpCompliance, 'f', 0))
+        .arg(QString::number(compliance.timingCorrectness, 'f', 0))
+        .arg(QString::number(compliance.errorHandling, 'f', 0)));
+
+    QString deductions;
+    if (compliance.deductionDetails.isEmpty()) {
+        deductions = "扣分明细: 暂无扣分 (完美合规)";
+    } else {
+        deductions = "扣分明细: ";
+        for (auto it = compliance.deductionDetails.begin(); it != compliance.deductionDetails.end(); ++it) {
+            deductions += QString("\n• %1 (%2)").arg(it.key(), it.value());
         }
     }
+    m_complianceDeductionLabel->setText(deductions);
 
-    // Update compliance score display
-    if (m_complianceScoreLabel) {
-        if (!hasComplianceData) {
-            m_complianceScoreLabel->setText("协议合规: 数据不足（未捕获到 RTSP 信令）");
-        } else {
-            m_complianceScoreLabel->setText(
-                QString("RFC合规: %1 | SDP标准: %2 | RTP合规: %3 | 时序正确性: %4 | 错误处理: %5")
-                .arg(QString::number(complianceScore.rfcCompliance, 'f', 1))
-                .arg(QString::number(complianceScore.sdpStandard, 'f', 1))
-                .arg(QString::number(complianceScore.rtpCompliance, 'f', 1))
-                .arg(QString::number(complianceScore.timingCorrectness, 'f', 1))
-                .arg(QString::number(complianceScore.errorHandling, 'f', 1))
-            );
-        }
-    }
+    // Update Transport UI
+    m_transportScoreLabel->setText(QString("平滑度: %1 | 丢包率: %2% | 抖动: %3ms | RTT: %4ms")
+        .arg(QString::number(transport.smoothnessIndex, 'f', 0))
+        .arg(QString::number(transport.packetLossRate, 'f', 2))
+        .arg(QString::number(transport.jitterMs, 'f', 1))
+        .arg(QString::number(transport.rttMs, 'f', 0)));
 
-    // Update compliance deduction details
-    if (m_complianceDeductionLabel) {
-        if (!hasComplianceData) {
-            m_complianceDeductionLabel->setText("扣分明细: 数据不足");
-        } else if (complianceScore.deductionDetails.isEmpty()) {
-            m_complianceDeductionLabel->setText("扣分明细: 无扣分项");
-        } else {
-            QString deductionText = "扣分明细:\n";
-            for (auto it = complianceScore.deductionDetails.begin(); it != complianceScore.deductionDetails.end(); ++it) {
-                deductionText += QString("• %1: %2\n").arg(it.key(), it.value());
-            }
-            m_complianceDeductionLabel->setText(deductionText);
-        }
+    QString confidenceStr = "置信度: ";
+    switch (transport.confidence) {
+        case ConfidenceLevel::LevelA: confidenceStr += "Level A (高 - 数据充足)"; break;
+        case ConfidenceLevel::LevelB: confidenceStr += "Level B (中 - 数据一般)"; break;
+        case ConfidenceLevel::LevelC: confidenceStr += "Level C (低 - 数据不足)"; break;
     }
-
-    // Update transport health score display
-    if (m_transportScoreLabel) {
-        m_transportScoreLabel->setText(
-            QString("平滑度: %1 | 应用层丢包率: %2% | 抖动: %3ms | RTT: %4ms")
-            .arg(QString::number(transportScore.smoothnessIndex, 'f', 1))
-            .arg(QString::number(transportScore.packetLossRate, 'f', 2))
-            .arg(QString::number(transportScore.jitterMs, 'f', 1))
-            .arg(QString::number(transportScore.rttMs, 'f', 1))
-        );
-    }
-
-    // Update confidence level
-    if (m_transportConfidenceLabel) {
-        QString confidenceText;
-        switch (transportScore.confidence) {
-            case ConfidenceLevel::LevelA:
-                confidenceText = "置信度: Level A (严格符合RFC)";
-                break;
-            case ConfidenceLevel::LevelB:
-                confidenceText = "置信度: Level B (近似评估)";
-                break;
-            case ConfidenceLevel::LevelC:
-                confidenceText = "置信度: Level C (数据不足)";
-                break;
-        }
-        m_transportConfidenceLabel->setText(confidenceText);
-    }
+    m_transportConfidenceLabel->setText(confidenceStr);
 }
 
 bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)
