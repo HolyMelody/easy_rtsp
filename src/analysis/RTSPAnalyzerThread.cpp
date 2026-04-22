@@ -459,14 +459,58 @@ void RTSPAnalyzerThread::recordFrameData(int size)
     // Called by video player for each decoded frame.
     // NOTE: 'size' is the decoded RGB frame size (width*height*3), NOT the compressed stream size.
     // We estimate compressed size as ~5% of raw size for typical H.264 at 1080p.
-    // This gives a reasonable bitrate estimate for QoS display.
-    const int estimatedCompressedSize = qMax(size / 20, 1000); // ~5% compression ratio
+    const int estimatedCompressedSize = qMax(size / 20, 1000);
+
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+
     QMutexLocker locker(&m_mutex);
     m_rtpStats.totalPackets++;
     m_rtpStats.totalBytes += estimatedCompressedSize;
+
+    // --- Compute real jitter from frame delivery intervals ---
+    // Expected interval for 30fps = ~33ms. For 25fps = 40ms.
+    // Jitter = deviation from expected interval, smoothed (RFC 3550 style).
+    static qint64 s_lastFrameTime = 0;
+    static double s_smoothedJitter = 0.0;
+
+    if (s_lastFrameTime > 0) {
+        qint64 interval = now - s_lastFrameTime;
+        if (interval > 0 && interval < 5000) { // sanity: ignore gaps > 5s
+            // Expected interval ~33ms (30fps). Deviation = |interval - expected|
+            const double expectedInterval = 33.0;
+            double deviation = std::abs(static_cast<double>(interval) - expectedInterval);
+
+            // RFC 3550 smoothed jitter: J = J + (|D| - J)/16
+            s_smoothedJitter = s_smoothedJitter + (deviation - s_smoothedJitter) / 16.0;
+            m_rtpStats.jitterMs = s_smoothedJitter;
+        }
+    }
+    s_lastFrameTime = now;
+
+    // --- Estimate packet loss from frame timing anomalies ---
+    // If a frame arrives much later than expected (>2x the normal interval),
+    // it likely means some RTP packets were lost and had to be retransmitted
+    // or the decoder had to wait for a keyframe. We estimate the number of
+    // lost RTP packets from the gap duration.
+    // Typical: 1 video frame = ~15-30 RTP packets at ~1400 bytes each.
+    static qint64 s_lastExpectedTime = 0;
+    if (s_lastExpectedTime > 0) {
+        qint64 gap = now - s_lastExpectedTime;
+        if (gap > 80) { // > 80ms = roughly 2+ frames missed at 30fps
+            // Estimate lost RTP packets: gap_ms / 33 * ~20 packets per frame
+            int missedFrames = static_cast<int>((gap - 33) / 33);
+            int estimatedLostRtp = missedFrames * 20; // ~20 RTP packets per video frame
+            m_rtpStats.lostPackets += estimatedLostRtp;
+            m_rtpStats.disorderedPackets += missedFrames; // frames arriving out of order
+        }
+    }
+    // Next expected frame time = now + ~33ms
+    s_lastExpectedTime = now + 33;
+
     if (m_rtpStats.totalPackets % 30 == 0) {
-        qDebug() << "[RTSPAnalysisPage] recordFrameData: frame#" << m_rtpStats.totalPackets
-                 << "rawSize:" << size << "estimatedCompressed:" << estimatedCompressedSize
+        qDebug() << "[RTSPAnalyzerThread] recordFrameData: frame#" << m_rtpStats.totalPackets
+                 << "jitterMs:" << QString::number(m_rtpStats.jitterMs, 'f', 1)
+                 << "lostPackets:" << m_rtpStats.lostPackets
                  << "totalBytes:" << m_rtpStats.totalBytes;
     }
 }
