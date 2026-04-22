@@ -59,6 +59,13 @@ struct RTSPPlayerController::Impl
     DisconnectionCallback disconnectionCallback;
 
     HWND renderHwnd{nullptr};
+
+    // VLC-style stream statistics (atomic for lock-free updates from read thread)
+    std::atomic<int64_t> demuxedPackets{0};    // Packets read by av_read_frame (demuxed)
+    std::atomic<int64_t> decodedFrames{0};    // Frames decoded by avcodec_receive_frame
+    std::atomic<int64_t> lostPackets{0};       // Packets lost (read errors, corrupt, decode failures)
+    std::atomic<int64_t> corruptPackets{0};    // Corrupt/unreadable packets
+    std::atomic<int64_t> totalBytes{0};        // Total bytes read
 };
 
 RTSPPlayerController::RTSPPlayerController()
@@ -363,6 +370,18 @@ bool RTSPPlayerController::getMaintainAspectRatio() const
     return m_impl->maintainAspectRatio;
 }
 
+RTSPPlayerController::StreamStats RTSPPlayerController::getStreamStats() const
+{
+    StreamStats stats;
+    // Read atomic counters (no lock needed)
+    stats.packetsReceived = m_impl->demuxedPackets.load(std::memory_order_relaxed);
+    stats.packetsLost = m_impl->lostPackets.load(std::memory_order_relaxed);
+    stats.packetsDisordered = m_impl->corruptPackets.load(std::memory_order_relaxed);
+    stats.bytesReceived = m_impl->totalBytes.load(std::memory_order_relaxed);
+    stats.frameCount = static_cast<int>(m_impl->decodedFrames.load(std::memory_order_relaxed));
+    return stats;
+}
+
 bool RTSPPlayerController::playSelfResearch()
 {
     LOG_INFO(std::string("[RTSP] Starting playback for URL: ") + m_impl->currentUrl);
@@ -536,10 +555,14 @@ bool RTSPPlayerController::playSelfResearch()
     std::cout << "[RTSP] Video stream found at index " << videoStreamIndex << std::endl;
     
     // Get codec
-    LOG_INFO("[RTSP] Finding H264 decoder...");
-    const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+    const AVCodecParameters* codecpar = m_impl->formatCtx->streams[videoStreamIndex]->codecpar;
+    const AVCodecID codecId = codecpar ? static_cast<AVCodecID>(codecpar->codec_id) : AV_CODEC_ID_NONE;
+    const char* codecName = avcodec_get_name(codecId);
+    LOG_INFO(std::string("[RTSP] Finding decoder for codec_id=") + (codecName ? codecName : "unknown") +
+             " (" + std::to_string(static_cast<int>(codecId)) + ")...");
+    const AVCodec* codec = avcodec_find_decoder(codecId);
     if (!codec) {
-        std::string error = "Codec not found";
+        std::string error = std::string("Codec not found for codec_id=") + (codecName ? codecName : "unknown");
         LOG_ERROR(std::string("[RTSP] ERROR: ") + error);
         std::cout << "[RTSP] ERROR: " << error << std::endl;
         
@@ -559,7 +582,10 @@ bool RTSPPlayerController::playSelfResearch()
     
     LOG_INFO("[RTSP] Allocating codec context...");
     m_impl->codecCtx = avcodec_alloc_context3(codec);
-    avcodec_parameters_to_context(m_impl->codecCtx, m_impl->formatCtx->streams[videoStreamIndex]->codecpar);
+    avcodec_parameters_to_context(m_impl->codecCtx, codecpar);
+    LOG_INFO(std::string("[RTSP] codecpar extradata_size=") + std::to_string(codecpar ? codecpar->extradata_size : 0) +
+             " width=" + std::to_string(codecpar ? codecpar->width : 0) +
+             " height=" + std::to_string(codecpar ? codecpar->height : 0));
     
     // 简化编解码器配置
     // m_impl->codecCtx->flags |= AV_CODEC_FLAG_LOW_DELAY;
@@ -568,8 +594,11 @@ bool RTSPPlayerController::playSelfResearch()
     m_impl->codecCtx->thread_type = FF_THREAD_FRAME;
     
     LOG_INFO("[RTSP] Opening codec...");
-    if (avcodec_open2(m_impl->codecCtx, codec, nullptr) < 0) {
-        std::string error = "Failed to open codec";
+    int openRet = avcodec_open2(m_impl->codecCtx, codec, nullptr);
+    if (openRet < 0) {
+        char errBuf[256];
+        av_strerror(openRet, errBuf, sizeof(errBuf));
+        std::string error = std::string("Failed to open codec: ") + errBuf;
         LOG_ERROR(std::string("[RTSP] ERROR: ") + error);
         std::cout << "[RTSP] ERROR: " << error << std::endl;
         
@@ -636,6 +665,8 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
         frameCount++;
         
         if (ret < 0) {
+            // Read error = lost packet at demux level
+            m_impl->lostPackets.fetch_add(1, std::memory_order_relaxed);
             char errBuf[128];
             av_strerror(ret, errBuf, sizeof(errBuf));
             LOG_ERROR(std::string("[RTSP] Read frame failed: ") + errBuf + " (ret=" + std::to_string(ret) + ")");
@@ -672,11 +703,14 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
         }
         
         if (packet->stream_index == videoStreamIndex) {
+            m_impl->demuxedPackets.fetch_add(1, std::memory_order_relaxed);
+            m_impl->totalBytes.fetch_add(packet->size, std::memory_order_relaxed);
             try {
                 // Decode frame
                 ret = avcodec_send_packet(m_impl->codecCtx, packet);
                 if (ret < 0) {
                     std::cout << "[RTSP] avcodec_send_packet failed: " << ret << std::endl;
+                    m_impl->corruptPackets.fetch_add(1, std::memory_order_relaxed);
                     av_packet_unref(packet);
                     continue;
                 }
@@ -694,6 +728,7 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                     }
                     
                     decodedFrameCount++;
+                    m_impl->decodedFrames.fetch_add(1, std::memory_order_relaxed);
                     if (decodedFrameCount % 30 == 0) {
                         std::cout << "[RTSP] Decoded " << decodedFrameCount << " frames..." << std::endl;
                     }
@@ -722,16 +757,12 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                             try {
                                 // Calculate actual data size
                                 int dataSize = rgbFrame->linesize[0] * rgbFrame->height;
-                                // Limit frame rate by only sending every other frame
-                                static int frameCounter = 0;
-                                frameCounter++;
-                                if (frameCounter % 2 == 0) {  // Send every 2nd frame to reduce load
-                                    m_impl->videoFrameCallback(m_impl->channelId, 
-                                        reinterpret_cast<const char*>(rgbFrame->data[0]),
-                                        dataSize,
-                                        rgbFrame->width,
-                                        rgbFrame->height);
-                                }
+                                // Send every frame for accurate QoS analysis
+                                m_impl->videoFrameCallback(m_impl->channelId, 
+                                    reinterpret_cast<const char*>(rgbFrame->data[0]),
+                                    dataSize,
+                                    rgbFrame->width,
+                                    rgbFrame->height);
                             } catch (...) {
                                 std::cout << "[RTSP] Exception in videoFrameCallback" << std::endl;
                             }

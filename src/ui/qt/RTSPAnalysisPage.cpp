@@ -9,6 +9,7 @@
 #include "analysis/RTSPAnalyzerThread.h"
 #include "analysis/ComplianceScorer.h"
 #include "analysis/TransportHealthScorer.h"
+#include "application/controllers/RTSPPlayerController.h"
 #include "qcustomplot.h"
 #include <QFileDialog>
 #include <QHeaderView>
@@ -17,12 +18,25 @@
 #include <QMessageBox>
 #include <QTimer>
 #include <QScrollArea>
+#include <QKeyEvent>
+#include <QGuiApplication>
+#include <QClipboard>
 #ifdef QT_WEBENGINE_AVAILABLE
 #include <QWebEngineView>
 #endif
 #include <memory>
 
 namespace nccs {
+
+void RTSPAnalysisPage::startWithUrl(const QString& url)
+{
+    if (m_urlInput) {
+        m_urlInput->setText(url);
+    }
+    QMetaObject::invokeMethod(this, [this]() {
+        onPlayClicked();
+    }, Qt::QueuedConnection);
+}
 
 RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     : QWidget(parent)
@@ -81,6 +95,12 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     connect(m_analyzer, &RTSPAnalyzerThread::rtpStatsUpdated, this, &RTSPAnalysisPage::onRtpStatsUpdated);
     connect(m_analyzer, &RTSPAnalyzerThread::connectionStatusChanged, this, &RTSPAnalysisPage::onConnectionStatusChanged);
     connect(m_analyzer, &RTSPAnalyzerThread::errorOccurred, this, &RTSPAnalysisPage::onErrorOccurred);
+    connect(m_analyzer, &RTSPAnalyzerThread::anomalyDetected, this, [this](const Anomaly& anomaly) {
+        qDebug() << "[RTSPAnalysisPage] Anomaly detected:" << anomaly.id << anomaly.severity << anomaly.description;
+        // Show anomaly in status bar
+        QString icon = (anomaly.severity == "error") ? "❌" : "⚠️";
+        m_statusLabel->setText(QString("%1 %2: %3").arg(icon, anomaly.severity, anomaly.description));
+    });
     qDebug() << "[RTSPAnalysisPage] All analyzer signals connected";
 
     // Connect video frame signal to analyzer for QoS estimation
@@ -147,13 +167,13 @@ void RTSPAnalysisPage::onPlayClicked()
     m_sdpTranslationText->clear();
     m_statusLabel->setText(QString("Connecting to: %1").arg(url));
 
-    // Start video playback
-    qDebug() << "[RTSPAnalysisPage] Starting video playback and analysis thread";
-    m_videoWidget->play(url);
-
-    // Start analysis
+    // Start analysis first so FFmpeg av_log callback is installed before the RTSP handshake
     qDebug() << "[RTSPAnalysisPage] Calling m_analyzer->startAnalysis";
     m_analyzer->startAnalysis(url);
+
+    // Start video playback
+    qDebug() << "[RTSPAnalysisPage] Starting video playback";
+    m_videoWidget->play(url);
     m_isAnalyzing = true;
 
     qDebug() << "[RTSPAnalysisPage] ===== onPlayClicked completed =====";
@@ -189,14 +209,24 @@ void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
 
 void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
 {
-    updateQoSDisplay(stats);
-    
+    // Merge VLC-style player stats into a copy for display/scoring
+    RTPStats enrichedStats = stats;
+    if (m_videoWidget && m_videoWidget->getPlayer()) {
+        auto playerStats = m_videoWidget->getPlayer()->getStreamStats();
+        enrichedStats.demuxedPackets = playerStats.packetsReceived;
+        enrichedStats.decodedFrames = playerStats.frameCount;
+        enrichedStats.demuxLostPackets = playerStats.packetsLost;
+        enrichedStats.corruptPackets = playerStats.packetsDisordered;
+    }
+
+    updateQoSDisplay(enrichedStats);
+
     // Save QoS sample for scoring (keep last 100 samples)
-    m_qosSamples.append(stats);
+    m_qosSamples.append(enrichedStats);
     if (m_qosSamples.size() > 100) {
         m_qosSamples.removeFirst();
     }
-    
+
     // Update scores
     updateScores();
 }
@@ -233,8 +263,12 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
     }
     m_signalingTable->setItem(row, 1, directionItem);
 
-    // Method/Status
-    auto* methodItem = new QTableWidgetItem(record.method);
+    // Method/Status — for responses (method empty), show "statusCode statusText"
+    QString methodDisplay = record.method;
+    if (methodDisplay.isEmpty() && record.statusCode > 0) {
+        methodDisplay = QString::number(record.statusCode) + " " + record.statusText;
+    }
+    auto* methodItem = new QTableWidgetItem(methodDisplay);
     methodItem->setTextAlignment(Qt::AlignCenter);
     if (record.statusCode == 0) {
         QFont font = methodItem->font();
@@ -296,16 +330,34 @@ void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
     static qint64 startTime = QDateTime::currentMSecsSinceEpoch();
     double currentTime = (QDateTime::currentMSecsSinceEpoch() - startTime) / 1000.0;
     
-    // 更新状态栏简要显示
-    QString qosStatus = QString("丢包: %1 | 乱序: %2 | 总包数: %3")
-        .arg(stats.lostPackets)
-        .arg(stats.disorderedPackets)
-        .arg(stats.totalPackets);
+    // 更新状态栏简要显示 - VLC style: 已解复用/已解码/丢失
+    const quint64 estimatedTotalRtp = stats.totalPackets * 20;
+    double lossRate = estimatedTotalRtp > 0 ? (stats.lostPackets * 100.0 / estimatedTotalRtp) : 0.0;
+    QString qosStatus;
+
+    // Query player for VLC-style stats (demuxed/decoded/lost at FFmpeg level)
+    if (m_videoWidget && m_videoWidget->getPlayer()) {
+        auto playerStats = m_videoWidget->getPlayer()->getStreamStats();
+        double demuxLossRate = playerStats.packetsReceived > 0
+            ? (playerStats.packetsLost * 100.0 / playerStats.packetsReceived) : 0.0;
+        double decodeRate = playerStats.packetsReceived > 0
+            ? (playerStats.frameCount * 100.0 / playerStats.packetsReceived) : 0.0;
+        qosStatus = QString("已解复用: %1 | 已解码: %2 | 丢失: %3 (%4%) | 抖动: %5ms")
+            .arg(playerStats.packetsReceived)
+            .arg(playerStats.frameCount)
+            .arg(playerStats.packetsLost)
+            .arg(QString::number(demuxLossRate, 'f', 2))
+            .arg(QString::number(stats.jitterMs, 'f', 1));
+    } else {
+        qosStatus = QString("应用层丢包: %1% | 抖动: %2ms | 帧数: %3")
+            .arg(QString::number(lossRate, 'f', 2))
+            .arg(QString::number(stats.jitterMs, 'f', 1))
+            .arg(stats.totalPackets);
+    }
     m_statusLabel->setText(qosStatus);
     
     // 1. 更新丢包率图表
     if (m_lossGraph && m_lossChart) {
-        double lossRate = stats.totalPackets > 0 ? (stats.lostPackets * 100.0 / stats.totalPackets) : 0.0;
         m_lossGraph->addData(currentTime, lossRate);
         m_lossChart->xAxis->setRange(currentTime, 60, Qt::AlignRight);
         m_lossChart->yAxis->rescale();
@@ -405,7 +457,7 @@ QString RTSPAnalysisPage::generateMermaidScript(const QVector<SignalingRecord>& 
     for (const auto& rec : records) {
         QString label = rec.method;
         if (rec.statusCode > 0) {
-            label = QString("%1 %2").arg(QString::number(rec.statusCode), rec.method);
+            label = QString("%1 %2").arg(QString::number(rec.statusCode), rec.statusText.isEmpty() ? rec.method : rec.statusText);
         }
         
         if (rec.direction == "C->S") {
@@ -632,7 +684,7 @@ void RTSPAnalysisPage::setupSignalingView()
     // Configure table appearance
     m_signalingTable->setAlternatingRowColors(true);
     m_signalingTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_signalingTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_signalingTable->setSelectionMode(QAbstractItemView::ExtendedSelection);  // Allow multi-select with Ctrl/Shift
     m_signalingTable->horizontalHeader()->setStretchLastSection(true);
     m_signalingTable->verticalHeader()->setVisible(false);
     
@@ -655,6 +707,9 @@ void RTSPAnalysisPage::setupSignalingView()
     );
     
     layout->addWidget(m_signalingTable);
+
+    // Install event filter for Ctrl+C copy and Ctrl+A select-all
+    m_signalingTable->installEventFilter(this);
 }
 
 void RTSPAnalysisPage::setupSDPTranslationView()
@@ -715,7 +770,7 @@ void RTSPAnalysisPage::setupQoSCharts()
         return std::make_pair(chart, graph);
     };
     
-    auto lossResult = createChart("丢包率统计 (%)", "丢包率", QColor(220, 53, 69));
+    auto lossResult = createChart("应用层丢包率 (%)", "丢包率", QColor(220, 53, 69));
     m_lossChart = lossResult.first;
     m_lossGraph = lossResult.second;
     layout->addWidget(m_lossChart->parentWidget());
@@ -1293,7 +1348,7 @@ void RTSPAnalysisPage::updateScores()
     // Update transport health score display
     if (m_transportScoreLabel) {
         m_transportScoreLabel->setText(
-            QString("平滑度: %1 | 丢包率: %2% | 抖动: %3ms | RTT: %4ms")
+            QString("平滑度: %1 | 应用层丢包率: %2% | 抖动: %3ms | RTT: %4ms")
             .arg(QString::number(transportScore.smoothnessIndex, 'f', 1))
             .arg(QString::number(transportScore.packetLossRate, 'f', 2))
             .arg(QString::number(transportScore.jitterMs, 'f', 1))
@@ -1317,6 +1372,52 @@ void RTSPAnalysisPage::updateScores()
         }
         m_transportConfidenceLabel->setText(confidenceText);
     }
+}
+
+bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_signalingTable && event->type() == QEvent::KeyPress) {
+        auto* keyEvent = static_cast<QKeyEvent*>(event);
+        // Ctrl+C: Copy selected rows as tab-separated text
+        if (keyEvent->key() == Qt::Key_C && keyEvent->modifiers() & Qt::ControlModifier) {
+            QModelIndexList selected = m_signalingTable->selectionModel()->selectedRows();
+            if (selected.isEmpty()) {
+                return QWidget::eventFilter(watched, event);
+            }
+
+            // Sort rows by index
+            std::sort(selected.begin(), selected.end(),
+                [](const QModelIndex& a, const QModelIndex& b) { return a.row() < b.row(); });
+
+            QString clipboardText;
+            // Header row
+            for (int col = 0; col < m_signalingTable->columnCount(); col++) {
+                if (col > 0) clipboardText += "\t";
+                clipboardText += m_signalingTable->horizontalHeaderItem(col)->text();
+            }
+            clipboardText += "\n";
+
+            // Data rows
+            for (const auto& idx : selected) {
+                int row = idx.row();
+                for (int col = 0; col < m_signalingTable->columnCount(); col++) {
+                    if (col > 0) clipboardText += "\t";
+                    auto* item = m_signalingTable->item(row, col);
+                    clipboardText += item ? item->text() : "";
+                }
+                clipboardText += "\n";
+            }
+
+            QGuiApplication::clipboard()->setText(clipboardText);
+            return true;
+        }
+        // Ctrl+A: Select all rows
+        if (keyEvent->key() == Qt::Key_A && keyEvent->modifiers() & Qt::ControlModifier) {
+            m_signalingTable->selectAll();
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 } // namespace nccs

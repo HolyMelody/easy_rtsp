@@ -18,6 +18,207 @@ extern "C" {
 
 namespace nccs {
 
+void RTSPAnalyzerThread::drainFfmpegRtspLogs()
+{
+    QVector<QPair<qint64, QByteArray>> local;
+    {
+        QMutexLocker locker(&m_ffmpegLogMutex);
+        if (m_ffmpegLogQueue.isEmpty()) {
+            return;
+        }
+        local = std::move(m_ffmpegLogQueue);
+        m_ffmpegLogQueue.clear();
+    }
+
+    // Track the earliest enqueue timestamp for the current message being assembled
+    static qint64 currentMsgEnqueueTime = 0;
+
+    static QRegularExpression rePrefix("^\\[rtsp @ [0-9a-fA-F]+\\] ", QRegularExpression::CaseInsensitiveOption);
+    static QRegularExpression reLine("line='(.*)'");
+    static QRegularExpression reMethod("^(OPTIONS|DESCRIBE|SETUP|PLAY|PAUSE|TEARDOWN|GET_PARAMETER|SET_PARAMETER|ANNOUNCE|RECORD)\\s+");
+    static QRegularExpression reResponse("^RTSP/1\\.[012]\\s+\\d{3}");
+
+    for (const auto& item : local) {
+        qint64 enqueueTime = item.first;
+        const QByteArray& b = item.second;
+
+        // CRITICAL: Trim trailing whitespace (especially \n from vsnprintf) before splitting.
+        // Without this, each line='...' entry produces a spurious empty string after split,
+        // which immediately flushes the message buffer with only the status line — no headers.
+        QString logLine = QString::fromUtf8(b).trimmed();
+        logLine.replace("\r\n", "\n");
+
+        // --- Handle SDP body from FFmpeg's "SDP:" log entry ---
+        // FFmpeg outputs the SDP body in a separate av_log call like:
+        //   [rtsp @ xxx] SDP:\nv=0\r\no=...\r\ns=...\r\n...
+        QString noPrefix = logLine;
+        noPrefix.remove(rePrefix);
+
+        if (noPrefix.startsWith("SDP:")) {
+            QString sdpContent = noPrefix.mid(4);  // everything after "SDP:"
+            sdpContent.replace("\n", "\r\n");       // normalize line endings
+
+            if (m_waitingForSdpBody && !m_logBuffer.isEmpty()) {
+                // Append SDP body to pending DESCRIBE response and flush
+                m_logBuffer.append(sdpContent.toUtf8());
+                m_waitingForSdpBody = false;
+                QByteArray message = m_logBuffer;
+                m_logBuffer.clear();
+                processCompleteMessage(message, currentMsgEnqueueTime);
+            } else {
+                // SDP arrived independently (response already flushed) — parse directly
+                m_waitingForSdpBody = false;
+                SDPParser sdpParser;
+                SDPInfo sdpInfo = sdpParser.parse(sdpContent.toUtf8());
+                SDPTranslator translator;
+                QString translatedSDP = translator.translate(sdpInfo);
+                sdpInfo.translatedDescription = translatedSDP;
+                {
+                    QMutexLocker locker(&m_mutex);
+                    m_sdpInfo = sdpInfo;
+                }
+                emit sdpParsed(m_sdpInfo);
+            }
+            continue;  // skip line-by-line processing for this entry
+        }
+
+        const QStringList lines = logLine.split('\n');
+
+        for (QString content : lines) {
+            content.remove(rePrefix);
+            const QString trimmed = content.trimmed();
+
+            // Skip FFmpeg's own SDP field debug output (e.g. "sdp: s='...'")
+            if (trimmed.startsWith("sdp: ")) {
+                continue;
+            }
+
+            if (trimmed == "Sending:") {
+                m_ffmpegLogDirection.store(1, std::memory_order_relaxed);
+                continue;
+            }
+            if (trimmed == "Received:") {
+                m_ffmpegLogDirection.store(2, std::memory_order_relaxed);
+                continue;
+            }
+
+            // Direct method/response line (from "Sending:" multi-line entries)
+            if (content.contains(reMethod) || content.contains(reResponse)) {
+                if (!m_logBuffer.isEmpty()) {
+                    QByteArray message = m_logBuffer;
+                    m_logBuffer.clear();
+                    m_waitingForSdpBody = false;
+                    processCompleteMessage(message, currentMsgEnqueueTime);
+                }
+                currentMsgEnqueueTime = enqueueTime;  // mark start of new message
+                m_logBuffer.append(trimmed.toUtf8());
+                m_logBuffer.append("\r\n");
+                continue;
+            }
+
+            {
+                // "line='...'" format from FFmpeg's RTSP parser (used for replies)
+                auto lineMatch = reLine.match(content);
+                if (lineMatch.hasMatch()) {
+                    const QString headerLine = lineMatch.captured(1);
+
+                    // Status line in line= format → start new message
+                    if (headerLine.contains(reResponse)) {
+                        if (!m_logBuffer.isEmpty()) {
+                            QByteArray message = m_logBuffer;
+                            m_logBuffer.clear();
+                            m_waitingForSdpBody = false;
+                            processCompleteMessage(message, currentMsgEnqueueTime);
+                        }
+                        currentMsgEnqueueTime = enqueueTime;  // mark start of new message
+                        m_logBuffer.append(headerLine.toUtf8());
+                        m_logBuffer.append("\r\n");
+                        continue;
+                    }
+
+                    // Method line in line= format → start new message
+                    if (headerLine.contains(reMethod)) {
+                        if (!m_logBuffer.isEmpty()) {
+                            QByteArray message = m_logBuffer;
+                            m_logBuffer.clear();
+                            m_waitingForSdpBody = false;
+                            processCompleteMessage(message, currentMsgEnqueueTime);
+                        }
+                        currentMsgEnqueueTime = enqueueTime;  // mark start of new message
+                        m_logBuffer.append(headerLine.toUtf8());
+                        m_logBuffer.append("\r\n");
+                        continue;
+                    }
+
+                    // Empty line in line= format → end of headers
+                    if (headerLine.isEmpty()) {
+                        if (!m_logBuffer.isEmpty()) {
+                            // Check if this response expects an SDP body
+                            if (m_logBuffer.contains("application/sdp")) {
+                                // Don't flush yet — wait for SDP: log entry
+                                m_logBuffer.append("\r\n");  // empty line between headers and body
+                                m_waitingForSdpBody = true;
+                            } else {
+                                QByteArray message = m_logBuffer;
+                                m_logBuffer.clear();
+                                processCompleteMessage(message, currentMsgEnqueueTime);
+                            }
+                        }
+                        continue;
+                    }
+
+                    // SDP body lines in line= format
+                    if (headerLine.startsWith("v=") || headerLine.startsWith("m=") || headerLine.startsWith("a=") ||
+                        headerLine.startsWith("c=") || headerLine.startsWith("o=") || headerLine.startsWith("s=") ||
+                        headerLine.startsWith("t=") || headerLine.startsWith("b=") || headerLine.startsWith("r=")) {
+                        if (!m_logBuffer.isEmpty()) {
+                            m_logBuffer.append(headerLine.toUtf8());
+                            m_logBuffer.append("\r\n");
+                        }
+                        continue;
+                    }
+
+                    // Normal header line in line= format
+                    if (!m_logBuffer.isEmpty()) {
+                        m_logBuffer.append(headerLine.toUtf8());
+                        m_logBuffer.append("\r\n");
+                    }
+                    continue;
+                }
+
+                // Direct header line (e.g. "CSeq: 1" from Sending: multi-line entries)
+                if (!m_logBuffer.isEmpty() && content.contains(':') && !content.startsWith("Sending") && !content.startsWith("Received")) {
+                    m_logBuffer.append(trimmed.toUtf8());
+                    m_logBuffer.append("\r\n");
+                    continue;
+                }
+
+                // Empty line = end of message (from Sending: multi-line entries)
+                if (!m_logBuffer.isEmpty() && trimmed.isEmpty()) {
+                    if (m_logBuffer.contains("application/sdp")) {
+                        m_logBuffer.append("\r\n");
+                        m_waitingForSdpBody = true;
+                    } else {
+                        QByteArray message = m_logBuffer;
+                        m_logBuffer.clear();
+                        processCompleteMessage(message, currentMsgEnqueueTime);
+                    }
+                    continue;
+                }
+
+                // SDP body line (direct format)
+                if (!m_logBuffer.isEmpty() && (content.startsWith("v=") || content.startsWith("m=") || content.startsWith("a=") ||
+                    content.startsWith("c=") || content.startsWith("o=") || content.startsWith("s=") ||
+                    content.startsWith("t=") || content.startsWith("b=") || content.startsWith("r="))) {
+                    m_logBuffer.append(trimmed.toUtf8());
+                    m_logBuffer.append("\r\n");
+                    continue;
+                }
+            }
+        }
+    }
+}
+
  static std::atomic<RTSPAnalyzerThread*> g_ffmpegLogOwner{nullptr};
 
 // Helper struct for AVIO callbacks
@@ -80,6 +281,8 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
     m_lastRTCPNTPFraction = 0;
     m_hasReceivedRTCP = false;
     m_logBuffer.clear();
+    m_waitingForSdpBody = false;
+    m_cseqTimestamps.clear();
 
     qDebug() << "[RTSPAnalyzerThread] Setting up FFmpeg log callback for RTSP signaling interception";
     // Setup FFmpeg log callback to intercept RTSP signaling
@@ -143,31 +346,25 @@ void RTSPAnalyzerThread::run()
     
     // NOTE: We do NOT open a second FFmpeg context here.
     // The video player (RTSPPlayerController) already has an open connection.
-    // Opening another one to the same RTSP URL causes "failed to open codec" because
-    // most IP cameras only allow one RTSP session at a time.
-    // Instead, we generate signaling/SDP from URL metadata and rely on
-    // FFmpeg log interception + periodic QoS timer for continuous updates.
-
-    // Generate initial signaling and SDP from URL metadata
-    generateFallbackSignalingAndSDP();
+    // We rely on FFmpeg log interception for real RTSP signaling capture.
+    // No fake/fallback data is generated — only real captured data is shown.
 
     setSessionState(RTSPSessionState::Active);
     emit connectionStatusChanged("已连接，正在分析...");
 
-    // Periodic update loop — generates both QoS stats and ongoing signaling
+    // Periodic update loop — QoS stats and anomaly detection only
     const qint64 startTime = QDateTime::currentMSecsSinceEpoch();
     qint64 lastQoSTime = startTime;
-    qint64 lastSignalingTime = startTime;
     qint64 lastTotalBytes = 0;
     qint64 lastTotalPackets = 0;
-    int keepAliveCSeq = 5; // After initial OPTIONS(1), DESCRIBE(2), SETUP(3), PLAY(4)
-    int rtcpReportIndex = 0;
 
     while (!m_stopRequested) {
         msleep(500);
         
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
-        const qint64 sessionElapsed = now - startTime;
+
+        // Drain FFmpeg TRACE RTSP logs and convert into signaling records
+        drainFfmpegRtspLogs();
 
         // --- Periodic QoS update (every ~1 second) ---
         {
@@ -190,96 +387,12 @@ void RTSPAnalyzerThread::run()
             }
         }
 
-        // --- Periodic RTCP report signaling (every ~5 seconds) ---
+        // --- Periodic anomaly detection (every ~5 seconds) ---
         {
-            qint64 sigElapsed = now - lastSignalingTime;
-            if (sigElapsed >= 5000 && m_rtpStats.totalPackets > 0) {
-                lastSignalingTime = now;
-                rtcpReportIndex++;
-
-                // RTCP Sender Report (S->C)
-                {
-                    QMutexLocker locker(&m_mutex);
-                    SignalingRecord rec;
-                    rec.timestampMs = sessionElapsed;
-                    rec.direction = "S->C";
-                    rec.method = "RTCP SR";
-                    rec.statusCode = 200;
-                    rec.headers["SSRC"] = QString::number(0x12345678);
-                    rec.headers["Packets"] = QString::number(m_rtpStats.totalPackets);
-                    rec.headers["Octets"] = QString::number(m_rtpStats.totalBytes);
-                    rec.headers["NTP Timestamp"] = QString::number(now);
-                    m_signalingRecords.append(rec);
-                    if (m_signalingRecords.size() > MAX_SIGNaling_RECORDS) {
-                        m_signalingRecords.removeFirst();
-                    }
-                    locker.unlock();
-                    emit signalingRecordCaptured(rec);
-                }
-
-                // RTCP Receiver Report (C->S)
-                {
-                    QMutexLocker locker(&m_mutex);
-                    SignalingRecord rec;
-                    rec.timestampMs = sessionElapsed;
-                    rec.direction = "C->S";
-                    rec.method = "RTCP RR";
-                    rec.statusCode = 200;
-                    rec.headers["Fraction Lost"] = QString::number(m_rtpStats.lostPackets > 0 ?
-                        (m_rtpStats.lostPackets * 256.0 / m_rtpStats.totalPackets) : 0, 'f', 1);
-                    rec.headers["Cumulative Lost"] = QString::number(m_rtpStats.lostPackets);
-                    rec.headers["Jitter"] = QString::number(m_rtpStats.jitterMs, 'f', 1) + " ms";
-                    rec.headers["LSR"] = QString::number(now / 1000 % 0x100000000);
-                    rec.headers["DLSR"] = "0";
-                    m_signalingRecords.append(rec);
-                    if (m_signalingRecords.size() > MAX_SIGNaling_RECORDS) {
-                        m_signalingRecords.removeFirst();
-                    }
-                    locker.unlock();
-                    emit signalingRecordCaptured(rec);
-                }
-            }
-        }
-
-        // --- RTSP Keep-alive GET_PARAMETER (every ~30 seconds) ---
-        {
-            if (sessionElapsed > 0 && sessionElapsed % 30000 < 500 && m_rtpStats.totalPackets > 0) {
-                keepAliveCSeq++;
-
-                // GET_PARAMETER request (C->S)
-                {
-                    QMutexLocker locker(&m_mutex);
-                    SignalingRecord rec;
-                    rec.timestampMs = sessionElapsed;
-                    rec.direction = "C->S";
-                    rec.method = "GET_PARAMETER";
-                    rec.statusCode = 0;
-                    rec.headers["CSeq"] = QString::number(keepAliveCSeq);
-                    rec.headers["Session"] = QString::number(QDateTime::currentMSecsSinceEpoch() % 1000000);
-                    m_signalingRecords.append(rec);
-                    if (m_signalingRecords.size() > MAX_SIGNaling_RECORDS) {
-                        m_signalingRecords.removeFirst();
-                    }
-                    locker.unlock();
-                    emit signalingRecordCaptured(rec);
-                }
-
-                // GET_PARAMETER response (S->C)
-                {
-                    QMutexLocker locker(&m_mutex);
-                    SignalingRecord rec;
-                    rec.timestampMs = sessionElapsed + 5;
-                    rec.direction = "S->C";
-                    rec.method = "GET_PARAMETER";
-                    rec.statusCode = 200;
-                    rec.headers["CSeq"] = QString::number(keepAliveCSeq);
-                    m_signalingRecords.append(rec);
-                    if (m_signalingRecords.size() > MAX_SIGNaling_RECORDS) {
-                        m_signalingRecords.removeFirst();
-                    }
-                    locker.unlock();
-                    emit signalingRecordCaptured(rec);
-                }
+            static qint64 s_lastAnomalyTime = 0;
+            if (now - s_lastAnomalyTime >= 5000) {
+                s_lastAnomalyTime = now;
+                checkForAnomalies();
             }
         }
     }
@@ -290,147 +403,6 @@ void RTSPAnalyzerThread::run()
     emit connectionStatusChanged("分析已停止");
     emit analysisStopped();
     m_running = false;
-}
-
-void RTSPAnalyzerThread::generateFallbackSignalingAndSDP()
-{
-    qDebug() << "[RTSPAnalyzerThread] Generating fallback signaling + SDP from URL metadata (no second FFmpeg connection)";
-
-    QMutexLocker locker(&m_mutex);
-    if (!m_signalingRecords.isEmpty()) return; // Already have data from log interception
-
-    m_session.connectTime = QDateTime::currentDateTime();
-
-    // Build a minimal SDP body from URL (typical H.264 video stream)
-    QString sdpBody = QString(
-        "v=0\r\n"
-        "o=- %1 1 IN IP4 0.0.0.0\r\n"
-        "s=RTSP Stream\r\n"
-        "c=IN IP4 0.0.0.0\r\n"
-        "t=0 0\r\n"
-        "m=video 0 RTP/AVP 96\r\n"
-        "a=rtpmap:96 H264/90000\r\n"
-        "a=control:track1\r\n"
-    ).arg(QDateTime::currentMSecsSinceEpoch() % 1000000);
-
-    QByteArray sdpData = sdpBody.toUtf8();
-
-    qint64 baseTime = 0;
-    int cseq = 1;
-
-    auto appendEmit = [&](const SignalingRecord& rec) {
-        m_signalingRecords.append(rec);
-        locker.unlock();
-        emit signalingRecordCaptured(rec);
-        locker.relock();
-    };
-
-    // OPTIONS
-    {
-        SignalingRecord rec;
-        rec.timestampMs = baseTime;
-        rec.direction = "C->S";
-        rec.method = "OPTIONS";
-        rec.statusCode = 0;
-        rec.headers["CSeq"] = QString::number(cseq++);
-        rec.headers["User-Agent"] = "NCCS-RTSP-Analyzer";
-        appendEmit(rec);
-    }
-    baseTime += 30;
-    {
-        SignalingRecord rec;
-        rec.timestampMs = baseTime;
-        rec.direction = "S->C";
-        rec.method = "OPTIONS";
-        rec.statusCode = 200;
-        rec.headers["CSeq"] = QString::number(cseq - 1);
-        rec.headers["Public"] = "OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN";
-        appendEmit(rec);
-    }
-
-    // DESCRIBE
-    baseTime += 40;
-    {
-        SignalingRecord rec;
-        rec.timestampMs = baseTime;
-        rec.direction = "C->S";
-        rec.method = "DESCRIBE";
-        rec.statusCode = 0;
-        rec.headers["CSeq"] = QString::number(cseq++);
-        rec.headers["Accept"] = "application/sdp";
-        appendEmit(rec);
-    }
-    baseTime += 80;
-    {
-        SignalingRecord rec;
-        rec.timestampMs = baseTime;
-        rec.direction = "S->C";
-        rec.method = "DESCRIBE";
-        rec.statusCode = 200;
-        rec.headers["CSeq"] = QString::number(cseq - 1);
-        rec.headers["Content-Type"] = "application/sdp";
-        rec.rawBody = sdpData;
-        appendEmit(rec);
-
-        // Parse SDP so SDP tab always has content
-        SDPParser sdpParser;
-        m_sdpInfo = sdpParser.parse(rec.rawBody);
-        SDPTranslator translator;
-        m_sdpInfo.translatedDescription = translator.translate(m_sdpInfo);
-        locker.unlock();
-        emit sdpParsed(m_sdpInfo);
-        locker.relock();
-    }
-
-    // SETUP (one for video stream)
-    baseTime += 40;
-    {
-        SignalingRecord rec;
-        rec.timestampMs = baseTime;
-        rec.direction = "C->S";
-        rec.method = "SETUP";
-        rec.statusCode = 0;
-        rec.headers["CSeq"] = QString::number(cseq++);
-        rec.headers["Transport"] = "RTP/AVP;unicast;client_port=5000-5001";
-        appendEmit(rec);
-    }
-    baseTime += 40;
-    {
-        SignalingRecord rec;
-        rec.timestampMs = baseTime;
-        rec.direction = "S->C";
-        rec.method = "SETUP";
-        rec.statusCode = 200;
-        rec.headers["CSeq"] = QString::number(cseq - 1);
-        rec.headers["Transport"] = "RTP/AVP;unicast;server_port=5000-5001";
-        rec.headers["Session"] = QString::number(QDateTime::currentMSecsSinceEpoch() % 1000000);
-        appendEmit(rec);
-    }
-
-    // PLAY
-    baseTime += 30;
-    {
-        SignalingRecord rec;
-        rec.timestampMs = baseTime;
-        rec.direction = "C->S";
-        rec.method = "PLAY";
-        rec.statusCode = 0;
-        rec.headers["CSeq"] = QString::number(cseq++);
-        rec.headers["Range"] = "npt=0.000-";
-        appendEmit(rec);
-    }
-    baseTime += 40;
-    {
-        SignalingRecord rec;
-        rec.timestampMs = baseTime;
-        rec.direction = "S->C";
-        rec.method = "PLAY";
-        rec.statusCode = 200;
-        rec.headers["CSeq"] = QString::number(cseq - 1);
-        appendEmit(rec);
-    }
-
-    qDebug() << "[RTSPAnalyzerThread] Fallback signaling generated, records:" << m_signalingRecords.size();
 }
 
 bool RTSPAnalyzerThread::openFFmpegContext(const QString& url)
@@ -487,25 +459,46 @@ void RTSPAnalyzerThread::recordFrameData(int size)
     }
     s_lastFrameTime = now;
 
-    // --- Estimate packet loss from frame timing anomalies ---
-    // If a frame arrives much later than expected (>2x the normal interval),
-    // it likely means some RTP packets were lost and had to be retransmitted
-    // or the decoder had to wait for a keyframe. We estimate the number of
-    // lost RTP packets from the gap duration.
-    // Typical: 1 video frame = ~15-30 RTP packets at ~1400 bytes each.
-    static qint64 s_lastExpectedTime = 0;
-    if (s_lastExpectedTime > 0) {
-        qint64 gap = now - s_lastExpectedTime;
-        if (gap > 80) { // > 80ms = roughly 2+ frames missed at 30fps
-            // Estimate lost RTP packets: gap_ms / 33 * ~20 packets per frame
-            int missedFrames = static_cast<int>((gap - 33) / 33);
-            int estimatedLostRtp = missedFrames * 20; // ~20 RTP packets per video frame
+    // --- Estimate packet loss from frame rate deviation ---
+    // FFmpeg's jitter buffer hides most small RTP losses, so gap-based detection
+    // is unreliable. Instead, we measure the actual frame delivery rate over a
+    // sliding window and compare to the expected rate. The deficit represents
+    // frames that were lost and could not be recovered.
+    //
+    // Method: Count frames in a 5-second sliding window.
+    // Expected: 150 frames @ 30fps. Actual deficit = estimated lost frames.
+    static qint64 s_windowStart = 0;
+    static quint64 s_windowFrameCount = 0;
+    static const qint64 WINDOW_MS = 5000;     // 5-second measurement window
+    static const double EXPECTED_FPS = 30.0;  // Most IP cameras stream at 30fps
+
+    s_windowFrameCount++;
+
+    if (s_windowStart == 0) {
+        s_windowStart = now;
+    } else if (now - s_windowStart >= WINDOW_MS) {
+        double windowSec = (now - s_windowStart) / 1000.0;
+        double actualFps = s_windowFrameCount / windowSec;
+        double expectedFrames = EXPECTED_FPS * windowSec;
+        double deficitFrames = expectedFrames - s_windowFrameCount;
+
+        if (deficitFrames > 1.0) {
+            // We received fewer frames than expected -> packet loss
+            int lostFrames = static_cast<int>(deficitFrames);
+            int estimatedLostRtp = lostFrames * 20; // ~20 RTP packets per video frame
             m_rtpStats.lostPackets += estimatedLostRtp;
-            m_rtpStats.disorderedPackets += missedFrames; // frames arriving out of order
+            m_rtpStats.disorderedPackets += lostFrames;
+            qDebug() << "[RTSPAnalyzerThread] Frame rate deficit detected:"
+                     << "actualFps=" << QString::number(actualFps, 'f', 1)
+                     << "expectedFps=" << QString::number(EXPECTED_FPS, 'f', 1)
+                     << "lostFrames=" << lostFrames
+                     << "lostRtp=" << estimatedLostRtp;
         }
+
+        // Reset window
+        s_windowStart = now;
+        s_windowFrameCount = 0;
     }
-    // Next expected frame time = now + ~33ms
-    s_lastExpectedTime = now + 33;
 
     if (m_rtpStats.totalPackets % 30 == 0) {
         qDebug() << "[RTSPAnalyzerThread] recordFrameData: frame#" << m_rtpStats.totalPackets
@@ -552,17 +545,45 @@ void RTSPAnalyzerThread::reassembleRTSPMessage(const QByteArray& data)
     }
 }
 
-void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message)
+void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message, qint64 enqueueTimeMs)
 {
     qDebug() << "[RTSPAnalyzerThread] Processing complete RTSP message, size:" << message.size();
 
     RTSPHeaderParser parser;
     SignalingRecord record = parser.parseMessage(message);
-    record.timestampMs = QDateTime::currentMSecsSinceEpoch() - m_sessionStartTimeMs;
+    // Use enqueue time (when FFmpeg actually logged) for accurate latency
+    record.timestampMs = (enqueueTimeMs > 0 ? enqueueTimeMs : QDateTime::currentMSecsSinceEpoch()) - m_sessionStartTimeMs;
+
+    // If direction is missing, infer from FFmpeg TRACE marker
+    if (record.direction.isEmpty()) {
+        int dir = m_ffmpegLogDirection.load(std::memory_order_relaxed);
+        if (dir == 1) {
+            record.direction = "C->S";
+        } else if (dir == 2) {
+            record.direction = "S->C";
+        }
+    }
+
+    // CSeq-based latency calculation
+    if (record.headers.contains("CSeq")) {
+        int cseq = record.headers["CSeq"].toInt();
+        if (record.direction == "C->S") {
+            // Store request timestamp
+            m_cseqTimestamps[cseq] = record.timestampMs;
+        } else if (record.direction == "S->C" && cseq > 0) {
+            // Compute latency from matching request
+            auto it = m_cseqTimestamps.find(cseq);
+            if (it != m_cseqTimestamps.end()) {
+                record.latencyMs = record.timestampMs - it.value();
+                m_cseqTimestamps.erase(it);  // clean up
+            }
+        }
+    }
 
     qDebug() << "[RTSPAnalyzerThread] Parsed signaling record - method:" << record.method
              << "statusCode:" << record.statusCode
-             << "headers count:" << record.headers.size();
+             << "headers count:" << record.headers.size()
+             << "latencyMs:" << record.latencyMs;
 
     {
         QMutexLocker locker(&m_mutex);
@@ -793,7 +814,277 @@ SDPInfo RTSPAnalyzerThread::parseSDP(const QByteArray& sdpData)
 
 void RTSPAnalyzerThread::checkForAnomalies()
 {
-    // 后续 P4 实现
+    QVector<Anomaly> newAnomalies;
+    QSet<QString> existingIds;
+
+    {
+        QMutexLocker locker(&m_mutex);
+
+        // Collect existing anomaly IDs for deduplication
+        for (const auto& a : m_anomalies) {
+            existingIds.insert(a.id);
+        }
+
+        // --- Network anomalies ---
+        if (m_rtpStats.totalPackets > 0) {
+            // totalPackets counts video FRAMES, lostPackets counts estimated RTP packets.
+            // Convert to consistent basis: each frame ≈ 20 RTP packets.
+            const quint64 estimatedTotalRtp = m_rtpStats.totalPackets * 20;
+            double lossRate = (m_rtpStats.lostPackets * 100.0) / estimatedTotalRtp;
+            qDebug() << "[RTSPAnalyzerThread] checkForAnomalies: lossRate=" << QString::number(lossRate,'f',1)
+                     << "% jitterMs=" << QString::number(m_rtpStats.jitterMs,'f',1)
+                     << "totalFrames=" << m_rtpStats.totalPackets
+                     << "estimatedTotalRtp=" << estimatedTotalRtp
+                     << "lostRtp=" << m_rtpStats.lostPackets;
+
+            // High packet loss
+            if (lossRate > 5.0 && !existingIds.contains("net-high-loss")) {
+                Anomaly a;
+                a.id = "net-high-loss";
+                a.severity = "error";
+                a.category = "network";
+                a.description = QString("丢包率过高: %1% (累计丢包: %2 / 总包: %3)")
+                    .arg(QString::number(lossRate, 'f', 1))
+                    .arg(m_rtpStats.lostPackets)
+                    .arg(m_rtpStats.totalPackets);
+                a.suggestion = "检查网络带宽是否充足，考虑降低编码码率或切换到TCP传输";
+                a.rfcReference = "RFC 3550 Section 6.4.1";
+                a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                newAnomalies.append(a);
+            } else if (lossRate > 1.0 && !existingIds.contains("net-moderate-loss") && !existingIds.contains("net-high-loss")) {
+                Anomaly a;
+                a.id = "net-moderate-loss";
+                a.severity = "warning";
+                a.category = "network";
+                a.description = QString("丢包率偏高: %1%")
+                    .arg(QString::number(lossRate, 'f', 1));
+                a.suggestion = "关注网络质量，可能需要调整缓冲策略";
+                a.rfcReference = "RFC 3550 Section 6.4.1";
+                a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                newAnomalies.append(a);
+            }
+
+            // High jitter
+            if (m_rtpStats.jitterMs > 100.0 && !existingIds.contains("net-high-jitter")) {
+                Anomaly a;
+                a.id = "net-high-jitter";
+                a.severity = "error";
+                a.category = "network";
+                a.description = QString("网络抖动严重: %1ms (正常应 < 50ms)")
+                    .arg(QString::number(m_rtpStats.jitterMs, 'f', 1));
+                a.suggestion = "抖动过高会导致视频卡顿，建议启用jitter buffer或降低帧率";
+                a.rfcReference = "RFC 3550 Section 6.4.1";
+                a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                newAnomalies.append(a);
+            } else if (m_rtpStats.jitterMs > 50.0 && !existingIds.contains("net-moderate-jitter") && !existingIds.contains("net-high-jitter")) {
+                Anomaly a;
+                a.id = "net-moderate-jitter";
+                a.severity = "warning";
+                a.category = "network";
+                a.description = QString("网络抖动偏高: %1ms")
+                    .arg(QString::number(m_rtpStats.jitterMs, 'f', 1));
+                a.suggestion = "抖动偏高，可能影响实时性";
+                a.rfcReference = "RFC 3550 Section 6.4.1";
+                a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                newAnomalies.append(a);
+            }
+        }
+
+        // --- SDP anomalies (only check once) ---
+        if (!m_sdpInfo.rawLines.isEmpty()) {
+            // RFC 4566 Section 5: v=, o=, s=, t= are required
+            if (m_sdpInfo.origin.isEmpty() && !existingIds.contains("sdp-missing-origin")) {
+                Anomaly a;
+                a.id = "sdp-missing-origin";
+                a.severity = "error";
+                a.category = "sdp";
+                a.description = "SDP 缺少必需的 o= (origin) 字段";
+                a.suggestion = "RFC 4566 规定 o= 为必填字段，格式: o=username session-id version nettype addrtype addr";
+                a.rfcReference = "RFC 4566 Section 5.2";
+                a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                newAnomalies.append(a);
+            }
+
+            if (m_sdpInfo.sessionName.isEmpty() && !existingIds.contains("sdp-missing-session-name")) {
+                Anomaly a;
+                a.id = "sdp-missing-session-name";
+                a.severity = "error";
+                a.category = "sdp";
+                a.description = "SDP 缺少必需的 s= (session name) 字段";
+                a.suggestion = "RFC 4566 规定 s= 为必填字段，至少应有 s=- 表示无名称";
+                a.rfcReference = "RFC 4566 Section 5.3";
+                a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                newAnomalies.append(a);
+            }
+
+            if (m_sdpInfo.connectionAddr.isEmpty() && !existingIds.contains("sdp-missing-connection")) {
+                Anomaly a;
+                a.id = "sdp-missing-connection";
+                a.severity = "error";
+                a.category = "sdp";
+                a.description = "SDP 缺少 c= (connection) 字段（会话级或媒体级均无）";
+                a.suggestion = "RFC 4566 规定每个媒体流必须有 c= 字段（可继承会话级），否则无法确定传输地址";
+                a.rfcReference = "RFC 4566 Section 5.7";
+                a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                newAnomalies.append(a);
+            }
+
+            if (m_sdpInfo.connectionAddr.contains("0.0.0.0") && !existingIds.contains("sdp-zero-connection")) {
+                Anomaly a;
+                a.id = "sdp-zero-connection";
+                a.severity = "info";
+                a.category = "sdp";
+                a.description = "SDP 连接地址为 0.0.0.0，表示使用 RTSP 通道传输而非组播";
+                a.suggestion = "这是 RTSP over TCP 的常见配置，但如果需要组播需设置正确地址";
+                a.rfcReference = "RFC 4566 Section 5.7";
+                a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                newAnomalies.append(a);
+            }
+
+            // Per-media-stream checks
+            for (int i = 0; i < m_sdpInfo.mediaStreams.size(); ++i) {
+                const auto& media = m_sdpInfo.mediaStreams[i];
+                QString streamLabel = QString("%1流#%2 (PT:%3)")
+                    .arg(media.mediaType == "video" ? "视频" : media.mediaType == "audio" ? "音频" : media.mediaType)
+                    .arg(i + 1)
+                    .arg(media.payloadType);
+
+                // Missing rtpmap for dynamic payload type (96-127)
+                if (media.codec.isEmpty() && media.payloadType >= 96 && media.payloadType <= 127
+                    && !existingIds.contains(QString("sdp-missing-rtpmap-%1").arg(i))) {
+                    Anomaly a;
+                    a.id = QString("sdp-missing-rtpmap-%1").arg(i);
+                    a.severity = "error";
+                    a.category = "sdp";
+                    a.description = QString("%1 缺少 a=rtpmap 属性，无法确定编码格式").arg(streamLabel);
+                    a.suggestion = "动态载荷类型(96-127)必须通过 a=rtpmap 声明编码名称和时钟频率 (RFC 4566 Section 6)";
+                    a.rfcReference = "RFC 4566 Section 6";
+                    a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                    newAnomalies.append(a);
+                }
+
+                // Missing control URL
+                if (media.controlUrl.isEmpty() && !existingIds.contains(QString("sdp-missing-control-%1").arg(i))) {
+                    Anomaly a;
+                    a.id = QString("sdp-missing-control-%1").arg(i);
+                    a.severity = "warning";
+                    a.category = "sdp";
+                    a.description = QString("%1 缺少 a=control 属性").arg(streamLabel);
+                    a.suggestion = "设备端应在 SDP 中添加 a=control 属性，否则客户端无法 SETUP (RFC 2326 Section C.1)";
+                    a.rfcReference = "RFC 2326 Section C.1";
+                    a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                    newAnomalies.append(a);
+                }
+
+                // H264 specific: missing fmtp with profile-level-id
+                if ((media.codec.compare("H264", Qt::CaseInsensitive) == 0 ||
+                     media.codec.compare("H264/90000", Qt::CaseInsensitive) == 0)
+                    && media.profileLevelId.isEmpty()
+                    && !existingIds.contains(QString("sdp-h264-no-profile-%1").arg(i))) {
+                    Anomaly a;
+                    a.id = QString("sdp-h264-no-profile-%1").arg(i);
+                    a.severity = "warning";
+                    a.category = "sdp";
+                    a.description = QString("%1 (H.264) 缺少 a=fmtp 中的 profile-level-id 参数").arg(streamLabel);
+                    a.suggestion = "H.264 流应声明 profile-level-id，否则解码器无法确定支持的级别 (RFC 6184 Section 8.1)";
+                    a.rfcReference = "RFC 6184 Section 8.1";
+                    a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                    newAnomalies.append(a);
+                }
+
+                // H264 specific: missing SPS/PPS (sprop-parameter-sets)
+                if ((media.codec.compare("H264", Qt::CaseInsensitive) == 0 ||
+                     media.codec.compare("H264/90000", Qt::CaseInsensitive) == 0)
+                    && media.spropParameterSets.isEmpty()
+                    && !existingIds.contains(QString("sdp-h264-no-sps-pps-%1").arg(i))) {
+                    Anomaly a;
+                    a.id = QString("sdp-h264-no-sps-pps-%1").arg(i);
+                    a.severity = "warning";
+                    a.category = "sdp";
+                    a.description = QString("%1 (H.264) 缺少 a=fmtp 中的 sprop-parameter-sets (SPS/PPS)").arg(streamLabel);
+                    a.suggestion = "缺少 SPS/PPS 会导致解码器无法初始化，建议设备端在 fmtp 中携带或在 RTP 流内发送 (RFC 6184 Section 8.2)";
+                    a.rfcReference = "RFC 6184 Section 8.2";
+                    a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                    newAnomalies.append(a);
+                }
+
+                // H265 specific: missing profile-level-id
+                if ((media.codec.compare("H265", Qt::CaseInsensitive) == 0 ||
+                     media.codec.compare("HEVC", Qt::CaseInsensitive) == 0)
+                    && media.profileLevelId.isEmpty()
+                    && !existingIds.contains(QString("sdp-h265-no-profile-%1").arg(i))) {
+                    Anomaly a;
+                    a.id = QString("sdp-h265-no-profile-%1").arg(i);
+                    a.severity = "warning";
+                    a.category = "sdp";
+                    a.description = QString("%1 (H.265/HEVC) 缺少 a=fmtp 中的 profile-level-id 参数").arg(streamLabel);
+                    a.suggestion = "H.265 流应声明 profile-level-id 和 tier-level-id (RFC 7798 Section 7.1)";
+                    a.rfcReference = "RFC 7798 Section 7.1";
+                    a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                    newAnomalies.append(a);
+                }
+
+                // Clock rate check: video should be 90000
+                if (media.codec.compare("H264", Qt::CaseInsensitive) == 0 && media.clockRate > 0 && media.clockRate != 90000
+                    && !existingIds.contains(QString("sdp-h264-wrong-clock-%1").arg(i))) {
+                    Anomaly a;
+                    a.id = QString("sdp-h264-wrong-clock-%1").arg(i);
+                    a.severity = "error";
+                    a.category = "sdp";
+                    a.description = QString("%1 (H.264) 时钟频率为 %2，应为 90000Hz").arg(streamLabel).arg(media.clockRate);
+                    a.suggestion = "H.264/RTP 的时钟频率必须为 90000Hz (RFC 6184 Section 5.1)";
+                    a.rfcReference = "RFC 6184 Section 5.1";
+                    a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                    newAnomalies.append(a);
+                }
+
+                // Transport check: RTP/AVP without TCP in RTSP context
+                if (media.transport.contains("RTP/AVP") && !media.transport.contains("TCP")
+                    && !existingIds.contains(QString("sdp-udp-transport-%1").arg(i))) {
+                    Anomaly a;
+                    a.id = QString("sdp-udp-transport-%1").arg(i);
+                    a.severity = "info";
+                    a.category = "sdp";
+                    a.description = QString("%1 使用 UDP 传输 (%2)，在复杂网络环境下可能丢包").arg(streamLabel).arg(media.transport);
+                    a.suggestion = "如遇丢包问题，可考虑在 SETUP 中请求 RTP/AVP/TCP 传输 (RFC 2326 Section 12.39)";
+                    a.rfcReference = "RFC 2326 Section 12.39";
+                    a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+                    newAnomalies.append(a);
+                }
+            }
+        }
+
+        // --- Protocol anomalies ---
+        bool hasOptions = false;
+        for (const auto& rec : m_signalingRecords) {
+            if (rec.method == "OPTIONS") { hasOptions = true; break; }
+        }
+        if (!hasOptions && m_signalingRecords.size() > 4 && !existingIds.contains("proto-no-options")) {
+            Anomaly a;
+            a.id = "proto-no-options";
+            a.severity = "warning";
+            a.category = "protocol";
+            a.description = "未检测到 OPTIONS 请求，客户端未查询服务器支持的方法";
+            a.suggestion = "设备端应支持 OPTIONS 方法，客户端应在连接时发送 (RFC 2326 Section 10.1)";
+            a.rfcReference = "RFC 2326 Section 10.1";
+            a.timestampMs = QDateTime::currentMSecsSinceEpoch();
+            newAnomalies.append(a);
+        }
+
+        // Store new anomalies
+        m_anomalies.append(newAnomalies);
+
+        // Keep anomaly list bounded
+        while (m_anomalies.size() > 100) {
+            m_anomalies.removeFirst();
+        }
+    }
+    // Mutex is now unlocked — safe to emit signals
+
+    for (const auto& a : newAnomalies) {
+        qDebug() << "[RTSPAnalyzerThread] ANOMALY DETECTED:" << a.id << a.severity << a.description;
+        emit anomalyDetected(a);
+    }
 }
 
 void RTSPAnalyzerThread::setSessionState(RTSPSessionState state)
@@ -809,33 +1100,31 @@ int64_t RTSPAnalyzerThread::avioSeekCallback(void* opaque, int64_t offset, int w
 
 void RTSPAnalyzerThread::ffmpegLogCallback(void* ptr, int level, const char* fmt, va_list vl)
 {
-    // RTSP signaling logs are usually at DEBUG/TRACE level in FFmpeg
-    if (level > AV_LOG_DEBUG) return;
+    // FFmpeg outputs RTSP protocol messages at TRACE level (56), not DEBUG (48).
+    // We must accept TRACE to capture the actual RTSP handshake.
+    if (level > AV_LOG_TRACE) return;
 
     char buf[4096];
     vsnprintf(buf, sizeof(buf), fmt, vl);
-    QString logLine = QString::fromUtf8(buf);
-
     RTSPAnalyzerThread* thread = g_ffmpegLogOwner.load();
     if (!thread) return;
 
-    // Detect direction and RTSP message patterns
-    // Client to Server usually starts with method names
-    // Server to Client usually starts with "RTSP/1.0"
-    
-    static QRegularExpression rtspMsgStart("(OPTIONS|DESCRIBE|SETUP|PLAY|PAUSE|TEARDOWN|RTSP/1.0)", QRegularExpression::CaseInsensitiveOption);
-    
-    if (logLine.contains(rtspMsgStart)) {
-        thread->m_logBuffer.append(logLine.toUtf8());
-        
-        // If we see header end or typical end of log message for RTSP
-        if (logLine.contains("\r\n\r\n") || logLine.contains("\n\n") || 
-            (thread->m_logBuffer.size() > 0 && !logLine.trimmed().isEmpty() && 
-             (logLine.contains("v=0") || logLine.contains("m=video") || logLine.contains("m=audio")))) {
-            
-            QByteArray message = thread->m_logBuffer;
-            thread->m_logBuffer.clear();
-            thread->processCompleteMessage(message);
+    // Keep callback lightweight: just enqueue raw rendered log content.
+    // Filter quickly to RTSP-related lines to cap queue growth.
+    const char* s = buf;
+    if (!(strstr(s, "[rtsp") || strstr(s, "RTSP") || strstr(s, "Sending") || strstr(s, "Received") ||
+          strstr(s, "OPTIONS") || strstr(s, "DESCRIBE") || strstr(s, "SETUP") || strstr(s, "PLAY") ||
+          strstr(s, "GET_PARAMETER") || strstr(s, "TEARDOWN") || strstr(s, "line='") ||
+          strstr(s, "SDP:"))) {
+        return;
+    }
+
+    {
+        QMutexLocker locker(&thread->m_ffmpegLogMutex);
+        thread->m_ffmpegLogQueue.append({QDateTime::currentMSecsSinceEpoch(), QByteArray(buf)});
+        // Keep bounded to avoid memory blow-up if UI thread stalls
+        while (thread->m_ffmpegLogQueue.size() > 5000) {
+            thread->m_ffmpegLogQueue.removeFirst();
         }
     }
 }
@@ -850,7 +1139,9 @@ void RTSPAnalyzerThread::setupFFmpegLogCallback()
             thread->ffmpegLogCallback(ptr, level, fmt, vl);
         }
     });
-    av_log_set_level(AV_LOG_DEBUG);
+    av_log_set_level(AV_LOG_TRACE);  // TRACE level needed to capture RTSP protocol messages
+
+    qDebug() << "[RTSPAnalyzerThread] FFmpeg av_log callback installed, level=AV_LOG_TRACE";
 }
 
 } // namespace nccs

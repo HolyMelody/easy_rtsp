@@ -69,6 +69,17 @@ public:
     
     void setMaintainAspectRatio(bool maintain);
     bool getMaintainAspectRatio() const;
+    
+    // Stream statistics from FFmpeg (for QoS analysis)
+    struct StreamStats {
+        int64_t packetsReceived = 0;   // Total RTP packets received
+        int64_t packetsLost = 0;       // RTP packets lost (from RTCP)
+        int64_t packetsDisordered = 0; // Out-of-order packets
+        int64_t bytesReceived = 0;     // Total bytes received
+        double rttMs = 0.0;            // Round-trip time
+        int frameCount = 0;            // Frames decoded
+    };
+    StreamStats getStreamStats() const;
 
 signals:
     void frameReady(int channelId, const QByteArray& frameData, int width, int height);

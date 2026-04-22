@@ -111,11 +111,20 @@ double TransportHealthScorer::evaluateSmoothnessIndex(const QVector<RTPStats>& s
 
 double TransportHealthScorer::calculatePacketLossRate(const RTPStats& stats)
 {
+    // Prefer VLC-style demux-level loss rate (more accurate, like VLC's statistics)
+    if (stats.demuxedPackets > 0) {
+        return (stats.demuxLostPackets * 100.0) / stats.demuxedPackets;
+    }
+
+    // Fallback: frame-rate-based estimation
     if (stats.totalPackets == 0) {
         return 0.0;
     }
 
-    return (stats.lostPackets * 100.0) / stats.totalPackets;
+    // totalPackets counts video frames, lostPackets counts estimated RTP packets.
+    // Convert to consistent basis: each frame ≈ 20 RTP packets.
+    const quint64 estimatedTotalRtp = stats.totalPackets * 20;
+    return (stats.lostPackets * 100.0) / estimatedTotalRtp;
 }
 
 ConfidenceLevel TransportHealthScorer::determineConfidenceLevel(

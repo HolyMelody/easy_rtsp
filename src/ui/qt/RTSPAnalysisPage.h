@@ -41,6 +41,8 @@ public:
     explicit RTSPAnalysisPage(QWidget* parent = nullptr);
     ~RTSPAnalysisPage() override;
 
+    void startWithUrl(const QString& url);
+
 private slots:
     void onPlayClicked();
     void onPauseClicked();
@@ -76,6 +78,9 @@ private:
     
     // Scoring
     void updateScores();
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     // UI Components

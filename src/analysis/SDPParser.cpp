@@ -210,8 +210,8 @@ void SDPParser::parseMediaDescription(const QString& line, SDPInfo& info)
     
     SDPMediaDesc media;
     media.mediaType = parts[0]; // video or audio
-    // parts[1] is port (often 0 for RTSP)
-    // parts[2] is transport (RTP/AVP)
+    media.port = parts[1].toInt();  // 0 = RTSP controlled
+    media.transport = parts[2];     // RTP/AVP, RTP/AVP/TCP etc.
     
     // Parse payload types
     QStringList payloadStrs = parts.mid(3);
@@ -302,10 +302,10 @@ void SDPParser::parseFmtpAttribute(const QString& value, SDPMediaDesc& media)
 void SDPParser::parseControlAttribute(const QString& value, SDPInfo& info, bool inMediaSection)
 {
     // control:trackID=1 or control:* or control:rtsp://...
+    if (inMediaSection && m_currentMedia) {
+        m_currentMedia->controlUrl = value.trimmed();
+    }
     Q_UNUSED(info);
-    Q_UNUSED(inMediaSection);
-    Q_UNUSED(value);
-    // Store control URL for later use
 }
 
 void SDPParser::addWarning(const QString& warning)

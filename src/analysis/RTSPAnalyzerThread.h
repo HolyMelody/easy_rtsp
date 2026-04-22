@@ -85,7 +85,6 @@ private:
     // Internal processing
     bool openFFmpegContext(const QString& url);
     void closeFFmpegContext();
-    void generateFallbackSignalingAndSDP();
     void processRTSPData(const QByteArray& data, bool isRequest);
     void processRTPPacket(const uint8_t* data, int size);
     void processRTCPPacket(const uint8_t* data, int size);
@@ -94,10 +93,21 @@ private:
     // FFmpeg log callback for RTSP signaling interception
     static void ffmpegLogCallback(void* ptr, int level, const char* fmt, va_list vl);
     void setupFFmpegLogCallback();
+
+    // Drain queued FFmpeg RTSP TRACE logs and convert to signaling records
+    void drainFfmpegRtspLogs();
     
     // RTSP message reassembly
     void reassembleRTSPMessage(const QByteArray& data);
-    void processCompleteMessage(const QByteArray& message);
+    void processCompleteMessage(const QByteArray& message, qint64 enqueueTimeMs = 0);
+
+    // FFmpeg TRACE log direction tracking
+    // 0 = unknown, 1 = C->S (Sending), 2 = S->C (Received)
+    std::atomic<int> m_ffmpegLogDirection{0};
+
+    // FFmpeg log interception (keep callback lightweight)
+    mutable QMutex m_ffmpegLogMutex;
+    QVector<QPair<qint64, QByteArray>> m_ffmpegLogQueue;  // (enqueue timestamp ms, log data)
     
     // SDP parsing
     SDPInfo parseSDP(const QByteArray& sdpData);
@@ -142,6 +152,10 @@ private:
     
     // FFmpeg log interception
     QByteArray m_logBuffer;
+    bool m_waitingForSdpBody = false;  // true after DESCRIBE response headers, waiting for SDP: log entry
+
+    // CSeq-based latency tracking: CSeq -> request timestamp (ms)
+    QMap<int, qint64> m_cseqTimestamps;
     
     // Configuration
     static const int MAX_SIGNaling_RECORDS = 1000;

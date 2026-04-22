@@ -23,6 +23,8 @@ public:
     void stop();
     void setSizePolicy(QSizePolicy::Policy horizontal, QSizePolicy::Policy vertical);
 
+    RTSPPlayerController* getPlayer() const { return m_player; }
+
 private slots:
     void updateFrame();
     void onStatusChanged(const std::string& status);

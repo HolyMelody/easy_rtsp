@@ -33,6 +33,7 @@ struct SignalingRecord {
     QString direction;                     // "C->S" / "S->C"
     QString method;                         // OPTIONS / DESCRIBE / SETUP / PLAY / ...
     int statusCode = 0;                     // Response status code (0 = request)
+    QString statusText;                     // Response status text (e.g. "OK", "Not Found")
     QMap<QString, QString> headers;
     QByteArray rawBody;                     // SDP / response body
     qint64 latencyMs = 0;                  // Request to response latency
@@ -41,11 +42,14 @@ struct SignalingRecord {
 // SDP Media Description
 struct SDPMediaDesc {
     QString mediaType;                     // "video" / "audio"
+    int port = 0;                         // Media port (0 = RTSP controlled)
+    QString transport;                     // "RTP/AVP" / "RTP/AVP/TCP" etc.
     int payloadType = 0;
     QString codec;                         // "H264" / "H265" / "PCMU"
     int clockRate = 0;
     QString profileLevelId;
     QString spropParameterSets;            // SPS/PPS base64
+    QString controlUrl;                    // a=control URL
     QMap<QString, QString> attributes;
 };
 
@@ -80,6 +84,12 @@ struct RTPStats {
     qint64 lastNTPTimestampMs = 0;
     double rttMs = 0.0;
     quint32 iFrameInterval = 0;
+
+    // VLC-style FFmpeg-level statistics (from RTSPPlayerController)
+    quint64 demuxedPackets = 0;   // Packets read by av_read_frame
+    quint64 decodedFrames = 0;    // Frames decoded by avcodec_receive_frame
+    quint64 demuxLostPackets = 0; // Packets lost at demux level (read errors)
+    quint64 corruptPackets = 0;   // Corrupt/undecodable packets
 };
 
 // Confidence Level for Metrics

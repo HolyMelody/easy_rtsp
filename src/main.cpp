@@ -7,6 +7,7 @@
 #include <QTextStream>
 #include <QDateTime>
 #include <QMutex>
+#include <QCommandLineParser>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -70,6 +71,14 @@ int main(int argc, char* argv[])
 
     QApplication app(argc, argv);
 
+    QCommandLineParser parser;
+    parser.setApplicationDescription("RTSP Protocol Analyzer");
+    parser.addHelpOption();
+    parser.addVersionOption();
+    QCommandLineOption urlOption(QStringList() << "u" << "url", "RTSP URL to auto-start", "url");
+    parser.addOption(urlOption);
+    parser.process(app);
+
     // Enable qDebug output to console
     QLoggingCategory::setFilterRules("*.debug=true;qt.*.debug=false");
 
@@ -86,6 +95,10 @@ int main(int argc, char* argv[])
     analysisPage.setWindowTitle("RTSP Protocol Analyzer");
     analysisPage.resize(1600, 1000);
     analysisPage.show();
+
+    if (parser.isSet(urlOption)) {
+        analysisPage.startWithUrl(parser.value(urlOption));
+    }
 
     int result = app.exec();
 

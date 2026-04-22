@@ -35,17 +35,17 @@ private:
     /**
      * @brief Evaluate RFC 2326 compliance
      */
-    double evaluateRFCCompliance(const QVector<SignalingRecord>& records);
+    double evaluateRFCCompliance(const QVector<SignalingRecord>& records, ComplianceScore& score);
 
     /**
      * @brief Evaluate SDP standard compliance
      */
-    double evaluateSDPStandard(const SDPInfo& sdpInfo);
+    double evaluateSDPStandard(const SDPInfo& sdpInfo, ComplianceScore& score);
 
     /**
      * @brief Evaluate RTP compliance
      */
-    double evaluateRTPCompliance(const RTPStats& stats);
+    double evaluateRTPCompliance(const RTPStats& stats, ComplianceScore& score);
 
     /**
      * @brief Evaluate timing correctness

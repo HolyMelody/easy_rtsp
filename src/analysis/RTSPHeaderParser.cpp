@@ -160,6 +160,7 @@ SignalingRecord RTSPHeaderParser::parseMessage(const QByteArray& message)
         int statusCode;
         if (parseResponseLine(firstLine, version, statusCode, statusText)) {
             record.statusCode = statusCode;
+            record.statusText = statusText;
             record.direction = "S->C";
         }
     }
