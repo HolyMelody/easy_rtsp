@@ -762,7 +762,11 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                                     reinterpret_cast<const char*>(rgbFrame->data[0]),
                                     dataSize,
                                     rgbFrame->width,
-                                    rgbFrame->height);
+                                    rgbFrame->height,
+                                    frame->pts,
+                                    false,  // isAudio = false for video
+                                    (frame->flags & AV_FRAME_FLAG_KEY) != 0, // isKeyFrame
+                                    frame->pict_type);  // pict_type from FFmpeg (I, P, B, etc)
                             } catch (...) {
                                 std::cout << "[RTSP] Exception in videoFrameCallback" << std::endl;
                             }

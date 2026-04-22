@@ -93,14 +93,14 @@ void VideoRenderWidget::play(const QString& url)
             LOG_INFO("RTSPPlayerController initialized successfully");
             
             // Setup callbacks - use Qt signal for thread-safe frame delivery
-            m_player->setVideoFrameCallback([this](int channelId, const char* data, int size, int width, int height) {
+            m_player->setVideoFrameCallback([this](int channelId, const char* data, int size, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType) {
                 try {
                     if (data && size > 0 && width > 0 && height > 0) {
                         // Copy data to QByteArray for safe cross-thread delivery
                         QByteArray frameData;
                         frameData.resize(size);
                         memcpy(frameData.data(), data, size);
-                        emit frameReceived(frameData, width, height);
+                        emit frameReceived(frameData, width, height, pts, isAudio, isKeyFrame, pictType);
                     }
                 } catch (...) {
                     // Ignore frame callback errors
@@ -152,10 +152,12 @@ void VideoRenderWidget::setSizePolicy(QSizePolicy::Policy horizontal, QSizePolic
     QWidget::setSizePolicy(horizontal, vertical);
 }
 
-void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int width, int height)
+void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType)
 {
     try {
         if (!frameData.isEmpty() && width > 0 && height > 0) {
+            // Audio frames don't update the video display
+            if (isAudio) return;
             // Create QImage from data - this should be safe in main thread
             QImage newFrame(reinterpret_cast<const unsigned char*>(frameData.constData()), 
                            width, height, QImage::Format_RGB888);

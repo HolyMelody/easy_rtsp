@@ -1,6 +1,8 @@
 #include "ReportExporterMd.h"
 #include <QDateTime>
 #include <QDebug>
+#include <QFile>
+#include <QTextStream>
 
 namespace nccs {
 
@@ -12,12 +14,14 @@ QString ReportExporterMd::exportReport(const QString& targetUrl,
                                       const QVector<RTPStats>& qosSamples,
                                       const QVector<Anomaly>& anomalies,
                                       const ComplianceScore& complianceScore,
-                                      const TransportHealthScore& transportScore)
+                                      const TransportHealthScore& transportScore,
+                                      const QVector<NALUInfo>& naluRecords)
 {
     QString report;
     report += generateHeader(targetUrl);
     report += generateComplianceSection(complianceScore, transportScore);
     report += generateSignalingSequence(signalingRecords);
+    report += generateNaluTimeline(naluRecords);
     report += generateSDPSection(sdpInfo);
     report += generateAnomalySection(anomalies);
     report += generateQoSSection(qosSamples);
@@ -55,7 +59,7 @@ QString ReportExporterMd::generateHeader(const QString& targetUrl)
 QString ReportExporterMd::generateComplianceSection(const ComplianceScore& compliance, const TransportHealthScore& transport)
 {
     QString section = "## 1. Compliance & Health Summary\n\n";
-    
+
     section += "### 1.1 Protocol Compliance\n";
     section += QString("| Metric | Score | Confidence |\n");
     section += QString("| :--- | :--- | :--- |\n");
@@ -69,7 +73,7 @@ QString ReportExporterMd::generateComplianceSection(const ComplianceScore& compl
     section += QString("- **Packet Loss Rate:** %1%\n").arg(transport.packetLossRate, 0, 'f', 2);
     section += QString("- **Average Jitter:** %1 ms\n").arg(transport.jitterMs, 0, 'f', 2);
     section += QString("- **Average RTT:** %1 ms\n\n").arg(transport.rttMs, 0, 'f', 1);
-    
+
     return section;
 }
 
@@ -78,11 +82,12 @@ QString ReportExporterMd::generateSignalingSequence(const QVector<SignalingRecor
     QString section = "## 2. Signaling Sequence\n\n";
     section += "```mermaid\nsequenceDiagram\n    participant Client\n    participant Server\n";
 
-    for (const auto& record : records) {
+    for (int i = 0; i < records.size(); ++i) {
+        const SignalingRecord& record = records[i];
         QString arrow = (record.direction == "C->S") ? "->>" : "-->>";
         QString from = (record.direction == "C->S") ? "Client" : "Server";
         QString to = (record.direction == "C->S") ? "Server" : "Client";
-        
+
         QString label;
         if (record.statusCode == 0) {
             label = record.method;
@@ -91,7 +96,7 @@ QString ReportExporterMd::generateSignalingSequence(const QVector<SignalingRecor
         }
 
         section += QString("    %1%2%3: %4\n").arg(from).arg(arrow).arg(to).arg(label);
-        
+
         if (record.latencyMs > 0 && record.direction == "S->C") {
             section += QString("    Note over Client,Server: RTT: %1ms\n").arg(record.latencyMs);
         }
@@ -101,10 +106,36 @@ QString ReportExporterMd::generateSignalingSequence(const QVector<SignalingRecor
     return section;
 }
 
+QString ReportExporterMd::generateNaluTimeline(const QVector<NALUInfo>& naluRecords)
+{
+    if (naluRecords.isEmpty()) return "";
+
+    QString section = "## 2.5 NALU Timeline (Swimlane)\n\n";
+    section += "```mermaid\ngantt\n    title Video Frame Sequence (NALU Types)\n    dateFormat  X\n    axisFormat %s\n    section Video Stream\n";
+
+    int start = qMax(0, naluRecords.size() - 20);
+    for (int i = start; i < naluRecords.size(); ++i) {
+        const NALUInfo& nalu = naluRecords[i];
+        QString colorClass = "other";
+        if (nalu.type == NALUType::IDR) colorClass = "crit";
+        else if (nalu.type == NALUType::SPS || nalu.type == NALUType::PPS || nalu.type == NALUType::VPS) colorClass = "done";
+        else if (nalu.type == NALUType::Slice) colorClass = "active";
+
+        section += QString("    %1 (size:%2) :%3, %4, 1ms\n")
+            .arg(nalu.typeName)
+            .arg(nalu.size)
+            .arg(colorClass)
+            .arg(nalu.timestampMs / 1000.0, 0, 'f', 3);
+    }
+
+    section += "```\n\n";
+    return section;
+}
+
 QString ReportExporterMd::generateSDPSection(const SDPInfo& sdpInfo)
 {
     QString section = "## 3. SDP Analysis\n\n";
-    
+
     if (sdpInfo.rawLines.isEmpty()) {
         section += "*No SDP data captured.*\n\n";
         return section;
@@ -117,17 +148,18 @@ QString ReportExporterMd::generateSDPSection(const SDPInfo& sdpInfo)
     section += "### 3.2 Media Streams\n";
     section += "| Type | Codec | Port | Transport | Payload |\n";
     section += "| :--- | :--- | :--- | :--- | :--- |\n";
-    for (const auto& media : sdpInfo.mediaStreams) {
+    for (int i = 0; i < sdpInfo.mediaStreams.size(); ++i) {
+        const SDPMediaDesc& media = sdpInfo.mediaStreams[i];
         section += QString("| %1 | %2 | %3 | %4 | %5 |\n")
-            .arg(media.mediaType).arg(media.codec).arg(media.port)
-            .arg(media.transport).arg(media.payloadType);
+            .arg(media.mediaType).arg(media.codec).arg(QString::number(media.port))
+            .arg(media.transport).arg(QString::number(media.payloadType));
     }
     section += "\n";
 
     if (!sdpInfo.warnings.isEmpty()) {
         section += "### 3.3 SDP Warnings\n";
-        for (const auto& warning : sdpInfo.warnings) {
-            section += QString("- %1\n").arg(warning);
+        for (int i = 0; i < sdpInfo.warnings.size(); ++i) {
+            section += QString("- %1\n").arg(sdpInfo.warnings[i]);
         }
         section += "\n";
     }
@@ -138,7 +170,7 @@ QString ReportExporterMd::generateSDPSection(const SDPInfo& sdpInfo)
 QString ReportExporterMd::generateAnomalySection(const QVector<Anomaly>& anomalies)
 {
     QString section = "## 4. Detected Anomalies\n\n";
-    
+
     if (anomalies.isEmpty()) {
         section += "*No critical anomalies detected.*\n\n";
         return section;
@@ -146,7 +178,8 @@ QString ReportExporterMd::generateAnomalySection(const QVector<Anomaly>& anomali
 
     section += "| Time | Severity | Category | Description | Suggestion |\n";
     section += "| :--- | :--- | :--- | :--- | :--- |\n";
-    for (const auto& anomaly : anomalies) {
+    for (int i = 0; i < anomalies.size(); ++i) {
+        const Anomaly& anomaly = anomalies[i];
         section += QString("| %1 | %2 | %3 | %4 | %5 |\n")
             .arg(timestampToString(anomaly.timestampMs))
             .arg(anomaly.severity)
@@ -161,7 +194,7 @@ QString ReportExporterMd::generateAnomalySection(const QVector<Anomaly>& anomali
 QString ReportExporterMd::generateQoSSection(const QVector<RTPStats>& samples)
 {
     QString section = "## 5. QoS Metrics (Last 10 Samples)\n\n";
-    
+
     if (samples.isEmpty()) {
         section += "*No QoS samples available.*\n\n";
         return section;
@@ -169,10 +202,10 @@ QString ReportExporterMd::generateQoSSection(const QVector<RTPStats>& samples)
 
     section += "| Index | Bitrate (Kbps) | Loss Rate | Jitter (ms) | Decoded Frames |\n";
     section += "| :--- | :--- | :--- | :--- | :--- |\n";
-    
+
     int start = qMax(0, samples.size() - 10);
     for (int i = start; i < samples.size(); ++i) {
-        const auto& s = samples[i];
+        const RTPStats& s = samples[i];
         double lossRate = (s.totalPackets > 0) ? (double)s.lostPackets / s.totalPackets * 100.0 : 0.0;
         section += QString("| %1 | %2 | %3% | %4 | %5 |\n")
             .arg(i + 1).arg(s.bitrateKbps, 0, 'f', 1).arg(lossRate, 0, 'f', 2)

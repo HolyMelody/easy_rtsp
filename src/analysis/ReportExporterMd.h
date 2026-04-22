@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QTextStream>
 #include "analysis/RTSPDataModels.h"
+#include "analysis/NALUParser.h"
 
 namespace nccs {
 
@@ -21,7 +22,8 @@ public:
                         const QVector<RTPStats>& qosSamples,
                         const QVector<Anomaly>& anomalies,
                         const ComplianceScore& complianceScore,
-                        const TransportHealthScore& transportScore);
+                        const TransportHealthScore& transportScore,
+                        const QVector<NALUInfo>& naluRecords = {});
 
     // Save to file
     bool saveToFile(const QString& filePath, const QString& mdContent);
@@ -34,6 +36,7 @@ private:
     QString generateHeader(const QString& targetUrl);
     QString generateComplianceSection(const ComplianceScore& compliance, const TransportHealthScore& transport);
     QString generateSignalingSequence(const QVector<SignalingRecord>& records);
+    QString generateNaluTimeline(const QVector<NALUInfo>& naluRecords);
     QString generateSDPSection(const SDPInfo& sdpInfo);
     QString generateAnomalySection(const QVector<Anomaly>& anomalies);
     QString generateQoSSection(const QVector<RTPStats>& samples);

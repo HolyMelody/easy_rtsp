@@ -29,10 +29,10 @@ private slots:
     void updateFrame();
     void onStatusChanged(const std::string& status);
     void onErrorOccurred(const std::string& error);
-    void handleFrameReceived(const QByteArray& frameData, int width, int height);
+    void handleFrameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType);
 
 signals:
-    void frameReceived(const QByteArray& frameData, int width, int height);
+    void frameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType);
 
 private:
     int m_index;

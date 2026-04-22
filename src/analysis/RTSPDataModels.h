@@ -25,6 +25,11 @@ struct RTSPSession {
     QDateTime connectTime;
     QDateTime disconnectTime;
     RTSPSessionState state = RTSPSessionState::Idle;
+    
+    // Keep-alive status (Phase 0)
+    qint64 lastKeepAliveRequestMs = 0;
+    qint64 lastKeepAliveResponseMs = 0;
+    bool heartbeatLost = false;
 };
 
 // Single Signaling Interaction Record
@@ -84,6 +89,11 @@ struct RTPStats {
     qint64 lastNTPTimestampMs = 0;
     double rttMs = 0.0;
     quint32 iFrameInterval = 0;
+
+    // A/V Sync (Phase 0)
+    qint64 lastAudioPTS = -1;
+    qint64 lastVideoPTS = -1;
+    double avSyncOffsetMs = 0.0;
 
     // VLC-style FFmpeg-level statistics (from RTSPPlayerController)
     quint64 demuxedPackets = 0;   // Packets read by av_read_frame

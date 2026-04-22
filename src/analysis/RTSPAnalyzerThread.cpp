@@ -337,6 +337,12 @@ QVector<Anomaly> RTSPAnalyzerThread::getAnomalies() const
     return m_anomalies;
 }
 
+QVector<NALUInfo> RTSPAnalyzerThread::getNaluRecords() const
+{
+    QMutexLocker locker(&m_mutex);
+    return m_naluRecords;
+}
+
 void RTSPAnalyzerThread::run()
 {
     qDebug() << "[RTSPAnalyzerThread] Starting analysis (passive mode) for:" << m_session.url;
@@ -426,38 +432,69 @@ void RTSPAnalyzerThread::closeFFmpegContext()
     m_session.disconnectTime = QDateTime::currentDateTime();
 }
 
-void RTSPAnalyzerThread::recordFrameData(int size)
+void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, bool isKeyFrame, int pictType)
 {
     // Called by video player for each decoded frame.
-    // NOTE: 'size' is the decoded RGB frame size (width*height*3), NOT the compressed stream size.
-    // We estimate compressed size as ~5% of raw size for typical H.264 at 1080p.
-    const int estimatedCompressedSize = qMax(size / 20, 1000);
-
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
 
     QMutexLocker locker(&m_mutex);
-    m_rtpStats.totalPackets++;
-    m_rtpStats.totalBytes += estimatedCompressedSize;
 
-    // --- Compute real jitter from frame delivery intervals ---
-    // Expected interval for 30fps = ~33ms. For 25fps = 40ms.
-    // Jitter = deviation from expected interval, smoothed (RFC 3550 style).
-    static qint64 s_lastFrameTime = 0;
-    static double s_smoothedJitter = 0.0;
+    if (isAudio) {
+        m_rtpStats.lastAudioPTS = pts;
+    } else {
+        m_rtpStats.totalPackets++;
+        m_rtpStats.lastVideoPTS = pts;
 
-    if (s_lastFrameTime > 0) {
-        qint64 interval = now - s_lastFrameTime;
-        if (interval > 0 && interval < 5000) { // sanity: ignore gaps > 5s
-            // Expected interval ~33ms (30fps). Deviation = |interval - expected|
-            const double expectedInterval = 33.0;
-            double deviation = std::abs(static_cast<double>(interval) - expectedInterval);
-
-            // RFC 3550 smoothed jitter: J = J + (|D| - J)/16
-            s_smoothedJitter = s_smoothedJitter + (deviation - s_smoothedJitter) / 16.0;
-            m_rtpStats.jitterMs = s_smoothedJitter;
+        // --- Generate NALU record from decoded frame info ---
+        NALUInfo nalu;
+        nalu.timestampMs = now - m_sessionStartTimeMs;
+        nalu.size = size;
+        nalu.isKeyFrame = isKeyFrame;
+        
+        // Map FFmpeg pictType to NALUType
+        // AV_PICTURE_TYPE_I = 1, AV_PICTURE_TYPE_P = 2, AV_PICTURE_TYPE_B = 3
+        if (isKeyFrame || pictType == 1) {
+            nalu.type = NALUType::IDR;
+            nalu.typeName = "IDR (Key)";
+        } else if (pictType == 3) {
+            nalu.type = NALUType::B_Slice;
+            nalu.typeName = "B Slice";
+        } else {
+            nalu.type = NALUType::P_Slice;
+            nalu.typeName = "P Slice";
         }
+        
+        m_naluRecords.append(nalu);
+        if (m_naluRecords.size() > 1000) {
+            m_naluRecords.removeFirst();
+        }
+        emit naluCaptured(nalu);
+        
+        // Estimate compressed size
+        const int estimatedCompressedSize = qMax(size / 20, 1000);
+        m_rtpStats.totalBytes += estimatedCompressedSize;
+
+        // --- Compute real jitter from frame delivery intervals ---
+        static qint64 s_lastFrameTime = 0;
+        static double s_smoothedJitter = 0.0;
+
+        if (s_lastFrameTime > 0) {
+            qint64 interval = now - s_lastFrameTime;
+            if (interval > 0 && interval < 5000) { 
+                const double expectedInterval = 33.0; // 30fps
+                double deviation = std::abs(static_cast<double>(interval) - expectedInterval);
+                s_smoothedJitter = s_smoothedJitter + (deviation - s_smoothedJitter) / 16.0;
+                m_rtpStats.jitterMs = s_smoothedJitter;
+            }
+        }
+        s_lastFrameTime = now;
     }
-    s_lastFrameTime = now;
+
+    // --- A/V Sync Analysis ---
+    if (m_rtpStats.lastAudioPTS != -1 && m_rtpStats.lastVideoPTS != -1) {
+        // Simple offset in ms (assuming PTS is in ms or converted to ms)
+        m_rtpStats.avSyncOffsetMs = static_cast<double>(m_rtpStats.lastVideoPTS - m_rtpStats.lastAudioPTS);
+    }
 
     // --- Estimate packet loss from frame rate deviation ---
     // FFmpeg's jitter buffer hides most small RTP losses, so gap-based detection
@@ -564,6 +601,18 @@ void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message, qint6
         }
     }
 
+    // --- Keep-alive Tracking (Phase 0) ---
+    bool isKeepAlive = (record.method == "OPTIONS" || record.method == "GET_PARAMETER");
+    if (isKeepAlive) {
+        QMutexLocker locker(&m_mutex);
+        if (record.direction == "C->S") {
+            m_session.lastKeepAliveRequestMs = QDateTime::currentMSecsSinceEpoch();
+        } else if (record.direction == "S->C" && record.statusCode == 200) {
+            m_session.lastKeepAliveResponseMs = QDateTime::currentMSecsSinceEpoch();
+            m_session.heartbeatLost = false; // Reset if we got a response
+        }
+    }
+
     // CSeq-based latency calculation
     if (record.headers.contains("CSeq")) {
         int cseq = record.headers["CSeq"].toInt();
@@ -598,6 +647,14 @@ void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message, qint6
             qDebug() << "[RTSPAnalyzerThread] Message contains SDP, parsing and translating...";
             SDPParser sdpParser;
             m_sdpInfo = sdpParser.parse(record.rawBody);
+
+            // Update video codec for NALU parsing
+            for (const auto& media : m_sdpInfo.mediaStreams) {
+                if (media.mediaType == "video") {
+                    m_videoCodec = media.codec;
+                    break;
+                }
+            }
 
             // SDP 翻译
             SDPTranslator translator;
@@ -749,6 +806,40 @@ void RTSPAnalyzerThread::processRTPPacket(const uint8_t* data, int size)
     // 解析 RTP Timestamp (Byte 4-7)
     uint32_t rtpTimestamp = (data[4] << 24) | (data[5] << 16) | (data[6] << 8) | data[7];
     
+    // --- NALU Parsing (Phase 1) ---
+    NALUInfo nalu;
+    bool marker = (data[1] & 0x80) != 0;
+    qint64 pts = QDateTime::currentMSecsSinceEpoch() - m_sessionStartTimeMs;
+    
+    // Calculate RTP payload offset (skip header + CSRC + extension)
+    int csrcCount = data[0] & 0x0F;
+    int payloadOffset = 12 + csrcCount * 4;
+    if (payloadOffset >= size) return;
+    // Check for header extension
+    if ((data[0] & 0x10) && (payloadOffset + 4 <= size)) {
+        uint16_t extLen = (data[payloadOffset + 2] << 8) | data[payloadOffset + 3];
+        payloadOffset += 4 + extLen * 4;
+    }
+    if (payloadOffset >= size) return;
+
+    if (m_videoCodec.contains("H264", Qt::CaseInsensitive)) {
+        nalu = m_naluParser.parseH264(data + payloadOffset, size - payloadOffset, marker, pts);
+    } else if (m_videoCodec.contains("H265", Qt::CaseInsensitive) || m_videoCodec.contains("HEVC", Qt::CaseInsensitive)) {
+        nalu = m_naluParser.parseH265(data + payloadOffset, size - payloadOffset, marker, pts);
+    }
+
+    if (nalu.type != NALUType::Unknown) {
+        m_naluRecords.append(nalu);
+        if (m_naluRecords.size() > 1000) {
+            m_naluRecords.removeFirst();
+        }
+        // Only emit to UI for single NALUs or FU-A start/end to reduce spam
+        bool isSingleNalu = (nalu.type != NALUType::Unknown) && !m_naluParser.isFuInProgress();
+        if (isSingleNalu || marker) {
+            emit naluCaptured(nalu);
+        }
+    }
+
     // 计算抖动
     if (m_rtpStats.totalPackets > 1) {
         qint64 currentTime = QDateTime::currentMSecsSinceEpoch();
@@ -825,17 +916,46 @@ void RTSPAnalyzerThread::checkForAnomalies()
             existingIds.insert(a.id);
         }
 
+        // --- Keep-alive Check (Phase 0) ---
+        qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (m_session.lastKeepAliveRequestMs > 0) {
+            qint64 timeSinceRequest = now - m_session.lastKeepAliveRequestMs;
+            qint64 timeSinceResponse = now - m_session.lastKeepAliveResponseMs;
+
+            // If it's been > 10s since a response to a keep-alive request
+            if (timeSinceResponse > 10000 && timeSinceRequest > 5000 && !existingIds.contains("protocol-heartbeat-lost")) {
+                m_session.heartbeatLost = true;
+                Anomaly a;
+                a.id = "protocol-heartbeat-lost";
+                a.severity = "error";
+                a.category = "protocol";
+                a.description = "RTSP 保活心跳丢失 (超时 > 10秒)";
+                a.suggestion = "检查服务器是否意外断开或网络连接异常";
+                a.rfcReference = "RFC 2326 Section 10.1";
+                a.timestampMs = now;
+                newAnomalies.append(a);
+            }
+        }
+
+        // --- A/V Sync Check (Phase 0) ---
+        if (std::abs(m_rtpStats.avSyncOffsetMs) > 200.0 && !existingIds.contains("sync-av-offset")) {
+             Anomaly a;
+             a.id = "sync-av-offset";
+             a.severity = "warning";
+             a.category = "network";
+             a.description = QString("音画同步偏移较大: %1 ms").arg(QString::number(m_rtpStats.avSyncOffsetMs, 'f', 1));
+             a.suggestion = "建议检查音频与视频流的时间戳是否参考同一时钟源";
+             a.rfcReference = "RFC 3550 Section 6.4.1";
+             a.timestampMs = now;
+             newAnomalies.append(a);
+        }
+
         // --- Network anomalies ---
         if (m_rtpStats.totalPackets > 0) {
             // totalPackets counts video FRAMES, lostPackets counts estimated RTP packets.
             // Convert to consistent basis: each frame ≈ 20 RTP packets.
             const quint64 estimatedTotalRtp = m_rtpStats.totalPackets * 20;
             double lossRate = (m_rtpStats.lostPackets * 100.0) / estimatedTotalRtp;
-            qDebug() << "[RTSPAnalyzerThread] checkForAnomalies: lossRate=" << QString::number(lossRate,'f',1)
-                     << "% jitterMs=" << QString::number(m_rtpStats.jitterMs,'f',1)
-                     << "totalFrames=" << m_rtpStats.totalPackets
-                     << "estimatedTotalRtp=" << estimatedTotalRtp
-                     << "lostRtp=" << m_rtpStats.lostPackets;
 
             // High packet loss
             if (lossRate > 5.0 && !existingIds.contains("net-high-loss")) {

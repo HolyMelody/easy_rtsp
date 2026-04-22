@@ -19,6 +19,7 @@
 #include <QTimer>
 #include <memory>
 #include "analysis/RTSPDataModels.h"
+#include "analysis/NALUParser.h"
 
 class QCustomPlot;
 class QCPGraph;
@@ -53,8 +54,15 @@ private slots:
     void onSignalingRecordCaptured(const SignalingRecord& record);
     void onSdpParsed(const SDPInfo& sdpInfo);
     void onRtpStatsUpdated(const RTPStats& stats);
+    void onNaluCaptured(const NALUInfo& info);
     void onConnectionStatusChanged(const QString& status);
     void onErrorOccurred(const QString& error);
+
+    // NALU helpers
+    void onNaluBatchTimeout();
+    void onNaluAutoScrollToggled();
+    void checkNaluAutoScrollState();
+    void updateGopBar();
 
 private:
     void setupUi();
@@ -65,6 +73,7 @@ private:
     void setupSDPTranslationView();
     void setupQoSCharts();
     void setupScoreDashboard();
+    void setupNaluTimelineArea();
     void setupControlBar();
     void applyModernStyle();
     
@@ -102,9 +111,34 @@ private:
     QWidget* m_sdpTranslationWidget;
     QWidget* m_qosChartsWidget;
     QWidget* m_scoreDashboardWidget;
+    QWidget* m_naluTimelineWidget;
     
     // Signaling record table
     QTableWidget* m_signalingTable;
+    
+    // NALU timeline view
+    QTableWidget* m_naluTable;
+    QPushButton* m_naluAutoScrollBtn;
+    bool m_naluAutoScroll = true;
+    QVector<NALUInfo> m_naluPendingQueue;
+    QTimer* m_naluBatchTimer;
+
+    // GOP visualization
+    QWidget* m_gopBarWidget;
+    QLabel* m_gopStatsLabel;
+    QLabel* m_gopPatternLabel;
+    QVector<NALUInfo> m_gopHistory;  // recent NALUs for GOP bar
+    int m_gopIdrCount = 0;
+    int m_gopSliceCount = 0; // Total P+B or just P
+    int m_gopPCount = 0;
+    int m_gopBCount = 0;
+    int m_gopSpsCount = 0;
+    int m_gopPpsCount = 0;
+    qint64 m_lastIdrTimeMs = 0;
+    qint64 m_minIdrIntervalMs = 0;
+    qint64 m_maxIdrIntervalMs = 0;
+    qint64 m_sumIdrIntervalMs = 0;
+    int m_idrIntervalCount = 0;
     
     // SDP translation view
     QTextEdit* m_sdpTranslationText;

@@ -12,8 +12,8 @@ enum class PlaybackMode {
     SelfResearch    // 自研播放（MyFFDecoder + D3D）
 };
 
-// 视频帧回调
-using VideoFrameCallback = std::function<void(int channelId, const char* data, int size, int width, int height)>;
+// 视频帧回调 (pictType 对应 AVFormatContext.h 中的 AVPictureType)
+using VideoFrameCallback = std::function<void(int channelId, const char* data, int size, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType)>;
 
 // 状态回调
 using StatusCallback = std::function<void(const std::string& status)>;
@@ -82,7 +82,7 @@ public:
     StreamStats getStreamStats() const;
 
 signals:
-    void frameReady(int channelId, const QByteArray& frameData, int width, int height);
+    void frameReady(int channelId, const QByteArray& frameData, int width, int height, qint64 pts = -1, bool isAudio = false, bool isKeyFrame = false, int pictType = 0);
 
 private:
     struct Impl;

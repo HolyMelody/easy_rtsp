@@ -94,6 +94,7 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     connect(m_analyzer, &RTSPAnalyzerThread::signalingRecordCaptured, this, &RTSPAnalysisPage::onSignalingRecordCaptured);
     connect(m_analyzer, &RTSPAnalyzerThread::sdpParsed, this, &RTSPAnalysisPage::onSdpParsed);
     connect(m_analyzer, &RTSPAnalyzerThread::rtpStatsUpdated, this, &RTSPAnalysisPage::onRtpStatsUpdated);
+    connect(m_analyzer, &RTSPAnalyzerThread::naluCaptured, this, &RTSPAnalysisPage::onNaluCaptured);
     connect(m_analyzer, &RTSPAnalyzerThread::connectionStatusChanged, this, &RTSPAnalysisPage::onConnectionStatusChanged);
     connect(m_analyzer, &RTSPAnalyzerThread::errorOccurred, this, &RTSPAnalysisPage::onErrorOccurred);
     connect(m_analyzer, &RTSPAnalyzerThread::anomalyDetected, this, [this](const Anomaly& anomaly) {
@@ -107,9 +108,9 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     // Connect video frame signal to analyzer for QoS estimation
     // (frameReceived emits QByteArray,int,int; we only need the size)
     if (m_videoWidget) {
-        connect(m_videoWidget, &VideoRenderWidget::frameReceived, this, [this](const QByteArray& frameData, int width, int height) {
+        connect(m_videoWidget, &VideoRenderWidget::frameReceived, this, [this](const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType) {
             if (m_analyzer) {
-                m_analyzer->recordFrameData(frameData.size());
+                m_analyzer->recordFrameData(frameData.size(), pts, isAudio, isKeyFrame, pictType);
             }
         });
         qDebug() << "[RTSPAnalysisPage] Video frame signal connected to analyzer";
@@ -575,6 +576,7 @@ void RTSPAnalysisPage::onExportMarkdown()
         RTPStats currentStats = m_analyzer->getRTPStats();
         QVector<RTPStats> qosSamples = m_qosSamples;
         QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
+        QVector<NALUInfo> naluRecords = m_analyzer->getNaluRecords();
         
         // Use scorer to get actual scores
         ComplianceScore complianceScore;
@@ -596,7 +598,8 @@ void RTSPAnalysisPage::onExportMarkdown()
             qosSamples,
             anomalies,
             complianceScore,
-            transportScore
+            transportScore,
+            naluRecords
         );
         
         if (mdContent.isEmpty()) {
@@ -704,9 +707,13 @@ void RTSPAnalysisPage::setupAnalysisArea()
     setupScoreDashboard();
     qDebug() << "[RTSPAnalysisPage] Score dashboard widget:" << m_scoreDashboardWidget;
 
+    setupNaluTimelineArea();
+    qDebug() << "[RTSPAnalysisPage] NALU timeline widget:" << m_naluTimelineWidget;
+
     m_analysisTabs->addTab(m_sequenceDiagramWidget, "序列图");
     m_analysisTabs->addTab(m_signalingViewWidget, "信令记录");
     m_analysisTabs->addTab(m_sdpTranslationWidget, "SDP翻译");
+    m_analysisTabs->addTab(m_naluTimelineWidget, "NALU 泳道图");
     m_analysisTabs->addTab(m_qosChartsWidget, "QoS图表");
     m_analysisTabs->addTab(m_scoreDashboardWidget, "评估仪表盘");
 
@@ -1015,6 +1022,259 @@ void RTSPAnalysisPage::setupScoreDashboard()
     layout->addWidget(criteriaGroup);
     
     layout->addStretch();
+}
+
+void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
+{
+    if (!m_naluTable) return;
+    // Queue for batch update
+    m_naluPendingQueue.append(info);
+    // Track for GOP visualization
+    m_gopHistory.append(info);
+    if (m_gopHistory.size() > 300) m_gopHistory.removeFirst();
+}
+
+void RTSPAnalysisPage::onNaluBatchTimeout()
+{
+    if (!m_naluTable || m_naluPendingQueue.isEmpty()) return;
+
+    // Swap queue to process
+    QVector<NALUInfo> batch;
+    batch.swap(m_naluPendingQueue);
+
+    // Update stats
+    for (int i = 0; i < batch.size(); ++i) {
+        const auto& info = batch[i];
+        if (info.type == NALUType::IDR) {
+            m_gopIdrCount++;
+            if (m_lastIdrTimeMs > 0) {
+                qint64 interval = info.timestampMs - m_lastIdrTimeMs;
+                if (interval > 0) {
+                    if (m_minIdrIntervalMs == 0 || interval < m_minIdrIntervalMs) m_minIdrIntervalMs = interval;
+                    if (interval > m_maxIdrIntervalMs) m_maxIdrIntervalMs = interval;
+                    m_sumIdrIntervalMs += interval;
+                    m_idrIntervalCount++;
+                }
+            }
+            m_lastIdrTimeMs = info.timestampMs;
+        } else if (info.type == NALUType::P_Slice) {
+            m_gopPCount++;
+        } else if (info.type == NALUType::B_Slice) {
+            m_gopBCount++;
+        } else if (info.type == NALUType::Slice) {
+            m_gopPCount++; // Fallback for general slice
+        } else if (info.type == NALUType::SPS) {
+            m_gopSpsCount++;
+        } else if (info.type == NALUType::PPS) {
+            m_gopPpsCount++;
+        }
+    }
+
+    // Update stats label
+    int total = m_gopIdrCount + m_gopPCount + m_gopBCount + m_gopSpsCount + m_gopPpsCount;
+    if (total > 0) {
+        double idrRatio = m_gopIdrCount * 100.0 / total;
+        double avgInterval = m_idrIntervalCount > 0 ? m_sumIdrIntervalMs / (double)m_idrIntervalCount : 0;
+        m_gopStatsLabel->setText(
+            QString("IDR: %1 (%2%)  P: %3  B: %4  SPS: %5  PPS: %6  |  GOP间隔: avg=%7ms min=%8ms max=%9ms")
+            .arg(m_gopIdrCount).arg(idrRatio, 0, 'f', 1)
+            .arg(m_gopPCount).arg(m_gopBCount).arg(m_gopSpsCount).arg(m_gopPpsCount)
+            .arg(avgInterval, 0, 'f', 0).arg(m_minIdrIntervalMs).arg(m_maxIdrIntervalMs));
+    }
+
+    // Update GOP pattern label
+    if (m_gopIdrCount > 0 && (m_gopPCount > 0 || m_gopBCount > 0)) {
+        int avgPBLen = (m_gopPCount + m_gopBCount) / qMax(1, m_gopIdrCount);
+        QString pattern = "I";
+        if (m_gopBCount > 0) {
+            int bPerP = m_gopBCount / qMax(1, m_gopPCount);
+            pattern += QString(" + P/B (GOP=%1)").arg(avgPBLen + 1);
+        } else {
+            pattern += QString(" + %1P").arg(avgPBLen);
+        }
+        m_gopPatternLabel->setText(QString("GOP 结构: %1").arg(pattern));
+    }
+
+    // Update GOP color bar
+    updateGopBar();
+
+    // Only add key events to table (IDR, SPS, PPS, VPS) — skip P/B slices
+    checkNaluAutoScrollState();
+    m_naluTable->setUpdatesEnabled(false);
+    for (int i = 0; i < batch.size(); ++i) {
+        const auto& info = batch[i];
+        // Only show key events in table
+        if (info.type != NALUType::IDR && info.type != NALUType::SPS &&
+            info.type != NALUType::PPS && info.type != NALUType::VPS &&
+            info.type != NALUType::SEI) {
+            continue;
+        }
+        int row = m_naluTable->rowCount();
+        if (row > 200) {
+            m_naluTable->removeRow(0);
+            row = m_naluTable->rowCount();
+        }
+        m_naluTable->insertRow(row);
+
+        auto* ptsItem = new QTableWidgetItem(QString::number(info.timestampMs));
+        auto* typeItem = new QTableWidgetItem(info.typeName);
+        auto* sizeItem = new QTableWidgetItem(QString::number(info.size));
+
+        ptsItem->setTextAlignment(Qt::AlignCenter);
+        typeItem->setTextAlignment(Qt::AlignCenter);
+        sizeItem->setTextAlignment(Qt::AlignCenter);
+
+        typeItem->setForeground(QColor("#D13438"));
+        QFont font = typeItem->font();
+        font.setBold(true);
+        typeItem->setFont(font);
+
+        m_naluTable->setItem(row, 0, ptsItem);
+        m_naluTable->setItem(row, 1, typeItem);
+        m_naluTable->setItem(row, 2, sizeItem);
+    }
+    m_naluTable->setUpdatesEnabled(true);
+
+    if (m_naluAutoScroll) {
+        m_naluTable->scrollToBottom();
+    }
+}
+
+void RTSPAnalysisPage::onNaluAutoScrollToggled()
+{
+    m_naluAutoScroll = !m_naluAutoScroll;
+    if (m_naluAutoScroll) {
+        m_naluAutoScrollBtn->setText("\u2b07 Auto-scroll: ON");
+        m_naluTable->scrollToBottom();
+    } else {
+        m_naluAutoScrollBtn->setText("\u2b07 Auto-scroll: OFF");
+    }
+}
+
+void RTSPAnalysisPage::checkNaluAutoScrollState()
+{
+    if (!m_naluTable || !m_naluAutoScroll) return;
+    // If user has scrolled up from bottom, pause auto-scroll
+    auto* bar = m_naluTable->verticalScrollBar();
+    if (bar && bar->value() < bar->maximum() - 10) {
+        m_naluAutoScroll = false;
+        m_naluAutoScrollBtn->setText("\u2b07 Auto-scroll: OFF");
+    }
+}
+
+void RTSPAnalysisPage::setupNaluTimelineArea()
+{
+    m_naluTimelineWidget = new QWidget(this);
+    auto* layout = new QVBoxLayout(m_naluTimelineWidget);
+    layout->setContentsMargins(10, 10, 10, 10);
+    layout->setSpacing(6);
+
+    // Title bar with auto-scroll toggle
+    auto* titleBar = new QHBoxLayout();
+    QLabel* title = new QLabel("GOP 结构分析", m_naluTimelineWidget);
+    title->setStyleSheet("font-weight: bold; font-size: 14px;");
+    titleBar->addWidget(title);
+    titleBar->addStretch();
+
+    m_naluAutoScrollBtn = new QPushButton("\u2b07 Auto-scroll: ON", m_naluTimelineWidget);
+    m_naluAutoScrollBtn->setCheckable(false);
+    m_naluAutoScrollBtn->setStyleSheet(
+        "QPushButton { padding: 4px 12px; border: 1px solid #ccc; border-radius: 4px; background: #f0f0f0; }"
+        "QPushButton:hover { background: #e0e0e0; }");
+    connect(m_naluAutoScrollBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onNaluAutoScrollToggled);
+    titleBar->addWidget(m_naluAutoScrollBtn);
+    layout->addLayout(titleBar);
+
+    // Stats summary
+    m_gopStatsLabel = new QLabel("等待数据...", m_naluTimelineWidget);
+    m_gopStatsLabel->setStyleSheet("font-size: 12px; color: #555; padding: 4px 0;");
+    layout->addWidget(m_gopStatsLabel);
+
+    m_gopPatternLabel = new QLabel("", m_naluTimelineWidget);
+    m_gopPatternLabel->setStyleSheet("font-size: 12px; color: #333; font-weight: bold; padding: 2px 0;");
+    layout->addWidget(m_gopPatternLabel);
+
+    // GOP color bar — each frame is a colored block
+    m_gopBarWidget = new QWidget(m_naluTimelineWidget);
+    m_gopBarWidget->setFixedHeight(40);
+    m_gopBarWidget->setStyleSheet("background: #1a1a2e; border: 1px solid #333; border-radius: 4px;");
+    layout->addWidget(m_gopBarWidget);
+
+    // Legend
+    auto* legendBar = new QHBoxLayout();
+    auto addLegend = [&](const QString& color, const QString& text) {
+        auto* dot = new QLabel(m_naluTimelineWidget);
+        dot->setFixedSize(12, 12);
+        dot->setStyleSheet(QString("background: %1; border-radius: 2px;").arg(color));
+        legendBar->addWidget(dot);
+        auto* lbl = new QLabel(text, m_naluTimelineWidget);
+        lbl->setStyleSheet("font-size: 11px; color: #666;");
+        legendBar->addWidget(lbl);
+    };
+    addLegend("#D13438", "IDR (I)"); 
+    addLegend("#0078D4", "P帧"); 
+    addLegend("#00B7C3", "B帧");
+    addLegend("#16C60C", "SPS/PPS"); 
+    addLegend("#F9F1A0", "SEI");
+    legendBar->addStretch();
+    layout->addLayout(legendBar);
+
+    // Key events table (only IDR, SPS, PPS, VPS, SEI)
+    auto* tableLabel = new QLabel("关键帧事件 (IDR / SPS / PPS / VPS)", m_naluTimelineWidget);
+    tableLabel->setStyleSheet("font-size: 12px; font-weight: bold; color: #444; margin-top: 6px;");
+    layout->addWidget(tableLabel);
+
+    m_naluTable = new QTableWidget(m_naluTimelineWidget);
+    m_naluTable->setColumnCount(3);
+    m_naluTable->setHorizontalHeaderLabels({"相对时间 (ms)", "NALU 类型", "大小 (Bytes)"});
+    m_naluTable->horizontalHeader()->setStretchLastSection(true);
+    m_naluTable->verticalHeader()->setVisible(false);
+    m_naluTable->setAlternatingRowColors(true);
+    m_naluTable->setColumnWidth(0, 120);
+    m_naluTable->setColumnWidth(1, 150);
+    layout->addWidget(m_naluTable);
+
+    // Batch update timer: flush pending NALU records every 200ms
+    m_naluBatchTimer = new QTimer(this);
+    m_naluBatchTimer->setInterval(200);
+    connect(m_naluBatchTimer, &QTimer::timeout, this, &RTSPAnalysisPage::onNaluBatchTimeout);
+    m_naluBatchTimer->start();
+}
+
+void RTSPAnalysisPage::updateGopBar()
+{
+    if (!m_gopBarWidget || m_gopHistory.isEmpty()) return;
+
+    // Build a horizontal color bar using stylesheet gradient
+    // Each NALU gets a proportional width of the bar
+    int count = m_gopHistory.size();
+    if (count == 0) return;
+
+    // Build gradient stops
+    QString gradientStops;
+    for (int i = 0; i < count; ++i) {
+        double pos = i / (double)count;
+        QString color;
+        switch (m_gopHistory[i].type) {
+            case NALUType::IDR:     color = "#D13438"; break;
+            case NALUType::P_Slice: color = "#0078D4"; break;
+            case NALUType::B_Slice: color = "#00B7C3"; break;
+            case NALUType::Slice:   color = "#0078D4"; break;
+            case NALUType::SPS:
+            case NALUType::PPS:
+            case NALUType::VPS:     color = "#16C60C"; break;
+            case NALUType::SEI:     color = "#F9F1A0"; break;
+            default:                color = "#555"; break;
+        }
+        // Each stop covers a small segment
+        double nextPos = (i + 1) / (double)count;
+        gradientStops += QString("stop:%1 %2, stop:%3 %2").arg(pos, 0, 'f', 4).arg(color).arg(nextPos, 0, 'f', 4);
+        if (i < count - 1) gradientStops += ", ";
+    }
+
+    m_gopBarWidget->setStyleSheet(
+        QString("background: qlineargradient(x1:0,y1:0,x2:1,y2:0, %1); "
+                "border: 1px solid #333; border-radius: 4px;").arg(gradientStops));
 }
 
 void RTSPAnalysisPage::setupControlBar()

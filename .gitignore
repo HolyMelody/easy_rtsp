@@ -47,3 +47,18 @@ avformat-*.dll
 avutil-*.dll
 swscale-*.dll
 swresample-*.dll
+
+# External Libraries/Reference Projects (Local Only)
+/Reference/
+/live555/
+/MediaParser-master/
+/ZLMediaKit-master/
+/ImHex-master/
+/clumsy-0.3-win64-a/
+
+# Project Third Party (Compiled)
+/src/third_party/lib/
+!/src/third_party/README.md
+
+# Analysis Reports
+/rtsp_analysis_*.md

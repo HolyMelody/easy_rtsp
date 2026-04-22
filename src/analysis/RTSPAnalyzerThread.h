@@ -14,6 +14,8 @@
 struct AVFormatContext;
 struct AVIOContext;
 
+#include "analysis/NALUParser.h"
+
 namespace nccs {
 
 class RTSPAnalyzerThread : public QThread
@@ -42,11 +44,14 @@ public:
     // Get RTP stats
     RTPStats getRTPStats() const;
     
-    // Get anomalies
+    // Get current anomalies
     QVector<Anomaly> getAnomalies() const;
 
+    // Get NALU records (Phase 1)
+    QVector<NALUInfo> getNaluRecords() const;
+
     // Called by video player to report frame data for QoS estimation
-    void recordFrameData(int size);
+    void recordFrameData(int size, qint64 pts = -1, bool isAudio = false, bool isKeyFrame = false, int pictType = 0);
 
 signals:
     // Analysis started
@@ -69,6 +74,9 @@ signals:
     
     // Anomaly detected
     void anomalyDetected(const Anomaly& anomaly);
+
+    // NALU detected (Phase 1)
+    void naluCaptured(const NALUInfo& info);
     
     // Connection status changed
     void connectionStatusChanged(const QString& status);
@@ -145,6 +153,11 @@ private:
     // Timing
     qint64 m_sessionStartTimeMs;
     
+    // NALU Analysis (Phase 1)
+    NALUParser m_naluParser;
+    QVector<NALUInfo> m_naluRecords;
+    QString m_videoCodec; // from SDP
+
     // RTCP state
     uint32_t m_lastRTCPNTPSeconds;
     uint32_t m_lastRTCPNTPFraction;
