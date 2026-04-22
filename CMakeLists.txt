@@ -13,8 +13,7 @@ set(CMAKE_AUTOUIC ON)
 # Set Qt path for MSVC 2022
 set(CMAKE_PREFIX_PATH "E:/QT/6.11.0/msvc2022_64")
 
-find_package(Qt6 6.11.0 REQUIRED COMPONENTS Widgets Concurrent Network PrintSupport)
-# find_package(Qt6 6.11.0 COMPONENTS WebEngineWidgets)  # 暂时禁用QtWebEngine
+find_package(Qt6 6.11.0 REQUIRED COMPONENTS Widgets Concurrent Network PrintSupport WebEngineWidgets)
 
 # Core library sources
 set(RTSP_ANALYZER_CORE_SOURCES

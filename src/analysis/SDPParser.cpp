@@ -92,7 +92,7 @@ SDPInfo SDPParser::parse(const QString& sdpContent)
         }
         
         QString type = trimmed.left(1);
-        QString value = trimmed.mid(1).trimmed();
+        QString value = trimmed.mid(2).trimmed(); // Skip 't=' or 'v='
         
         switch (type.at(0).toLatin1()) {
             case 'v':
@@ -239,14 +239,24 @@ void SDPParser::parseAttribute(const QString& line, SDPInfo& info, bool inMediaS
             parseControlAttribute(line.mid(8), info, true);
         } else {
             // Store other attributes
-            m_currentMedia->attributes[line] = "";
+            int colonIdx = line.indexOf(':');
+            if (colonIdx != -1) {
+                m_currentMedia->attributes[line.left(colonIdx)] = line.mid(colonIdx + 1);
+            } else {
+                m_currentMedia->attributes[line] = "";
+            }
         }
     } else {
         // Session-level attribute
         if (line.startsWith("control:")) {
             parseControlAttribute(line.mid(8), info, false);
         } else {
-            info.attributes[line] = "";
+            int colonIdx = line.indexOf(':');
+            if (colonIdx != -1) {
+                info.attributes[line.left(colonIdx)] = line.mid(colonIdx + 1);
+            } else {
+                info.attributes[line] = "";
+            }
         }
     }
 }

@@ -45,6 +45,9 @@ public:
     // Get anomalies
     QVector<Anomaly> getAnomalies() const;
 
+    // Called by video player to report frame data for QoS estimation
+    void recordFrameData(int size);
+
 signals:
     // Analysis started
     void analysisStarted();
@@ -82,11 +85,12 @@ private:
     // Internal processing
     bool openFFmpegContext(const QString& url);
     void closeFFmpegContext();
+    void generateFallbackSignalingAndSDP();
     void processRTSPData(const QByteArray& data, bool isRequest);
     void processRTPPacket(const uint8_t* data, int size);
     void processRTCPPacket(const uint8_t* data, int size);
     void updateRTPStats(const uint8_t* rtpHeader, int size);
-    
+
     // FFmpeg log callback for RTSP signaling interception
     static void ffmpegLogCallback(void* ptr, int level, const char* fmt, va_list vl);
     void setupFFmpegLogCallback();
@@ -97,10 +101,6 @@ private:
     
     // SDP parsing
     SDPInfo parseSDP(const QByteArray& sdpData);
-    
-    // Extract real signaling/SDP from FFmpeg context after connection
-    void extractSignalingFromContext();
-    QString reconstructSDPFromContext();
     
     // Anomaly detection
     void checkForAnomalies();

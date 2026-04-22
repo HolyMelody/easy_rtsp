@@ -105,7 +105,7 @@ New-Item -ItemType Directory -Path "Release\platforms" -Force | Out-Null
 Copy-Item "E:\QT\6.11.0\msvc2022_64\plugins\platforms\*.dll" "Release\platforms\"
 
 # 8. 运行程序
-cd Release
+cd build\Release
 .\RTSPAnalyzer.exe
 ```
 

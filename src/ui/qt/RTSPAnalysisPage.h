@@ -90,7 +90,9 @@ private:
     // Analysis tabs
     QTabWidget* m_analysisTabs;
     QWidget* m_sequenceDiagramWidget;
-    SequenceDiagramWidget* m_sequenceWidget;
+#ifdef QT_WEBENGINE_AVAILABLE
+    class QWebEngineView* m_sequenceView;
+#endif
     QWidget* m_signalingViewWidget;
     QWidget* m_sdpTranslationWidget;
     QWidget* m_qosChartsWidget;

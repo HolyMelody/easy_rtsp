@@ -33,7 +33,9 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     , m_videoContainer(nullptr)
     , m_analysisTabs(nullptr)
     , m_sequenceDiagramWidget(nullptr)
-    , m_sequenceWidget(nullptr)
+#ifdef QT_WEBENGINE_AVAILABLE
+    , m_sequenceView(nullptr)
+#endif
     , m_signalingViewWidget(nullptr)
     , m_sdpTranslationWidget(nullptr)
     , m_qosChartsWidget(nullptr)
@@ -80,6 +82,17 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     connect(m_analyzer, &RTSPAnalyzerThread::connectionStatusChanged, this, &RTSPAnalysisPage::onConnectionStatusChanged);
     connect(m_analyzer, &RTSPAnalyzerThread::errorOccurred, this, &RTSPAnalysisPage::onErrorOccurred);
     qDebug() << "[RTSPAnalysisPage] All analyzer signals connected";
+
+    // Connect video frame signal to analyzer for QoS estimation
+    // (frameReceived emits QByteArray,int,int; we only need the size)
+    if (m_videoWidget) {
+        connect(m_videoWidget, &VideoRenderWidget::frameReceived, this, [this](const QByteArray& frameData, int width, int height) {
+            if (m_analyzer) {
+                m_analyzer->recordFrameData(frameData.size());
+            }
+        });
+        qDebug() << "[RTSPAnalysisPage] Video frame signal connected to analyzer";
+    }
 }
 
 RTSPAnalysisPage::~RTSPAnalysisPage() = default;
@@ -203,6 +216,7 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
 {
     int row = m_signalingTable->rowCount();
     m_signalingTable->insertRow(row);
+    qDebug() << "[RTSPAnalysisPage] addSignalingToTable row" << row << "method:" << record.method << "table rows now:" << m_signalingTable->rowCount();
 
     // Timestamp
     auto* timestampItem = new QTableWidgetItem(QString::number(record.timestampMs));
@@ -256,6 +270,8 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
 
     // 自动滚动到最新行
     m_signalingTable->scrollToItem(m_signalingTable->item(row, 0), QAbstractItemView::EnsureVisible);
+    m_signalingTable->update();
+    m_signalingTable->viewport()->update();
 }
 
 void RTSPAnalysisPage::updateSDPTranslation(const SDPInfo& sdpInfo)
@@ -270,6 +286,8 @@ void RTSPAnalysisPage::updateSDPTranslation(const SDPInfo& sdpInfo)
     }
 
     m_sdpTranslationText->setText(translation);
+    qDebug() << "[RTSPAnalysisPage] SDP text set, length:" << translation.length() << "widget visible:" << m_sdpTranslationText->isVisible() << "size:" << m_sdpTranslationText->size();
+    m_sdpTranslationText->update();
 }
 
 void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
@@ -316,14 +334,66 @@ void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
 
 void RTSPAnalysisPage::updateSequenceDiagram()
 {
-    if (!m_sequenceWidget || !m_analyzer) return;
+#ifdef QT_WEBENGINE_AVAILABLE
+    if (!m_sequenceView || !m_analyzer) return;
 
     QVector<SignalingRecord> records = m_analyzer->getSignalingRecords();
-    m_sequenceWidget->setRecords(records);
-
-    // Dynamically adjust minimum height based on record count
-    int minH = qMax(400, 60 + records.size() * 48 + 40);
-    m_sequenceWidget->setMinimumHeight(minH);
+    const QString mermaidCode = generateMermaidScript(records);
+    
+    // Check if we need to initialize the page (using a more reliable check than static)
+    m_sequenceView->page()->runJavaScript("typeof window.updateDiagram", [this, mermaidCode](const QVariant &v){
+        if (v.toString() != "function") {
+            // Page not ready or reloaded, set full HTML
+            QString html = R"(
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta charset="utf-8">
+                    <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+                    <style>
+                        body { background-color: #FFFFFF; margin: 0; padding: 12px; font-family: 'Segoe UI', Arial; color: #1D1D1F; }
+                        #diagram-container { min-height: 100vh; display: flex; flex-direction: column; }
+                        #diagram { background-color: #FFFFFF; width: 100%; flex-grow: 1; }
+                    </style>
+                </head>
+                <body>
+                    <div id="diagram-container">
+                        <div id="diagram" class="mermaid">%1</div>
+                    </div>
+                    <script>
+                        mermaid.initialize({ startOnLoad: true, theme: 'default', securityLevel: 'loose', logLevel: 'error' });
+                        
+                        window.updateDiagram = function(code) {
+                            const element = document.getElementById('diagram');
+                            const container = document.body;
+                            const isAtBottom = (window.innerHeight + window.scrollY) >= document.documentElement.scrollHeight - 50;
+                            
+                            element.removeAttribute('data-processed');
+                            element.innerHTML = code;
+                            
+                            mermaid.render('temp-id-' + Date.now(), code).then(({svg}) => {
+                                element.innerHTML = svg;
+                                if (isAtBottom) {
+                                    window.scrollTo(0, document.documentElement.scrollHeight);
+                                }
+                            }).catch(err => {
+                                element.innerHTML = '<pre>' + code + '</pre>';
+                            });
+                        };
+                    </script>
+                </body>
+                </html>
+            )";
+            m_sequenceView->setHtml(html.arg(mermaidCode), QUrl("about:blank"));
+        } else {
+            // Page is ready, just update via JS to preserve scroll
+            QString escapedCode = mermaidCode;
+            escapedCode.replace("`", "\\`").replace("$", "\\$");
+            QString js = QString("window.updateDiagram(`%1`);").arg(escapedCode);
+            m_sequenceView->page()->runJavaScript(js);
+        }
+    });
+#endif
 }
 
 QString RTSPAnalysisPage::generateMermaidScript(const QVector<SignalingRecord>& records)
@@ -449,11 +519,19 @@ void RTSPAnalysisPage::setupUi()
     setupVideoArea();
     setupAnalysisArea();
 
+    // Prevent the analysis pane from collapsing to an invisible width.
+    if (m_analysisTabs) {
+        m_analysisTabs->setMinimumWidth(520);
+    }
+
     m_mainSplitter->addWidget(m_videoContainer);
     m_mainSplitter->addWidget(m_analysisTabs);
     m_mainSplitter->setStretchFactor(0, 1);
     m_mainSplitter->setStretchFactor(1, 2);
     m_mainSplitter->setHandleWidth(1);
+
+    // Set an initial visible size split (video:analysis).
+    m_mainSplitter->setSizes({ 900, 700 });
 
     qDebug() << "[RTSPAnalysisPage] Video container and analysis tabs added to splitter";
     qDebug() << "[RTSPAnalysisPage] Analysis tabs count:" << m_analysisTabs->count();
@@ -517,21 +595,20 @@ void RTSPAnalysisPage::setupAnalysisArea()
 
 void RTSPAnalysisPage::setupSequenceDiagramArea()
 {
-    qDebug() << "[RTSPAnalysisPage] Setting up sequence diagram area (QPainter)";
+    qDebug() << "[RTSPAnalysisPage] Setting up sequence diagram area (WebEngine)";
     m_sequenceDiagramWidget = new QWidget(this);
     auto* layout = new QVBoxLayout(m_sequenceDiagramWidget);
-    layout->setContentsMargins(10, 10, 10, 10);
+    layout->setContentsMargins(0, 0, 0, 0);
 
-    // Use scroll area for the sequence diagram
-    auto* scrollArea = new QScrollArea(m_sequenceDiagramWidget);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setStyleSheet("QScrollArea { border: none; background: #FFFFFF; }");
-
-    m_sequenceWidget = new SequenceDiagramWidget(scrollArea);
-    m_sequenceWidget->setMinimumHeight(400);
-    scrollArea->setWidget(m_sequenceWidget);
-
-    layout->addWidget(scrollArea);
+#ifdef QT_WEBENGINE_AVAILABLE
+    m_sequenceView = new QWebEngineView(m_sequenceDiagramWidget);
+    layout->addWidget(m_sequenceView);
+    updateSequenceDiagram(); // Initial load
+#else
+    auto* label = new QLabel("QtWebEngine Not Available", m_sequenceDiagramWidget);
+    label->setAlignment(Qt::AlignCenter);
+    layout->addWidget(label);
+#endif
     qDebug() << "[RTSPAnalysisPage] Sequence diagram area setup complete";
 }
 
@@ -958,10 +1035,6 @@ void RTSPAnalysisPage::applyModernStyle()
 {
     setStyleSheet(R"(
         RTSPAnalysisPage {
-            background-color: #F5F5F7;
-        }
-        
-        QWidget {
             background-color: #F5F5F7;
         }
         
