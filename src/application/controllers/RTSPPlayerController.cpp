@@ -54,6 +54,7 @@ struct RTSPPlayerController::Impl
     
     // Callbacks
     VideoFrameCallback videoFrameCallback;
+    MetadataCallback metadataCallback;
     StatusCallback statusCallback;
     ErrorCallback errorCallback;
     DisconnectionCallback disconnectionCallback;
@@ -272,6 +273,12 @@ void RTSPPlayerController::setVideoFrameCallback(VideoFrameCallback callback)
 {
     std::lock_guard<std::mutex> lock(m_impl->mutex);
     m_impl->videoFrameCallback = callback;
+}
+
+void RTSPPlayerController::setMetadataCallback(MetadataCallback callback)
+{
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    m_impl->metadataCallback = callback;
 }
 
 void RTSPPlayerController::setStatusCallback(StatusCallback callback)
@@ -553,6 +560,38 @@ bool RTSPPlayerController::playSelfResearch()
     
     LOG_INFO(std::string("[RTSP] Video stream found at index ") + std::to_string(videoStreamIndex));
     std::cout << "[RTSP] Video stream found at index " << videoStreamIndex << std::endl;
+
+    // Extract Metadata (Phase 1)
+    {
+        AVStream* vStream = m_impl->formatCtx->streams[videoStreamIndex];
+        StreamMetadata meta;
+        meta.width = vStream->codecpar->width;
+        meta.height = vStream->codecpar->height;
+        meta.codec = (vStream->codecpar->codec_id == AV_CODEC_ID_H264) ? "H264" : 
+                     (vStream->codecpar->codec_id == AV_CODEC_ID_HEVC) ? "H265" : "Unknown";
+        
+        const char* profile_name = avcodec_profile_name(vStream->codecpar->codec_id, vStream->codecpar->profile);
+        meta.profile = profile_name ? profile_name : "Unknown";
+        meta.level = vStream->codecpar->level;
+        
+        const char* pix_fmt_name = av_get_pix_fmt_name((AVPixelFormat)vStream->codecpar->format);
+        meta.pixelFormat = pix_fmt_name ? pix_fmt_name : "Unknown";
+        
+        if (vStream->avg_frame_rate.den > 0) {
+            meta.fps = av_q2d(vStream->avg_frame_rate);
+        }
+        
+        if (vStream->codecpar->extradata_size > 0) {
+            meta.extradata = QByteArray((const char*)vStream->codecpar->extradata, vStream->codecpar->extradata_size);
+        }
+        
+        meta.lastUpdateMs = QDateTime::currentMSecsSinceEpoch();
+        
+        if (m_impl->metadataCallback) {
+            m_impl->metadataCallback(m_impl->channelId, meta);
+        }
+        emit metadataReady(m_impl->channelId, meta);
+    }
     
     // Get codec
     const AVCodecParameters* codecpar = m_impl->formatCtx->streams[videoStreamIndex]->codecpar;
@@ -734,6 +773,12 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                     }
                     
                     // Convert to RGB
+                    // Check if resolution changed
+                    if (m_impl->swsCtx && (m_impl->codecCtx->width != frame->width || m_impl->codecCtx->height != frame->height)) {
+                        sws_freeContext(m_impl->swsCtx);
+                        m_impl->swsCtx = nullptr;
+                    }
+
                     if (!m_impl->swsCtx) {
                         m_impl->swsCtx = sws_getContext(
                             frame->width, frame->height, (AVPixelFormat)frame->format,
@@ -755,20 +800,26 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                         // Send RGB frame to UI via callback
                         if (m_impl->videoFrameCallback) {
                             try {
-                                // Calculate actual data size
-                                int dataSize = rgbFrame->linesize[0] * rgbFrame->height;
-                                // Send every frame for accurate QoS analysis
-                                m_impl->videoFrameCallback(m_impl->channelId, 
-                                    reinterpret_cast<const char*>(rgbFrame->data[0]),
-                                    dataSize,
+                                // RGB buffer size for rendering
+                                int rgbSize = rgbFrame->linesize[0] * rgbFrame->height;
+                                // Compressed bitstream size for analysis
+                                int bitstreamSize = packet->size;
+
+                                bool isKeyFrame = (frame->flags & AV_FRAME_FLAG_KEY);
+                                m_impl->videoFrameCallback(
+                                    m_impl->channelId,
+                                    (const char*)rgbFrame->data[0],
+                                    rgbSize,
                                     rgbFrame->width,
                                     rgbFrame->height,
                                     frame->pts,
-                                    false,  // isAudio = false for video
-                                    (frame->flags & AV_FRAME_FLAG_KEY) != 0, // isKeyFrame
-                                    frame->pict_type);  // pict_type from FFmpeg (I, P, B, etc)
+                                    false,
+                                    isKeyFrame,
+                                    frame->pict_type,
+                                    bitstreamSize
+                                );
                             } catch (...) {
-                                std::cout << "[RTSP] Exception in videoFrameCallback" << std::endl;
+                                // Ignore callback errors
                             }
                         } else {
                             std::cout << "[RTSP] WARNING: videoFrameCallback is NULL!" << std::endl;

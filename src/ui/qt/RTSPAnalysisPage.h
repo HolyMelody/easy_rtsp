@@ -55,6 +55,7 @@ private slots:
     void onSdpParsed(const SDPInfo& sdpInfo);
     void onRtpStatsUpdated(const RTPStats& stats);
     void onNaluCaptured(const NALUInfo& info);
+    void onMetadataReady(int channelId, const nccs::StreamMetadata& metadata);
     void onConnectionStatusChanged(const QString& status);
     void onErrorOccurred(const QString& error);
 
@@ -75,6 +76,7 @@ private:
     void setupScoreDashboard();
     void setupNaluTimelineArea();
     void setupControlBar();
+    void setupEnvironmentPanel();
     void applyModernStyle();
     
     // UI Helpers
@@ -92,6 +94,11 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    // Environment check
+    QWidget* m_envPanel;
+    QLabel* m_tsharkStatusLabel;
+    QLabel* m_npcapStatusLabel;
+    
     // UI Components
     QGroupBox* m_controlPanel;
     QSplitter* m_mainSplitter;
@@ -127,6 +134,7 @@ private:
     QWidget* m_gopBarWidget;
     QLabel* m_gopStatsLabel;
     QLabel* m_gopPatternLabel;
+    QLabel* m_metadataLabel;
     QVector<NALUInfo> m_gopHistory;  // recent NALUs for GOP bar
     int m_gopIdrCount = 0;
     int m_gopSliceCount = 0; // Total P+B or just P

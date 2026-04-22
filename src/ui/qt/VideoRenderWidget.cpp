@@ -93,18 +93,22 @@ void VideoRenderWidget::play(const QString& url)
             LOG_INFO("RTSPPlayerController initialized successfully");
             
             // Setup callbacks - use Qt signal for thread-safe frame delivery
-            m_player->setVideoFrameCallback([this](int channelId, const char* data, int size, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType) {
+            m_player->setVideoFrameCallback([this](int channelId, const char* data, int rgbSize, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize) {
                 try {
-                    if (data && size > 0 && width > 0 && height > 0) {
+                    if (data && rgbSize > 0 && width > 0 && height > 0) {
                         // Copy data to QByteArray for safe cross-thread delivery
                         QByteArray frameData;
-                        frameData.resize(size);
-                        memcpy(frameData.data(), data, size);
-                        emit frameReceived(frameData, width, height, pts, isAudio, isKeyFrame, pictType);
+                        frameData.resize(rgbSize);
+                        memcpy(frameData.data(), data, rgbSize);
+                        emit frameReceived(frameData, width, height, pts, isAudio, isKeyFrame, pictType, bitstreamSize);
                     }
                 } catch (...) {
                     // Ignore frame callback errors
                 }
+            });
+
+            m_player->setMetadataCallback([this](int channelId, const StreamMetadata& metadata) {
+                emit metadataReceived(channelId, metadata);
             });
             
             m_player->setStatusCallback([this](const std::string& status) {
@@ -152,7 +156,7 @@ void VideoRenderWidget::setSizePolicy(QSizePolicy::Policy horizontal, QSizePolic
     QWidget::setSizePolicy(horizontal, vertical);
 }
 
-void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType)
+void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize)
 {
     try {
         if (!frameData.isEmpty() && width > 0 && height > 0) {

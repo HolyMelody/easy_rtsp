@@ -337,6 +337,12 @@ QVector<Anomaly> RTSPAnalyzerThread::getAnomalies() const
     return m_anomalies;
 }
 
+StreamMetadata RTSPAnalyzerThread::getStreamMetadata() const
+{
+    QMutexLocker locker(&m_mutex);
+    return m_metadata;
+}
+
 QVector<NALUInfo> RTSPAnalyzerThread::getNaluRecords() const
 {
     QMutexLocker locker(&m_mutex);
@@ -430,6 +436,15 @@ void RTSPAnalyzerThread::closeFFmpegContext()
     }
     
     m_session.disconnectTime = QDateTime::currentDateTime();
+}
+
+void RTSPAnalyzerThread::metadataUpdated(const nccs::StreamMetadata& metadata)
+{
+    {
+        QMutexLocker locker(&m_mutex);
+        m_metadata = metadata;
+    }
+    emit metadataReady(0, metadata); // channelId 0 for now
 }
 
 void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, bool isKeyFrame, int pictType)

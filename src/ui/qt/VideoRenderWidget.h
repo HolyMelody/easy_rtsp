@@ -6,6 +6,7 @@
 #include <QTimer>
 #include <QLabel>
 #include <memory>
+#include "analysis/RTSPDataModels.h"
 
 namespace nccs {
 
@@ -29,10 +30,11 @@ private slots:
     void updateFrame();
     void onStatusChanged(const std::string& status);
     void onErrorOccurred(const std::string& error);
-    void handleFrameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType);
+    void handleFrameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize);
 
 signals:
-    void frameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType);
+    void frameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize);
+    void metadataReceived(int channelId, const nccs::StreamMetadata& metadata);
 
 private:
     int m_index;

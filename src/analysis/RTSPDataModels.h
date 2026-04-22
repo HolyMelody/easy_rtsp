@@ -8,6 +8,19 @@
 
 namespace nccs {
 
+// Stream Metadata (Phase 1)
+struct StreamMetadata {
+    QString codec;              // "H264", "H265"
+    int width = 0;
+    int height = 0;
+    QString profile;            // e.g., "High", "Main"
+    int level = 0;              // e.g., 41 (for 4.1)
+    QString pixelFormat;        // e.g., "yuv420p"
+    double fps = 0.0;
+    QByteArray extradata;       // Raw SPS/PPS/VPS
+    qint64 lastUpdateMs = 0;
+};
+
 // RTSP Session State
 enum class RTSPSessionState {
     Idle,

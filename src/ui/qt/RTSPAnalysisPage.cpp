@@ -11,6 +11,7 @@
 #include "analysis/ComplianceScorer.h"
 #include "analysis/TransportHealthScorer.h"
 #include "application/controllers/RTSPPlayerController.h"
+#include "infrastructure/EnvironmentChecker.h"
 #include "qcustomplot.h"
 #include <QFileDialog>
 #include <QHeaderView>
@@ -105,15 +106,19 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     });
     qDebug() << "[RTSPAnalysisPage] All analyzer signals connected";
 
+    connect(m_analyzer, &RTSPAnalyzerThread::metadataReady, this, &RTSPAnalysisPage::onMetadataReady);
+    
     // Connect video frame signal to analyzer for QoS estimation
     // (frameReceived emits QByteArray,int,int; we only need the size)
     if (m_videoWidget) {
-        connect(m_videoWidget, &VideoRenderWidget::frameReceived, this, [this](const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType) {
+        connect(m_videoWidget, &VideoRenderWidget::frameReceived, this, [this](const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize) {
             if (m_analyzer) {
-                m_analyzer->recordFrameData(frameData.size(), pts, isAudio, isKeyFrame, pictType);
+                m_analyzer->recordFrameData(bitstreamSize, pts, isAudio, isKeyFrame, pictType);
             }
         });
         qDebug() << "[RTSPAnalysisPage] Video frame signal connected to analyzer";
+
+        connect(m_videoWidget, &VideoRenderWidget::metadataReceived, this, &RTSPAnalysisPage::onMetadataReady);
     }
 }
 
@@ -231,6 +236,22 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
 
     // Update scores
     updateScores();
+}
+
+void RTSPAnalysisPage::onMetadataReady(int channelId, const nccs::StreamMetadata& metadata)
+{
+    if (!m_metadataLabel) return;
+    
+    QString info = QString("<b>%1</b> | %2x%3 | Profile: %4 | Level: %5 | %6 | %7 FPS")
+        .arg(metadata.codec)
+        .arg(metadata.width)
+        .arg(metadata.height)
+        .arg(metadata.profile)
+        .arg(metadata.level > 0 ? QString::number(metadata.level / 10.0, 'f', 1) : "Unknown")
+        .arg(metadata.pixelFormat)
+        .arg(metadata.fps, 0, 'f', 1);
+    
+    m_metadataLabel->setText("流格式详情: " + info);
 }
 
 void RTSPAnalysisPage::onConnectionStatusChanged(const QString& status)
@@ -632,6 +653,7 @@ void RTSPAnalysisPage::setupUi()
     mainLayout->setSpacing(16);
 
     setupControlBar();
+    setupEnvironmentPanel();
     mainLayout->addWidget(m_controlPanel);
     qDebug() << "[RTSPAnalysisPage] Control panel added to layout";
 
@@ -660,6 +682,7 @@ void RTSPAnalysisPage::setupUi()
     qDebug() << "[RTSPAnalysisPage] Analysis tabs count:" << m_analysisTabs->count();
 
     mainLayout->addWidget(m_mainSplitter, 1);
+    mainLayout->addWidget(m_envPanel);
     qDebug() << "[RTSPAnalysisPage] Main splitter added to layout";
     qDebug() << "[RTSPAnalysisPage] UI setup complete";
 }
@@ -1194,6 +1217,10 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     m_gopPatternLabel->setStyleSheet("font-size: 12px; color: #333; font-weight: bold; padding: 2px 0;");
     layout->addWidget(m_gopPatternLabel);
 
+    m_metadataLabel = new QLabel("流格式详情: 等待解析...", m_naluTimelineWidget);
+    m_metadataLabel->setStyleSheet("font-size: 12px; color: #0078D4; background: #F0F7FF; padding: 6px; border-radius: 4px; border: 1px solid #CDE6FF; margin: 4px 0;");
+    layout->addWidget(m_metadataLabel);
+
     // GOP color bar — each frame is a colored block
     m_gopBarWidget = new QWidget(m_naluTimelineWidget);
     m_gopBarWidget->setFixedHeight(40);
@@ -1412,6 +1439,55 @@ void RTSPAnalysisPage::setupControlBar()
     connect(m_exportJsonButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportJson);
     connect(m_exportMarkdownButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
     qDebug() << "[RTSPAnalysisPage] All button signals connected";
+}
+
+void RTSPAnalysisPage::setupEnvironmentPanel()
+{
+    m_envPanel = new QWidget(this);
+    m_envPanel->setFixedHeight(35);
+    m_envPanel->setStyleSheet("background-color: #f3f2f1; border-top: 1px solid #edebe9;");
+    
+    auto* layout = new QHBoxLayout(m_envPanel);
+    layout->setContentsMargins(15, 0, 15, 0);
+    layout->setSpacing(20);
+
+    QLabel* title = new QLabel("环境自检:", m_envPanel);
+    title->setStyleSheet("font-weight: bold; color: #323130;");
+    layout->addWidget(title);
+
+    auto status = EnvironmentChecker::checkAll();
+
+    // TShark Status
+    m_tsharkStatusLabel = new QLabel(m_envPanel);
+    if (status.tsharkAvailable) {
+        m_tsharkStatusLabel->setText("✅ TShark: 已就绪");
+        m_tsharkStatusLabel->setToolTip(status.tsharkVersion + "\n路径: " + status.tsharkPath);
+        m_tsharkStatusLabel->setStyleSheet("color: #107C10;");
+    } else {
+        m_tsharkStatusLabel->setText("❌ TShark: 未找到");
+        m_tsharkStatusLabel->setToolTip("专家模式需要 Wireshark/TShark。请安装并在默认路径下运行。");
+        m_tsharkStatusLabel->setStyleSheet("color: #D13438;");
+    }
+    layout->addWidget(m_tsharkStatusLabel);
+
+    // Npcap Status
+    m_npcapStatusLabel = new QLabel(m_envPanel);
+    if (status.npcapAvailable) {
+        m_npcapStatusLabel->setText("✅ Npcap: 已安装");
+        m_npcapStatusLabel->setStyleSheet("color: #107C10;");
+    } else {
+        m_npcapStatusLabel->setText("⚠️ Npcap: 未检测到");
+        m_npcapStatusLabel->setToolTip("实时抓包需要 Npcap。如果只需分析已存在的 RTSP 流，则非必选。");
+        m_npcapStatusLabel->setStyleSheet("color: #797775;");
+    }
+    layout->addWidget(m_npcapStatusLabel);
+
+    layout->addStretch();
+
+    // Core integrated engine status
+    QLabel* coreStatus = new QLabel("✅ Core Analysis: Built-in", m_envPanel);
+    coreStatus->setStyleSheet("color: #0078D4;");
+    layout->addWidget(coreStatus);
 }
 
 void RTSPAnalysisPage::applyModernStyle()

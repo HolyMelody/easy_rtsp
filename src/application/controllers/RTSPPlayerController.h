@@ -5,6 +5,7 @@
 #include <string>
 #include <memory>
 #include <functional>
+#include "analysis/RTSPDataModels.h"
 
 namespace nccs {
 
@@ -13,7 +14,10 @@ enum class PlaybackMode {
 };
 
 // 视频帧回调 (pictType 对应 AVFormatContext.h 中的 AVPictureType)
-using VideoFrameCallback = std::function<void(int channelId, const char* data, int size, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType)>;
+using VideoFrameCallback = std::function<void(int channelId, const char* data, int rgbSize, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize)>;
+
+// 流元数据回调 (Phase 1)
+using MetadataCallback = std::function<void(int channelId, const StreamMetadata& metadata)>;
 
 // 状态回调
 using StatusCallback = std::function<void(const std::string& status)>;
@@ -43,6 +47,7 @@ public:
     
     // 回调设置
     void setVideoFrameCallback(VideoFrameCallback callback);
+    void setMetadataCallback(MetadataCallback callback);
     void setStatusCallback(StatusCallback callback);
     void setErrorCallback(ErrorCallback callback);
     void setDisconnectionCallback(DisconnectionCallback callback);
@@ -82,7 +87,8 @@ public:
     StreamStats getStreamStats() const;
 
 signals:
-    void frameReady(int channelId, const QByteArray& frameData, int width, int height, qint64 pts = -1, bool isAudio = false, bool isKeyFrame = false, int pictType = 0);
+    void frameReady(int channelId, const QByteArray& frameData, int width, int height, qint64 pts = -1, bool isAudio = false, bool isKeyFrame = false, int pictType = 0, int bitstreamSize = 0);
+    void metadataReady(int channelId, const nccs::StreamMetadata& metadata);
 
 private:
     struct Impl;

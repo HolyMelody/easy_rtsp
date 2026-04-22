@@ -47,6 +47,9 @@ public:
     // Get current anomalies
     QVector<Anomaly> getAnomalies() const;
 
+    // Get stream metadata
+    StreamMetadata getStreamMetadata() const;
+
     // Get NALU records (Phase 1)
     QVector<NALUInfo> getNaluRecords() const;
 
@@ -77,6 +80,9 @@ signals:
 
     // NALU detected (Phase 1)
     void naluCaptured(const NALUInfo& info);
+    
+    // Metadata (Phase 1)
+    void metadataReady(int channelId, const nccs::StreamMetadata& metadata);
     
     // Connection status changed
     void connectionStatusChanged(const QString& status);
@@ -126,6 +132,9 @@ private:
     // State management
     void setSessionState(RTSPSessionState state);
 
+    // Metadata tracking
+    void metadataUpdated(const nccs::StreamMetadata& metadata);
+
 private:
     // Thread control
     std::atomic<bool> m_running;
@@ -138,13 +147,14 @@ private:
     AVFormatContext* m_formatContext;
     AVIOContext* m_customAvio;
     
-    // RTSP session
+    // Session data
     RTSPSession m_session;
+    StreamMetadata m_metadata;
+    RTPStats m_rtpStats;
     
     // Data storage
     QVector<SignalingRecord> m_signalingRecords;
     SDPInfo m_sdpInfo;
-    RTPStats m_rtpStats;
     QVector<Anomaly> m_anomalies;
     
     // Message reassembly buffer
