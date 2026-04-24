@@ -12,7 +12,9 @@
 #include "analysis/TransportHealthScorer.h"
 #include "analysis/CodecScorer.h"
 #include "application/controllers/RTSPPlayerController.h"
+#include "infrastructure/network/TSharkProcess.h"
 #include <QPainter>
+#include <QScrollBar>
 #include "infrastructure/EnvironmentChecker.h"
 #include "qcustomplot.h"
 #include <QFileDialog>
@@ -96,6 +98,13 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     m_complianceScorer = new ComplianceScorer();
     m_transportScorer = new TransportHealthScorer();
     m_codecScorer = new CodecScorer();
+
+    m_tshark = new TSharkProcess(this);
+    connect(m_tshark, &TSharkProcess::packetReceived, this, &RTSPAnalysisPage::onTsharkPacketReceived);
+    connect(m_tshark, &TSharkProcess::analysisFinished, this, &RTSPAnalysisPage::onTsharkAnalysisFinished);
+    connect(m_tshark, &TSharkProcess::errorOccurred, this, [this](const QString& error) {
+        ModernMessageDialog::showError(this, "TShark 分析错误", error);
+    });
 
     qDebug() << "[RTSPAnalysisPage] Connecting analyzer signals";
     connect(m_analyzer, &RTSPAnalyzerThread::signalingRecordCaptured, this, &RTSPAnalysisPage::onSignalingRecordCaptured);
@@ -307,6 +316,29 @@ void RTSPAnalysisPage::onPlayClicked()
     qDebug() << "[RTSPAnalysisPage] Calling m_analyzer->startAnalysis";
     m_analyzer->startAnalysis(url);
 
+    // Expert Mode: Auto-start live capture (Low risk: only if tshark available)
+    auto status = EnvironmentChecker::checkAll();
+    if (status.tsharkAvailable) {
+        QUrl url(m_urlInput->text());
+        QString host = url.host();
+        if (!host.isEmpty()) {
+            m_tshark->setTSharkPath(status.tsharkPath);
+            // Cache tshark interface list for auto-detection
+            m_tshark->cacheInterfaceList();
+            // Auto-detect the network interface that can reach this host
+            QString iface = m_tshark->detectInterfaceForHost(host);
+            // Capture RTSP (554) and RTP/RTCP for this host
+            QString filter = QString("host %1 and (port 554 or udp)").arg(host);
+            m_expertPacketTable->setRowCount(0);
+            m_tshark->startLiveCapture(iface, filter);
+            if (iface.isEmpty()) {
+                m_statusLabel->setText("抓包: 未检测到对应网卡，使用默认接口 - " + host);
+            } else {
+                m_statusLabel->setText("正在实时抓包分析: " + host);
+            }
+        }
+    }
+
     // Start video playback
     qDebug() << "[RTSPAnalysisPage] Starting video playback";
     m_videoWidget->play(url);
@@ -315,6 +347,7 @@ void RTSPAnalysisPage::onPlayClicked()
 
     qDebug() << "[RTSPAnalysisPage] ===== onPlayClicked completed =====";
 }
+
 void RTSPAnalysisPage::onPauseClicked()
 {
     if (!m_isAnalyzing) {
@@ -322,12 +355,11 @@ void RTSPAnalysisPage::onPauseClicked()
     }
 
     m_analyzer->stopAnalysis();
-    m_videoWidget->stop();
+    m_tshark->stopCapture();
+    m_playButton->setEnabled(true);
     m_isAnalyzing = false;
     m_statusLabel->setText("已暂停");
 }
-
-
 void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 {
     addSignalingToTable(record);
@@ -372,6 +404,26 @@ void RTSPAnalysisPage::onGopMetricsUpdated(const nccs::GOPMetrics& metrics)
     // Only display completed GOP metrics if they exist, otherwise show in-progress metrics
     int displayCount = (metrics.lastGopFrameCount > 0) ? metrics.lastGopFrameCount : metrics.gopFrameCount;
     double displayDuration = (metrics.lastGopDurationMs > 0) ? metrics.lastGopDurationMs : metrics.gopDurationMs;
+
+    // Dynamic color coding based on health score
+    QString bgColor = "#F0FFF0"; // Default Green (Excellent)
+    QString textColor = "#107C10";
+    QString borderColor = "#D0F0D0";
+    
+    if (metrics.gopStability < 60) {
+        bgColor = "#FFF4F4"; // Red (Critical)
+        textColor = "#D13438";
+        borderColor = "#FFD8D8";
+    } else if (metrics.gopStability < 85) {
+        bgColor = "#FFF9E6"; // Orange/Yellow (Warning)
+        textColor = "#D97706";
+        borderColor = "#FFECC0";
+    }
+
+    m_gopHealthLabel->setStyleSheet(QString(
+        "font-size: 12px; font-weight: bold; padding: 4px 8px; border-radius: 4px; "
+        "background: %1; color: %2; border: 1px solid %3;"
+    ).arg(bgColor, textColor, borderColor));
 
     m_gopHealthLabel->setText(
         QString("GOP 健康度: %1% | 帧数: %2 | 时长: %3ms")
@@ -910,12 +962,16 @@ void RTSPAnalysisPage::setupAnalysisArea()
     setupScoreDashboard();
     qDebug() << "[RTSPAnalysisPage] Score dashboard widget:" << m_scoreDashboardWidget;
 
+    setupExpertAnalysisArea();
+    qDebug() << "[RTSPAnalysisPage] Expert analysis widget:" << m_expertAnalysisWidget;
+
     setupNaluTimelineArea();
     qDebug() << "[RTSPAnalysisPage] NALU timeline widget:" << m_naluTimelineWidget;
 
     m_analysisTabs->addTab(m_sequenceDiagramWidget, "序列图");
     m_analysisTabs->addTab(m_signalingViewWidget, "信令记录");
     m_analysisTabs->addTab(m_sdpTranslationWidget, "SDP翻译");
+    m_analysisTabs->addTab(m_expertAnalysisWidget, "专家模式");
     m_analysisTabs->addTab(m_naluTimelineWidget, "NALU 泳道图");
     m_analysisTabs->addTab(m_qosChartsWidget, "QoS图表");
     m_analysisTabs->addTab(m_scoreDashboardWidget, "评估仪表盘");
@@ -1414,6 +1470,131 @@ void RTSPAnalysisPage::checkNaluAutoScrollState()
     }
 }
 
+void RTSPAnalysisPage::setupExpertAnalysisArea()
+{
+    m_expertAnalysisWidget = new QWidget(this);
+    auto* layout = new QVBoxLayout(m_expertAnalysisWidget);
+    layout->setContentsMargins(16, 16, 16, 16);
+    layout->setSpacing(12);
+
+    auto* topLayout = new QHBoxLayout();
+    auto* titleLabel = new QLabel("专家模式: 底层抓包分析 (TShark)", m_expertAnalysisWidget);
+    titleLabel->setStyleSheet("font-size: 16px; font-weight: bold; color: #007AFF;");
+    topLayout->addWidget(titleLabel);
+    
+    topLayout->addStretch();
+    
+    auto* importBtn = new QPushButton("导入抓包文件 (.pcap)", m_expertAnalysisWidget);
+    importBtn->setCursor(Qt::PointingHandCursor);
+    importBtn->setStyleSheet("padding: 6px 12px; background-color: #007AFF; color: white; border-radius: 4px;");
+    connect(importBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onImportPcap);
+    topLayout->addWidget(importBtn);
+    
+    layout->addLayout(topLayout);
+
+    m_expertPacketTable = new QTableWidget(m_expertAnalysisWidget);
+    m_expertPacketTable->setColumnCount(6);
+    m_expertPacketTable->setHorizontalHeaderLabels({"帧号", "相对时间", "协议", "源地址", "目的地址", "信息"});
+    m_expertPacketTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    m_expertPacketTable->horizontalHeader()->setStretchLastSection(true);
+    m_expertPacketTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_expertPacketTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_expertPacketTable->setAlternatingRowColors(true);
+    m_expertPacketTable->setStyleSheet("QTableWidget { border: 1px solid #E5E5E5; border-radius: 8px; background: white; }");
+    
+    layout->addWidget(m_expertPacketTable, 1);
+}
+
+void RTSPAnalysisPage::onImportPcap()
+{
+    QString filePath = QFileDialog::getOpenFileName(this, "选择抓包文件", "", "Pcap Files (*.pcap *.pcapng);;All Files (*)");
+    if (filePath.isEmpty()) return;
+
+    m_statusLabel->setText("正在使用 TShark 解析: " + QFileInfo(filePath).fileName());
+    m_expertPacketTable->setRowCount(0);
+    
+    auto status = EnvironmentChecker::checkAll();
+    if (!status.tsharkAvailable) {
+        ModernMessageDialog::showError(this, "TShark 未找到", "专家模式需要 TShark。请安装并在环境自检面板中确认。");
+        return;
+    }
+
+    m_tshark->setTSharkPath(status.tsharkPath);
+    m_tshark->analyzePcap(filePath);
+}
+
+void RTSPAnalysisPage::onTsharkPacketReceived(const TSharkPacket& packet)
+{
+    qDebug() << "[RTSPAnalysisPage] TShark packet received in UI: frame#" << packet.frameNumber;
+    addExpertPacketToTable(packet);
+}
+
+void RTSPAnalysisPage::addExpertPacketToTable(const TSharkPacket& pkt)
+{
+    if (!m_expertPacketTable) return;
+
+    int row = m_expertPacketTable->rowCount();
+    // Limit live rows to 1000 for performance
+    if (row > 1000) {
+        m_expertPacketTable->removeRow(0);
+        row = m_expertPacketTable->rowCount();
+    }
+    
+    m_expertPacketTable->insertRow(row);
+    
+    m_expertPacketTable->setItem(row, 0, new QTableWidgetItem(QString::number(pkt.frameNumber)));
+    m_expertPacketTable->setItem(row, 1, new QTableWidgetItem(QString::number(pkt.relativeTime, 'f', 4)));
+    m_expertPacketTable->setItem(row, 2, new QTableWidgetItem(pkt.protocol));
+    m_expertPacketTable->setItem(row, 3, new QTableWidgetItem(pkt.source));
+    m_expertPacketTable->setItem(row, 4, new QTableWidgetItem(pkt.destination));
+    m_expertPacketTable->setItem(row, 5, new QTableWidgetItem(pkt.info));
+    
+    // Colorize protocol
+    if (pkt.protocol.contains("RTSP")) {
+        m_expertPacketTable->item(row, 2)->setForeground(QColor("#007AFF"));
+    } else if (pkt.protocol.contains("RTP")) {
+        m_expertPacketTable->item(row, 2)->setForeground(QColor("#107C10"));
+    } else if (pkt.protocol.contains("RTCP")) {
+        m_expertPacketTable->item(row, 2)->setForeground(QColor("#D97706"));
+    }
+
+    // Auto scroll if at bottom
+    auto* bar = m_expertPacketTable->verticalScrollBar();
+    if (bar && bar->value() >= bar->maximum() - 10) {
+        m_expertPacketTable->scrollToBottom();
+    }
+}
+
+void RTSPAnalysisPage::onTsharkAnalysisFinished(const QVector<TSharkPacket>& packets)
+{
+    m_expertPacketTable->setRowCount(0);
+    m_expertPacketTable->setSortingEnabled(false);
+    
+    for (const auto& pkt : packets) {
+        int row = m_expertPacketTable->rowCount();
+        m_expertPacketTable->insertRow(row);
+        
+        m_expertPacketTable->setItem(row, 0, new QTableWidgetItem(QString::number(pkt.frameNumber)));
+        m_expertPacketTable->setItem(row, 1, new QTableWidgetItem(QString::number(pkt.relativeTime, 'f', 4)));
+        m_expertPacketTable->setItem(row, 2, new QTableWidgetItem(pkt.protocol));
+        m_expertPacketTable->setItem(row, 3, new QTableWidgetItem(pkt.source));
+        m_expertPacketTable->setItem(row, 4, new QTableWidgetItem(pkt.destination));
+        m_expertPacketTable->setItem(row, 5, new QTableWidgetItem(pkt.info));
+        
+        // Colorize protocol
+        if (pkt.protocol.contains("RTSP")) {
+            m_expertPacketTable->item(row, 2)->setForeground(QColor("#007AFF"));
+        } else if (pkt.protocol.contains("RTP")) {
+            m_expertPacketTable->item(row, 2)->setForeground(QColor("#107C10"));
+        } else if (pkt.protocol.contains("RTCP")) {
+            m_expertPacketTable->item(row, 2)->setForeground(QColor("#D97706"));
+        }
+    }
+    
+    m_expertPacketTable->setSortingEnabled(true);
+    m_statusLabel->setText(QString("TShark 解析完成，共 %1 个包").arg(packets.size()));
+}
+
 void RTSPAnalysisPage::setupNaluTimelineArea()
 {
     m_naluTimelineWidget = new QWidget(this);
@@ -1683,31 +1864,11 @@ void RTSPAnalysisPage::setupEnvironmentPanel()
     title->setStyleSheet("font-weight: bold; color: #323130;");
     layout->addWidget(title);
 
-    auto status = EnvironmentChecker::checkAll();
-
-    // TShark Status
     m_tsharkStatusLabel = new QLabel(m_envPanel);
-    if (status.tsharkAvailable) {
-        m_tsharkStatusLabel->setText("✅ TShark: 已就绪");
-        m_tsharkStatusLabel->setToolTip(status.tsharkVersion + "\n路径: " + status.tsharkPath);
-        m_tsharkStatusLabel->setStyleSheet("color: #107C10;");
-    } else {
-        m_tsharkStatusLabel->setText("❌ TShark: 未找到");
-        m_tsharkStatusLabel->setToolTip("专家模式需要 Wireshark/TShark。请安装并在默认路径下运行。");
-        m_tsharkStatusLabel->setStyleSheet("color: #D13438;");
-    }
-    layout->addWidget(m_tsharkStatusLabel);
-
-    // Npcap Status
     m_npcapStatusLabel = new QLabel(m_envPanel);
-    if (status.npcapAvailable) {
-        m_npcapStatusLabel->setText("✅ Npcap: 已安装");
-        m_npcapStatusLabel->setStyleSheet("color: #107C10;");
-    } else {
-        m_npcapStatusLabel->setText("⚠️ Npcap: 未检测到");
-        m_npcapStatusLabel->setToolTip("实时抓包需要 Npcap。如果只需分析已存在的 RTSP 流，则非必选。");
-        m_npcapStatusLabel->setStyleSheet("color: #797775;");
-    }
+    updateEnvironmentStatus();
+
+    layout->addWidget(m_tsharkStatusLabel);
     layout->addWidget(m_npcapStatusLabel);
 
     layout->addStretch();
@@ -1716,6 +1877,34 @@ void RTSPAnalysisPage::setupEnvironmentPanel()
     QLabel* coreStatus = new QLabel("✅ Core Analysis: Built-in", m_envPanel);
     coreStatus->setStyleSheet("color: #0078D4;");
     layout->addWidget(coreStatus);
+}
+
+void RTSPAnalysisPage::updateEnvironmentStatus()
+{
+    auto status = EnvironmentChecker::checkAll();
+
+    if (m_tsharkStatusLabel) {
+        if (status.tsharkAvailable) {
+            m_tsharkStatusLabel->setText("✅ TShark: 已就绪");
+            m_tsharkStatusLabel->setToolTip(status.tsharkVersion + "\n路径: " + status.tsharkPath);
+            m_tsharkStatusLabel->setStyleSheet("color: #107C10;");
+        } else {
+            m_tsharkStatusLabel->setText("❌ TShark: 未找到");
+            m_tsharkStatusLabel->setToolTip("专家模式需要 Wireshark/TShark。请安装并在默认路径下运行。");
+            m_tsharkStatusLabel->setStyleSheet("color: #D13438;");
+        }
+    }
+
+    if (m_npcapStatusLabel) {
+        if (status.npcapAvailable) {
+            m_npcapStatusLabel->setText("✅ Npcap: 已安装");
+            m_npcapStatusLabel->setStyleSheet("color: #107C10;");
+        } else {
+            m_npcapStatusLabel->setText("⚠️ Npcap: 未检测到");
+            m_npcapStatusLabel->setToolTip("实时抓包需要 Npcap。如果只需分析已存在的 RTSP 流，则非必选。");
+            m_npcapStatusLabel->setStyleSheet("color: #797775;");
+        }
+    }
 }
 
 void RTSPAnalysisPage::applyModernStyle()

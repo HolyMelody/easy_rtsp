@@ -93,6 +93,7 @@ struct SDPInfo {
 struct RTPStats {
     quint32 expectedSeqNum = 0;
     quint32 lastSeqNum = 0;
+    bool hasLastSeq = false; // Sprint 3
     quint64 totalPackets = 0;
     quint64 lostPackets = 0;         // Network layer (RTP Seq)
     quint64 appLostFrames = 0;      // Application layer (FPS deficit)
@@ -116,6 +117,9 @@ struct RTPStats {
     quint64 decodedFrames = 0;    // Frames decoded by avcodec_receive_frame
     quint64 demuxLostPackets = 0; // Packets lost at demux level (read errors)
     quint64 corruptPackets = 0;   // Corrupt/undecodable packets
+
+    // Detailed RTP info (Sprint 3)
+    QMap<QString, QString> extensionHeaders; // e.g., "Transport-Wide CC"
 };
 
 // Confidence Level for Metrics

@@ -27,6 +27,7 @@ class QWebEngineView;
 
 namespace nccs {
 
+struct TSharkPacket;
 class VideoRenderWidget;
 class SDPParser;
 class SDPTranslator;
@@ -81,6 +82,9 @@ private slots:
     void onPauseClicked();
     void onExportJson();
     void onExportMarkdown();
+    void onImportPcap();
+    void onTsharkPacketReceived(const TSharkPacket& packet);
+    void onTsharkAnalysisFinished(const QVector<TSharkPacket>& packets);
     
     // Analyzer slots
     void onSignalingRecordCaptured(const SignalingRecord& record);
@@ -107,12 +111,15 @@ private:
     void setupSDPTranslationView();
     void setupQoSCharts();
     void setupScoreDashboard();
+    void setupExpertAnalysisArea();
     void setupNaluTimelineArea();
     void setupControlBar();
     void setupEnvironmentPanel();
+    void updateEnvironmentStatus();
     void applyModernStyle();
     
     // UI Helpers
+    void addExpertPacketToTable(const TSharkPacket& pkt);
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);
     void updateQoSDisplay(const RTPStats& stats);
@@ -152,6 +159,7 @@ private:
     QWidget* m_sdpTranslationWidget;
     QWidget* m_qosChartsWidget;
     QWidget* m_scoreDashboardWidget;
+    QWidget* m_expertAnalysisWidget;
     QWidget* m_naluTimelineWidget;
     
     // Signaling record table
@@ -159,6 +167,7 @@ private:
     
     // NALU timeline view
     QTableWidget* m_naluTable;
+    QTableWidget* m_expertPacketTable;
     QPushButton* m_naluAutoScrollBtn;
     bool m_naluAutoScroll = true;
     QVector<NALUInfo> m_naluPendingQueue;
@@ -221,6 +230,7 @@ private:
     
     // Analyzer
     class RTSPAnalyzerThread* m_analyzer;
+    class TSharkProcess* m_tshark;
     
     // Scoring
     ComplianceScorer* m_complianceScorer;

@@ -28,7 +28,9 @@ public:
         // 1. Check TShark
         QStringList commonPaths = {
             "C:/Program Files/Wireshark/tshark.exe",
-            "C:/Program Files (x86)/Wireshark/tshark.exe"
+            "C:/Program Files (x86)/Wireshark/tshark.exe",
+            "D:/Program Files/Wireshark/tshark.exe",
+            "E:/Program Files/Wireshark/tshark.exe"
         };
         
         for (const QString& path : commonPaths) {
@@ -51,11 +53,19 @@ public:
         
         // 2. Check Npcap (looking for driver or DLL)
         // Usually installed in C:\Windows\System32\Packet.dll or wpcap.dll
-        if (QFile::exists("C:/Windows/System32/Packet.dll") || 
-            QFile::exists("C:/Windows/System32/wpcap.dll") ||
-            QFile::exists("C:/Windows/SysWOW64/Packet.dll")) {
-            status.npcapAvailable = true;
-            status.npcapVersion = "Detected"; 
+        QStringList pcapDlls = {
+            "C:/Windows/System32/Packet.dll",
+            "C:/Windows/System32/wpcap.dll",
+            "C:/Windows/SysWOW64/Packet.dll",
+            "C:/Windows/SysWOW64/wpcap.dll"
+        };
+
+        for (const QString& dll : pcapDlls) {
+            if (QFile::exists(dll)) {
+                status.npcapAvailable = true;
+                status.npcapVersion = "Detected";
+                break;
+            }
         }
         
         return status;

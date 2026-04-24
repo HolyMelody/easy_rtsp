@@ -60,7 +60,7 @@ public:
     void updateSDPInfo(const SDPInfo& sdpInfo);
 
     // Called by video player to report frame data for QoS estimation
-    void recordFrameData(int size, qint64 pts = -1, bool isAudio = false, bool isKeyFrame = false, int pictType = 0);
+    void recordFrameData(int size, qint64 pts = -1, bool isAudio = false, bool isKeyFrame = false, int pictType = 0, uint16_t rtpSeq = 0, bool hasRtpSeq = false);
 
 signals:
     // Analysis started

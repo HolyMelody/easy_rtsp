@@ -152,7 +152,7 @@ void RTSPAnalyzerThread::run()
     m_running = false;
 }
 
-void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, bool isKeyFrame, int pictType)
+void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, uint16_t rtpSeq, bool hasRtpSeq)
 {
     qint64 now = QDateTime::currentMSecsSinceEpoch();
     QMutexLocker locker(&m_mutex);
@@ -160,7 +160,24 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
     if (isAudio) {
         m_rtpStats.lastAudioPTS = pts;
     } else {
-        // 1. Timing Analysis (PTS Jitter)
+        // 1. RTP Sequence Analysis (New in Sprint 3)
+        if (hasRtpSeq) {
+            if (m_rtpStats.hasLastSeq) {
+                uint16_t expected = m_rtpStats.lastSeqNum + 1;
+                if (rtpSeq != expected) {
+                    int missing = (rtpSeq > expected) ? (rtpSeq - expected) : (65535 - expected + rtpSeq + 1);
+                    if (missing > 0 && missing < 100) { // Filter out wrap-around resets
+                        m_rtpStats.lostPackets += missing;
+                    } else if (rtpSeq < expected) {
+                        m_rtpStats.disorderedPackets++;
+                    }
+                }
+            }
+            m_rtpStats.lastSeqNum = rtpSeq;
+            m_rtpStats.hasLastSeq = true;
+        }
+
+        // 2. Timing Analysis (PTS Jitter)
         static qint64 s_lastTimingPts = -1;
         if (pts >= 0) { // Allowed 0 as valid PTS
             if (s_lastTimingPts != -1) {

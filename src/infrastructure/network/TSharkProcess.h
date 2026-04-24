@@ -1,0 +1,72 @@
+#pragma once
+
+#include <QString>
+#include <QProcess>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QObject>
+#include <QVector>
+#include <QNetworkInterface>
+
+namespace nccs {
+
+struct TSharkPacket {
+    int frameNumber;
+    double relativeTime;
+    QString protocol;
+    QString source;
+    QString destination;
+    QString info;
+    QJsonObject rawDetails;
+};
+
+class TSharkProcess : public QObject {
+    Q_OBJECT
+
+public:
+    explicit TSharkProcess(QObject* parent = nullptr);
+    
+    // Set custom tshark path (from EnvironmentChecker)
+    void setTSharkPath(const QString& path);
+    
+    // Run tshark on a pcap file to get JSON output
+    bool analyzePcap(const QString& filePath, const QString& filter = "");
+    
+    // Live capture (Phase 3 Enhancement)
+    bool startLiveCapture(const QString& interface, const QString& filter = "");
+    void stopCapture();
+    bool isRunning() const;
+
+    // Auto-detect the capture interface for a given target host IP
+    // Returns tshark interface index (e.g. "5") or empty if not found
+    // Must be called after setTSharkPath()
+    QString detectInterfaceForHost(const QString& hostIp);
+
+    // Cache tshark -D output for interface lookup
+    void cacheInterfaceList();
+    QMap<QString, QString> m_ifaceMacToIndex; // MAC (lower, no colons) -> tshark index
+
+signals:
+    void packetReceived(const TSharkPacket& packet);
+    void analysisFinished(const QVector<TSharkPacket>& packets);
+    void errorOccurred(const QString& error);
+    void progressUpdated(int percentage);
+
+private slots:
+    void onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
+    void onReadyReadStandardOutput();
+    void onReadyReadStandardError();
+
+private:
+    QString m_tsharkPath;
+    QProcess* m_process;
+    QByteArray m_outputBuffer;
+    bool m_isLiveCapture = false;
+    QByteArray m_liveLineBuffer;
+    
+    TSharkPacket parseSingleJsonObj(const QJsonObject& obj);
+    QVector<TSharkPacket> parseJsonArray(const QByteArray& data);
+};
+
+} // namespace nccs

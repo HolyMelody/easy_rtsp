@@ -34,6 +34,7 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/HttpClient.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/ConnectionMonitor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/SocketManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/TSharkProcess.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/MemoryMonitor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/CPUMonitor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/HandleMonitor.cpp
