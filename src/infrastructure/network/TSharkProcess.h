@@ -22,6 +22,13 @@ struct TSharkPacket {
     QString destination;
     QString info;
     QJsonObject rawDetails;
+    
+    // RTP specific metadata (Phase 3)
+    bool hasRtp = false;
+    uint32_t rtpSeq = 0;
+    uint32_t rtpSsrc = 0;
+    bool isLoss = false;
+    bool isDisorder = false;
 };
 
 class TSharkProcess : public QObject {
@@ -81,6 +88,13 @@ private:
     QMutex m_pendingMutex;
     QTimer m_batchTimer;
     quint64 m_dropCount = 0;
+
+    // Phase 3: RTP state tracking
+    struct RtpState {
+        uint32_t lastSeq = 0;
+        bool initialized = false;
+    };
+    QMap<uint32_t, RtpState> m_rtpStates; // SSRC -> State
 };
 
 } // namespace nccs

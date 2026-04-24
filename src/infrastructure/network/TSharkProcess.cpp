@@ -222,7 +222,8 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
 
 bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString& filter)
 {
-    stopCapture();
+    m_pendingMutex.unlock();
+    m_rtpStates.clear();
     
     // Ensure process is really stopped before restarting
     if (m_process->state() != QProcess::NotRunning) {
@@ -259,7 +260,9 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
               << "-e" << "frame.protocols"
               << "-e" << "ip.src"
               << "-e" << "ip.dst"
-              << "-e" << "_ws.col.Info";
+              << "-e" << "_ws.col.Info"
+              << "-e" << "rtp.seq"
+              << "-e" << "rtp.ssrc";
 
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
     m_process->start(m_tsharkPath, arguments);
@@ -398,6 +401,36 @@ TSharkPacket TSharkProcess::parseSingleJsonObj(const QJsonObject& obj)
     pkt.source = getFirst(layers.value("ip_src"));
     pkt.destination = getFirst(layers.value("ip_dst"));
     
+    // Phase 3: Extract RTP metadata and detect loss
+    // EK format: rtp_seq, rtp_ssrc
+    if (layers.contains("rtp_seq") || layers.contains("rtp_ssrc")) {
+        pkt.hasRtp = true;
+        pkt.rtpSeq = (uint32_t)getFirst(layers.value("rtp_seq")).toULong();
+        pkt.rtpSsrc = (uint32_t)getFirst(layers.value("rtp_ssrc")).toULong();
+        
+        if (pkt.rtpSsrc != 0) {
+            auto& state = m_rtpStates[pkt.rtpSsrc];
+            if (state.initialized) {
+                // Detect jump
+                uint16_t expected = (uint16_t)(state.lastSeq + 1);
+                uint16_t actual = (uint16_t)pkt.rtpSeq;
+                
+                if (actual != expected) {
+                    // It could be disorder if actual < expected (simple check)
+                    // or loss if actual > expected
+                    int16_t diff = (int16_t)(actual - expected);
+                    if (diff < 0 && diff > -100) {
+                        pkt.isDisorder = true;
+                    } else if (diff > 0) {
+                        pkt.isLoss = true;
+                    }
+                }
+            }
+            state.lastSeq = pkt.rtpSeq;
+            state.initialized = true;
+        }
+    }
+
     // TShark EK format often maps _ws.col.Info to _ws_col_info (lowercase) or _ws_col_Info
     if (layers.contains("_ws_col_Info")) {
         pkt.info = getFirst(layers.value("_ws_col_Info"));

@@ -1559,6 +1559,11 @@ void RTSPAnalysisPage::setupExpertAnalysisArea()
 
     controlBar->addStretch();
     
+    auto* exportCsvBtn = new QPushButton("导出 CSV", m_expertActivePage);
+    exportCsvBtn->setStyleSheet("padding: 6px 12px; color: #107C10; border: 1px solid #107C10; border-radius: 4px;");
+    connect(exportCsvBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportExpertCsv);
+    controlBar->addWidget(exportCsvBtn);
+
     auto* importBtn = new QPushButton("导入 Pcap", m_expertActivePage);
     importBtn->setStyleSheet("padding: 6px 12px; color: #007AFF; border: 1px solid #007AFF; border-radius: 4px;");
     connect(importBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onImportPcap);
@@ -1630,6 +1635,19 @@ void RTSPAnalysisPage::setupExpertAnalysisArea()
     
     activeLayout->addWidget(m_expertPacketTable, 1);
 
+    // Status Bar
+    m_expertStatusLabel = new QLabel("就绪 | 总包数: 0 | 异常(丢包/乱序): 0", m_expertActivePage);
+    m_expertStatusLabel->setStyleSheet(R"(
+        QLabel {
+            padding: 4px 10px;
+            background-color: #F0F0F0;
+            border-top: 1px solid #CCC;
+            font-size: 11px;
+            color: #666;
+        }
+    )");
+    activeLayout->addWidget(m_expertStatusLabel);
+
     m_expertStackedWidget->addWidget(m_expertPlaceholderPage);
     m_expertStackedWidget->addWidget(m_expertActivePage);
     
@@ -1684,6 +1702,10 @@ void RTSPAnalysisPage::onExpertCaptureToggled()
     if (start) {
         m_startCaptureBtn->setText("停止抓包");
         m_expertPacketTable->setRowCount(0);
+        m_expertTotalPackets = 0;
+        m_expertLossPackets = 0;
+        m_expertDisorderPackets = 0;
+        m_expertStatusLabel->setText("正在抓包...");
         // Start capture logic
         QUrl url(m_urlInput->text());
         QString host = url.host();
@@ -1710,6 +1732,60 @@ void RTSPAnalysisPage::onExpertFreezeToggled()
 void RTSPAnalysisPage::onExpertAutoScrollToggled()
 {
     // Checkbox state is handled by Qt
+}
+
+void RTSPAnalysisPage::onExportExpertCsv()
+{
+    if (!m_expertPacketTable || m_expertPacketTable->rowCount() == 0) {
+        ModernMessageDialog::showWarning(this, "导出 CSV", "没有可导出的报文数据。");
+        return;
+    }
+
+    QString filePath = QFileDialog::getSaveFileName(
+        this,
+        "导出专家模式报文 (CSV)",
+        QString("expert_packets_%1.csv").arg(QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss")),
+        "CSV 文件 (*.csv)"
+    );
+
+    if (filePath.isEmpty()) return;
+
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        ModernMessageDialog::showError(this, "导出失败", "无法创建文件: " + file.errorString());
+        return;
+    }
+
+    QTextStream out(&file);
+    // BOM for Excel UTF-8 support
+    out.setGenerateByteOrderMark(true);
+
+    // Headers
+    QStringList headers;
+    for (int c = 0; c < m_expertPacketTable->columnCount(); ++c) {
+        headers << "\"" + m_expertPacketTable->horizontalHeaderItem(c)->text() + "\"";
+    }
+    out << headers.join(",") << "\n";
+
+    // Data (Only visible rows)
+    int exportedCount = 0;
+    for (int r = 0; r < m_expertPacketTable->rowCount(); ++r) {
+        if (m_expertPacketTable->isRowHidden(r)) continue;
+
+        QStringList rowItems;
+        for (int c = 0; c < m_expertPacketTable->columnCount(); ++c) {
+            auto* item = m_expertPacketTable->item(r, c);
+            QString text = item ? item->text() : "";
+            // Escape quotes and wrap in quotes
+            text.replace("\"", "\"\"");
+            rowItems << "\"" + text + "\"";
+        }
+        out << rowItems.join(",") << "\n";
+        exportedCount++;
+    }
+
+    file.close();
+    ModernMessageDialog::showInfo(this, "导出成功", QString("已成功导出 %1 条报文到:\n%2").arg(exportedCount).arg(filePath));
 }
 
 void RTSPAnalysisPage::onExpertFilterChanged()
@@ -1780,8 +1856,8 @@ void RTSPAnalysisPage::addExpertPacketToTable(const TSharkPacket& pkt)
     if (!m_expertPacketTable) return;
 
     int row = m_expertPacketTable->rowCount();
-    // Limit live rows to 1000 for performance
-    if (row > 1000) {
+    // LIMIT SCALE: Reduce from 1000 to 500 for better live performance
+    if (row >= 500) {
         m_expertPacketTable->removeRow(0);
         row = m_expertPacketTable->rowCount();
     }
@@ -1795,6 +1871,34 @@ void RTSPAnalysisPage::addExpertPacketToTable(const TSharkPacket& pkt)
     m_expertPacketTable->setItem(row, 4, new QTableWidgetItem(pkt.destination));
     m_expertPacketTable->setItem(row, 5, new QTableWidgetItem(pkt.info));
     
+    m_expertTotalPackets++;
+    if (pkt.isLoss) {
+        m_expertLossPackets++;
+        for (int c = 0; c < 6; ++c) {
+            if (m_expertPacketTable->item(row, c)) {
+                m_expertPacketTable->item(row, c)->setBackground(QColor("#FFF4F4"));
+                QFont font = m_expertPacketTable->item(row, c)->font();
+                font.setBold(true);
+                m_expertPacketTable->item(row, c)->setFont(font);
+            }
+        }
+    } else if (pkt.isDisorder) {
+        m_expertDisorderPackets++;
+        for (int c = 0; c < 6; ++c) {
+            if (m_expertPacketTable->item(row, c)) {
+                m_expertPacketTable->item(row, c)->setBackground(QColor("#FFF9E6"));
+            }
+        }
+    }
+
+    // Update status bar
+    double lossRate = m_expertTotalPackets > 0 ? (m_expertLossPackets * 100.0 / m_expertTotalPackets) : 0.0;
+    m_expertStatusLabel->setText(QString("抓包中 | 总包数: %1 | 丢包: %2 (%3%) | 乱序: %4")
+        .arg(m_expertTotalPackets)
+        .arg(m_expertLossPackets)
+        .arg(QString::number(lossRate, 'f', 2))
+        .arg(m_expertDisorderPackets));
+
     // Colorize protocol
     if (pkt.protocol.contains("RTSP")) {
         m_expertPacketTable->item(row, 2)->setForeground(QColor("#007AFF"));
@@ -1804,11 +1908,15 @@ void RTSPAnalysisPage::addExpertPacketToTable(const TSharkPacket& pkt)
         m_expertPacketTable->item(row, 2)->setForeground(QColor("#D97706"));
     }
 
-    // Auto scroll if at bottom and enabled
+    // Auto scroll logic: Only scroll if enabled AND we are already at the bottom
+    // This allows users to "hover" and inspect older packets by manually scrolling up.
     if (m_autoScrollCheck && m_autoScrollCheck->isChecked()) {
         auto* bar = m_expertPacketTable->verticalScrollBar();
-        if (bar && bar->value() >= bar->maximum() - 10) {
-            m_expertPacketTable->scrollToBottom();
+        if (bar) {
+            bool isAtBottom = bar->value() >= (bar->maximum() - 20); // 20px threshold
+            if (isAtBottom) {
+                m_expertPacketTable->scrollToBottom();
+            }
         }
     }
 
@@ -2339,10 +2447,17 @@ void RTSPAnalysisPage::onTsharkPacketsBatchReceived(const QVector<TSharkPacket>&
     // Check global batch setting
     if (!qApp->property("expert.batch.enabled").toBool()) return;
     
-    // Decoupling: only update UI if expert mode is active (on the current page)
+    // UI FUSE: Only update if expert mode is active AND not playing or tab is active
     if (m_expertStackedWidget->currentWidget() != m_expertActivePage) {
         return;
     }
+
+    // ADAPTIVE DROP: If UI is lagging, drop this batch
+    static QElapsedTimer lastUpdateTimer;
+    if (lastUpdateTimer.isValid() && lastUpdateTimer.elapsed() < 50) { // Max 20fps for table
+        return; 
+    }
+    lastUpdateTimer.restart();
 
     if (m_silentMode || m_renderFrozen) {
         // Silent or Frozen mode: Skip UI updates for efficiency

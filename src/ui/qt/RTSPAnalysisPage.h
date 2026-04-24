@@ -110,6 +110,7 @@ private slots:
     void onExpertCaptureToggled();
     void onExpertFreezeToggled();
     void onExpertAutoScrollToggled();
+    void onExportExpertCsv();
     void onExpertFilterChanged();
 
 private:
@@ -187,6 +188,7 @@ private:
     QPushButton* m_freezeBtn;
     QCheckBox* m_autoScrollCheck;
     QProgressBar* m_expertProgressBar;
+    QLabel* m_expertStatusLabel;
 
     // Expert Filters
     QLineEdit* m_filterProtocol;
@@ -277,6 +279,10 @@ private:
     bool m_silentMode = false;
     bool m_renderFrozen = false;
     bool m_isExpertCapturing = false;
+    
+    int m_expertTotalPackets = 0;
+    int m_expertLossPackets = 0;
+    int m_expertDisorderPackets = 0;
 };
 
 } // namespace nccs
