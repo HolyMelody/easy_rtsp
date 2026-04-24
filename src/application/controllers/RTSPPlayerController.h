@@ -19,6 +19,9 @@ using VideoFrameCallback = std::function<void(int channelId, const char* data, i
 // 流元数据回调 (Phase 1)
 using MetadataCallback = std::function<void(int channelId, const StreamMetadata& metadata)>;
 
+// SDP信息回调
+using SdpInfoCallback = std::function<void(int channelId, const SDPInfo& sdpInfo)>;
+
 // 状态回调
 using StatusCallback = std::function<void(const std::string& status)>;
 
@@ -48,6 +51,7 @@ public:
     // 回调设置
     void setVideoFrameCallback(VideoFrameCallback callback);
     void setMetadataCallback(MetadataCallback callback);
+    void setSdpInfoCallback(SdpInfoCallback callback);
     void setStatusCallback(StatusCallback callback);
     void setErrorCallback(ErrorCallback callback);
     void setDisconnectionCallback(DisconnectionCallback callback);
@@ -89,6 +93,8 @@ public:
 signals:
     void frameReady(int channelId, const QByteArray& frameData, int width, int height, qint64 pts = -1, bool isAudio = false, bool isKeyFrame = false, int pictType = 0, int bitstreamSize = 0);
     void metadataReady(int channelId, const nccs::StreamMetadata& metadata);
+    void sdpInfoReady(int channelId, const nccs::SDPInfo& sdpInfo);
+    // Note: sdpInfoReady signal is kept for compatibility but the callback mechanism is preferred for cross-thread delivery
 
 private:
     struct Impl;

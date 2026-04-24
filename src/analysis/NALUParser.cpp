@@ -28,6 +28,40 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
         }
         m_fuState.inProgress = false;
     } 
+    else if (type == 24) {
+        // STAP-A (Single-Time Aggregation Packet)
+        // payload format: [STAP-A header][2 bytes NALU size][NALU bytes]...
+        bool hasSps = false;
+        bool hasPps = false;
+        bool hasIdr = false;
+
+        int offset = 1;
+        while (offset + 2 <= size) {
+            int naluSize = (payload[offset] << 8) | payload[offset + 1];
+            offset += 2;
+            if (naluSize <= 0 || offset + naluSize > size) break;
+
+            uint8_t innerType = payload[offset] & 0x1F;
+            if (innerType == 7) hasSps = true;
+            else if (innerType == 8) hasPps = true;
+            else if (innerType == 5) hasIdr = true;
+
+            offset += naluSize;
+        }
+
+        if (hasSps) {
+            info.type = NALUType::SPS;
+            info.isKeyFrame = true;
+        } else if (hasPps) {
+            info.type = NALUType::PPS;
+        } else if (hasIdr) {
+            info.type = NALUType::IDR;
+            info.isKeyFrame = true;
+        } else {
+            info.type = NALUType::Other;
+        }
+        m_fuState.inProgress = false;
+    }
     else if (type == 28) {
         // FU-A Fragmentation Unit
         if (size < 2) return {};
@@ -40,6 +74,9 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
             m_fuState.inProgress = true;
             switch (actualType) {
                 case 5: info.type = NALUType::IDR; info.isKeyFrame = true; break;
+                case 7: info.type = NALUType::SPS; info.isKeyFrame = true; break;
+                case 8: info.type = NALUType::PPS; break;
+                case 6: info.type = NALUType::SEI; break;
                 case 1: info.type = NALUType::Slice; break;
                 default: info.type = NALUType::Other; break;
             }
@@ -97,6 +134,14 @@ NALUInfo NALUParser::parseH265(const uint8_t* payload, int size, bool marker, qi
             if (actualType >= 19 && actualType <= 21) {
                 info.type = NALUType::IDR;
                 info.isKeyFrame = true;
+            } else if (actualType == 32) {
+                info.type = NALUType::VPS;
+                info.isKeyFrame = true;
+            } else if (actualType == 33) {
+                info.type = NALUType::SPS;
+                info.isKeyFrame = true;
+            } else if (actualType == 34) {
+                info.type = NALUType::PPS;
             } else {
                 info.type = NALUType::Slice;
             }

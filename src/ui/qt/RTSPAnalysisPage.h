@@ -32,6 +32,7 @@ class SDPParser;
 class SDPTranslator;
 class ComplianceScorer;
 class TransportHealthScorer;
+class CodecScorer;
 class SequenceDiagramWidget;
 
 // High-performance custom widget for GOP visualization (Phase 1 Enhancement)
@@ -86,6 +87,7 @@ private slots:
     void onSdpParsed(const SDPInfo& sdpInfo);
     void onRtpStatsUpdated(const RTPStats& stats);
     void onNaluCaptured(const NALUInfo& info);
+    void onGopMetricsUpdated(const nccs::GOPMetrics& metrics);
     void onMetadataReady(int channelId, const nccs::StreamMetadata& metadata);
     void onConnectionStatusChanged(const QString& status);
     void onErrorOccurred(const QString& error);
@@ -161,13 +163,18 @@ private:
     bool m_naluAutoScroll = true;
     QVector<NALUInfo> m_naluPendingQueue;
     QTimer* m_naluBatchTimer;
+    QTimer* m_periodicUpdateTimer;  // Debounced updates for scores + sequence diagram
 
-    // GOP visualization
-    GopBarWidget* m_gopBarWidget;
-    QLabel* m_gopStatsLabel;
+    // GOP visualization labels
+    QLabel* m_gopHealthLabel;   // Stability, Length, Duration
+    QLabel* m_gopIntervalLabel; // Min/Max/Avg Interval
+    QLabel* m_gopCountLabel;    // IDR/P/B/SPS/PPS counts
     QLabel* m_gopPatternLabel;
     QLabel* m_metadataLabel;
     QLabel* m_lossDetailsLabel; // Combined RTP and App loss display
+
+    GopBarWidget* m_gopBarWidget;
+    QLabel* m_gopStatsLabel;    // Deprecated or repurposed if needed
     QVector<NALUInfo> m_gopHistory;  // recent NALUs for GOP bar
     int m_gopIdrCount = 0;
     int m_gopSliceCount = 0; // Total P+B or just P
@@ -208,6 +215,9 @@ private:
     QLabel* m_complianceDeductionLabel;
     QLabel* m_transportScoreLabel;
     QLabel* m_transportConfidenceLabel;
+    QLabel* m_codecScoreLabel;
+    QLabel* m_codecScoreLabel2; // Split row for codec health
+    QLabel* m_codecDetailsLabel;
     
     // Analyzer
     class RTSPAnalyzerThread* m_analyzer;
@@ -215,6 +225,7 @@ private:
     // Scoring
     ComplianceScorer* m_complianceScorer;
     TransportHealthScorer* m_transportScorer;
+    CodecScorer* m_codecScorer;
     QVector<RTPStats> m_qosSamples;  // Historical QoS samples for scoring
     
     // Session state

@@ -17,7 +17,8 @@ QString ReportExporterJson::exportReport(const QString& targetUrl,
                                         const QVector<RTPStats>& qosSamples,
                                         const QVector<Anomaly>& anomalies,
                                         const ComplianceScore& complianceScore,
-                                        const TransportHealthScore& transportScore)
+                                        const TransportHealthScore& transportScore,
+                                        const CodecScore& codecScore)
 {
     m_lastError.clear();
     
@@ -39,7 +40,7 @@ QString ReportExporterJson::exportReport(const QString& targetUrl,
     root["anomalies"] = exportAnomalies(anomalies);
     
     // Add scores
-    root["scores"] = exportScores(complianceScore, transportScore);
+    root["scores"] = exportScores(complianceScore, transportScore, codecScore);
     
     // Convert to JSON document
     QJsonDocument doc(root);
@@ -139,15 +140,25 @@ QJsonArray ReportExporterJson::exportAnomalies(const QVector<Anomaly>& anomalies
     return array;
 }
 
-QJsonObject ReportExporterJson::exportScores(const ComplianceScore& compliance, const TransportHealthScore& transport)
+QJsonObject ReportExporterJson::exportScores(const ComplianceScore& compliance, const TransportHealthScore& transport, const CodecScore& codec)
 {
     QJsonObject scores;
     
     scores["compliance"] = complianceScoreToJson(compliance);
     scores["transport"] = transportScoreToJson(transport);
+    scores["codec"] = QJsonObject({
+        {"gopStability", codec.gopStability},
+        {"iFrameRatioScore", codec.iFrameRatioScore},
+        {"naluCompliance", codec.naluCompliance},
+        {"timingSmoothness", codec.timingSmoothness},
+        {"overallScore", codec.overallScore},
+        {"avgGopLengthMs", codec.avgGopSize},
+        {"iToPRatio", codec.iToPRatio},
+        {"missingSpsPpsCount", codec.missingSpsPpsCount}
+    });
     
-    // Calculate overall score (weighted average)
-    double overallScore = (compliance.overallScore * 0.6) + (transport.overallScore * 0.4);
+    // Calculate overall score (simple average)
+    double overallScore = (compliance.overallScore + transport.overallScore + codec.overallScore) / 3.0;
     scores["overall"] = QJsonObject({
         {"score", overallScore},
         {"grade", overallScore >= 90 ? "A" : overallScore >= 80 ? "B" : overallScore >= 70 ? "C" : overallScore >= 60 ? "D" : "F"},

@@ -16,6 +16,8 @@
 #endif
 
 #include "ui/qt/RTSPAnalysisPage.h"
+#include "analysis/RTSPDataModels.h"
+#include "analysis/NALUParser.h"
 
 using namespace nccs;
 
@@ -71,6 +73,18 @@ int main(int argc, char* argv[])
 
     QApplication app(argc, argv);
 
+    // Register custom types for cross-thread signal/slot delivery
+    // Without this, queued connections crash when passing these types
+    qRegisterMetaType<nccs::SDPInfo>("nccs::SDPInfo");
+    qRegisterMetaType<nccs::SDPMediaDesc>("nccs::SDPMediaDesc");
+    qRegisterMetaType<nccs::RTPStats>("nccs::RTPStats");
+    qRegisterMetaType<nccs::Anomaly>("nccs::Anomaly");
+    qRegisterMetaType<nccs::CodecScore>("nccs::CodecScore");
+    qRegisterMetaType<nccs::GOPMetrics>("nccs::GOPMetrics");
+    qRegisterMetaType<nccs::NALUInfo>("nccs::NALUInfo");
+    qRegisterMetaType<nccs::StreamMetadata>("nccs::StreamMetadata");
+    qRegisterMetaType<nccs::SignalingRecord>("nccs::SignalingRecord");
+
     QCommandLineParser parser;
     parser.setApplicationDescription("RTSP Protocol Analyzer");
     parser.addHelpOption();
@@ -93,7 +107,7 @@ int main(int argc, char* argv[])
     // Create and show main window
     RTSPAnalysisPage analysisPage;
     analysisPage.setWindowTitle("RTSP Protocol Analyzer");
-    analysisPage.resize(1600, 1000);
+    analysisPage.resize(1800, 1100);
     analysisPage.show();
 
     if (parser.isSet(urlOption)) {

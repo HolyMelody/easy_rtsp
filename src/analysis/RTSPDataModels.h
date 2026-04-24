@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QVector>
 #include <QByteArray>
+#include <QMetaType>
 
 namespace nccs {
 
@@ -176,4 +177,55 @@ struct DeviceProfile {
     QMap<QString, QString> customHeaders;
 };
 
+// Parameter Set transmission modes
+enum class ParameterSetMode {
+    Unknown,
+    InBand,       // Parameters (SPS/PPS) sent within RTP stream
+    OutOfBand,    // Parameters sent only in SDP (sprop-parameter-sets)
+    Hybrid        // Parameters sent in both
+};
+
+// Video content health score
+struct CodecScore {
+    double gopStability = 0.0;
+    double iFrameRatioScore = 0.0;
+    double naluCompliance = 0.0;
+    double timingSmoothness = 0.0;
+    double overallScore = 0.0;
+
+    // Detailed stats for tooltips/reports
+    double avgGopSize = 0.0;
+    double iToPRatio = 0.0;
+    int missingSpsPpsCount = 0;
+    ParameterSetMode transmissionMode = ParameterSetMode::Unknown;
+    bool hasSdpParameters = false;
+};
+
+// GOP Stability Metrics (Phase 2)
+struct GOPMetrics {
+    int gopFrameCount = 0;       // Total frames in the last completed GOP
+    double gopDurationMs = 0.0;  // Duration of the last completed GOP in ms
+    double avgGopLengthMs = 0.0; // Moving average of GOP duration
+    double lastGopDurationMs = 0.0; // Duration of the last completed GOP
+    int lastGopFrameCount = 0;   // Frame count of the last completed GOP
+    double gopStability = 100.0; // Stability score (0-100)
+    int iFrameCount = 0;         // Total I-frames received
+    qint64 lastIFrameTime = 0;   // Timestamp of the last I-frame
+    QString anomalyType;         // "None", "GOP_JUMP", "UNEXPECTED_B", "LONG_GOP"
+    
+    // Timing Metrics (Phase 2 Enhancement)
+    double ptsJitterMs = 0.0;     // Standard deviation of PTS intervals
+    double timingScore = 100.0;   // Timing smoothness score (0-100)
+};
+
 } // namespace nccs
+
+// Register types for Qt signal/slot cross-thread delivery
+Q_DECLARE_METATYPE(nccs::SDPInfo)
+Q_DECLARE_METATYPE(nccs::SDPMediaDesc)
+Q_DECLARE_METATYPE(nccs::RTPStats)
+Q_DECLARE_METATYPE(nccs::Anomaly)
+Q_DECLARE_METATYPE(nccs::CodecScore)
+Q_DECLARE_METATYPE(nccs::GOPMetrics)
+Q_DECLARE_METATYPE(nccs::SignalingRecord)
+Q_DECLARE_METATYPE(nccs::StreamMetadata)

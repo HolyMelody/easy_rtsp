@@ -21,7 +21,8 @@ public:
                         const QVector<RTPStats>& qosSamples,
                         const QVector<Anomaly>& anomalies,
                         const ComplianceScore& complianceScore,
-                        const TransportHealthScore& transportScore);
+                        const TransportHealthScore& transportScore,
+                        const CodecScore& codecScore = {});
     
     // Export individual components
     QJsonObject exportMetadata(const QString& targetUrl);
@@ -29,7 +30,7 @@ public:
     QJsonObject exportSDPInfo(const SDPInfo& sdpInfo);
     QJsonArray exportQoSSamples(const QVector<RTPStats>& samples);
     QJsonArray exportAnomalies(const QVector<Anomaly>& anomalies);
-    QJsonObject exportScores(const ComplianceScore& compliance, const TransportHealthScore& transport);
+    QJsonObject exportScores(const ComplianceScore& compliance, const TransportHealthScore& transport, const CodecScore& codec);
     
     // Save to file
     bool saveToFile(const QString& filePath, const QString& jsonContent);

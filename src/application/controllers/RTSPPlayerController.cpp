@@ -1,5 +1,7 @@
 #include "RTSPPlayerController.h"
 #include "infrastructure/logging/FileLogger.h"
+#include "analysis/SDPTranslator.h"
+#include "analysis/SDPParser.h"
 
 #include <iostream>
 #include <memory>
@@ -55,6 +57,7 @@ struct RTSPPlayerController::Impl
     // Callbacks
     VideoFrameCallback videoFrameCallback;
     MetadataCallback metadataCallback;
+    SdpInfoCallback sdpInfoCallback;
     StatusCallback statusCallback;
     ErrorCallback errorCallback;
     DisconnectionCallback disconnectionCallback;
@@ -279,6 +282,12 @@ void RTSPPlayerController::setMetadataCallback(MetadataCallback callback)
 {
     std::lock_guard<std::mutex> lock(m_impl->mutex);
     m_impl->metadataCallback = callback;
+}
+
+void RTSPPlayerController::setSdpInfoCallback(SdpInfoCallback callback)
+{
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    m_impl->sdpInfoCallback = callback;
 }
 
 void RTSPPlayerController::setStatusCallback(StatusCallback callback)
@@ -593,6 +602,126 @@ bool RTSPPlayerController::playSelfResearch()
         emit metadataReady(m_impl->channelId, meta);
     }
     
+    // Extract SDP Info from format context (fixes empty SDP translation)
+    // The FFmpeg log interception cannot capture the full SDP body,
+    // so we reconstruct it from the format context's stream parameters.
+    {
+        SDPInfo sdpInfo;
+        sdpInfo.sessionName = "RTSP Stream";
+        sdpInfo.origin = "- 0 1 IN IP4 0.0.0.0";
+        sdpInfo.connectionAddr = "IN IP4 0.0.0.0";
+        
+        for (unsigned int i = 0; i < m_impl->formatCtx->nb_streams; i++) {
+            AVStream* stream = m_impl->formatCtx->streams[i];
+            SDPMediaDesc media;
+            
+            if (stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+                media.mediaType = "video";
+                media.port = 0;
+                media.transport = "RTP/AVP";
+                media.payloadType = 96;
+                media.clockRate = 90000;
+                
+                if (stream->codecpar->codec_id == AV_CODEC_ID_H264) {
+                    media.codec = "H264";
+                } else if (stream->codecpar->codec_id == AV_CODEC_ID_HEVC) {
+                    media.codec = "H265";
+                } else {
+                    media.codec = avcodec_get_name(stream->codecpar->codec_id);
+                }
+                
+                // Extract profile-level-id and sprop-parameter-sets from extradata
+                if (stream->codecpar->extradata_size > 4 && stream->codecpar->extradata[0] == 1) {
+                    // AVCC format extradata
+                    uint8_t profile = stream->codecpar->extradata[1];
+                    uint8_t compat = stream->codecpar->extradata[2];
+                    uint8_t level = stream->codecpar->extradata[3];
+                    
+                    char plid[8];
+                    snprintf(plid, sizeof(plid), "%02X%02X%02X", profile, compat, level);
+                    media.profileLevelId = plid;
+                    
+                    // Parse SPS/PPS from AVCC extradata for sprop-parameter-sets
+                    int naluLengthSize = (stream->codecpar->extradata[4] & 0x03) + 1;
+                    int spsCount = stream->codecpar->extradata[5] & 0x1F;
+                    int offset = 6;
+                    QString spropSets;
+                    
+                    for (int j = 0; j < spsCount && offset + 2 <= stream->codecpar->extradata_size; j++) {
+                        int spsLen = (stream->codecpar->extradata[offset] << 8) | stream->codecpar->extradata[offset + 1];
+                        offset += 2;
+                        if (offset + spsLen <= stream->codecpar->extradata_size) {
+                            QByteArray spsNalu((const char*)(stream->codecpar->extradata + offset), spsLen);
+                            if (!spropSets.isEmpty()) spropSets += ",";
+                            // Prepend start code for raw NALU, then base64 encode without start code
+                            spropSets += spsNalu.toBase64();
+                        }
+                        offset += spsLen;
+                    }
+                    
+                    // Parse PPS
+                    if (offset < stream->codecpar->extradata_size) {
+                        int ppsCount = stream->codecpar->extradata[offset];
+                        offset++;
+                        for (int j = 0; j < ppsCount && offset + 2 <= stream->codecpar->extradata_size; j++) {
+                            int ppsLen = (stream->codecpar->extradata[offset] << 8) | stream->codecpar->extradata[offset + 1];
+                            offset += 2;
+                            if (offset + ppsLen <= stream->codecpar->extradata_size) {
+                                QByteArray ppsNalu((const char*)(stream->codecpar->extradata + offset), ppsLen);
+                                if (!spropSets.isEmpty()) spropSets += ",";
+                                spropSets += ppsNalu.toBase64();
+                            }
+                            offset += ppsLen;
+                        }
+                    }
+                    
+                    media.spropParameterSets = spropSets;
+                }
+                
+                media.controlUrl = "trackID=1";
+                sdpInfo.mediaStreams.append(media);
+            } else if (stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+                media.mediaType = "audio";
+                media.port = 0;
+                media.transport = "RTP/AVP";
+                media.payloadType = 97;
+                media.clockRate = 8000;
+                media.codec = avcodec_get_name(stream->codecpar->codec_id);
+                media.controlUrl = "trackID=2";
+                sdpInfo.mediaStreams.append(media);
+            }
+        }
+        
+        // Build raw SDP lines for the translation display
+        QStringList rawSdp;
+        rawSdp << "v=0";
+        rawSdp << QString("o=%1").arg(sdpInfo.origin);
+        rawSdp << QString("s=%1").arg(sdpInfo.sessionName);
+        rawSdp << QString("c=%1").arg(sdpInfo.connectionAddr);
+        rawSdp << "t=0 0";
+        for (const auto& media : sdpInfo.mediaStreams) {
+            rawSdp << QString("m=%1 %2 %3 %4").arg(media.mediaType).arg(media.port).arg(media.transport).arg(media.payloadType);
+            rawSdp << QString("a=rtpmap:%1 %2/%3").arg(media.payloadType).arg(media.codec).arg(media.clockRate);
+            if (!media.profileLevelId.isEmpty() || !media.spropParameterSets.isEmpty()) {
+                QString fmtp = QString("a=fmtp:%1").arg(media.payloadType);
+                if (!media.profileLevelId.isEmpty()) fmtp += QString(" profile-level-id=%1").arg(media.profileLevelId);
+                if (!media.spropParameterSets.isEmpty()) fmtp += QString(";sprop-parameter-sets=%1").arg(media.spropParameterSets);
+                rawSdp << fmtp;
+            }
+            rawSdp << QString("a=control:%1").arg(media.controlUrl);
+        }
+        sdpInfo.rawLines = rawSdp;
+        
+        // Translate using SDPTranslator
+        SDPTranslator translator;
+        sdpInfo.translatedDescription = translator.translate(sdpInfo);
+        
+        if (m_impl->sdpInfoCallback) {
+            m_impl->sdpInfoCallback(m_impl->channelId, sdpInfo);
+        }
+        emit sdpInfoReady(m_impl->channelId, sdpInfo);
+    }
+    
     // Get codec
     const AVCodecParameters* codecpar = m_impl->formatCtx->streams[videoStreamIndex]->codecpar;
     const AVCodecID codecId = codecpar ? static_cast<AVCodecID>(codecpar->codec_id) : AV_CODEC_ID_NONE;
@@ -806,13 +935,24 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                                 int bitstreamSize = packet->size;
 
                                 bool isKeyFrame = (frame->flags & AV_FRAME_FLAG_KEY);
+                                
+                                // Convert PTS from stream time_base to milliseconds
+                                // RTSP streams typically use 90kHz clock (pts ~3003 per frame at 30fps)
+                                // Without this conversion, PTS intervals are ~3003 which fails the <1000 check
+                                qint64 ptsMs = -1;
+                                if (frame->pts != AV_NOPTS_VALUE && videoStreamIndex >= 0) {
+                                    AVRational msTimeBase = {1, 1000};
+                                    AVRational streamTimeBase = m_impl->formatCtx->streams[videoStreamIndex]->time_base;
+                                    ptsMs = av_rescale_q(frame->pts, streamTimeBase, msTimeBase);
+                                }
+                                
                                 m_impl->videoFrameCallback(
                                     m_impl->channelId,
                                     (const char*)rgbFrame->data[0],
                                     rgbSize,
                                     rgbFrame->width,
                                     rgbFrame->height,
-                                    frame->pts,
+                                    ptsMs,
                                     false,
                                     isKeyFrame,
                                     frame->pict_type,

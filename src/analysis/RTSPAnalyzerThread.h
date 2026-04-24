@@ -53,6 +53,12 @@ public:
     // Get NALU records (Phase 1)
     QVector<NALUInfo> getNaluRecords() const;
 
+    // Get GOP metrics (Phase 2)
+    GOPMetrics getGopMetrics() const;
+
+    // Update SDP info from external source (e.g., player format context)
+    void updateSDPInfo(const SDPInfo& sdpInfo);
+
     // Called by video player to report frame data for QoS estimation
     void recordFrameData(int size, qint64 pts = -1, bool isAudio = false, bool isKeyFrame = false, int pictType = 0);
 
@@ -83,6 +89,9 @@ signals:
     
     // Metadata (Phase 1)
     void metadataReady(int channelId, const nccs::StreamMetadata& metadata);
+
+    // GOP Metrics (Phase 2)
+    void gopMetricsUpdated(const nccs::GOPMetrics& metrics);
     
     // Connection status changed
     void connectionStatusChanged(const QString& status);
@@ -152,6 +161,7 @@ private:
     RTSPSession m_session;
     StreamMetadata m_metadata;
     RTPStats m_rtpStats;
+    GOPMetrics m_gopMetrics;
     
     // Data storage
     QVector<SignalingRecord> m_signalingRecords;

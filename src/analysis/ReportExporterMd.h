@@ -23,7 +23,8 @@ public:
                         const QVector<Anomaly>& anomalies,
                         const ComplianceScore& complianceScore,
                         const TransportHealthScore& transportScore,
-                        const QVector<NALUInfo>& naluRecords = {});
+                        const QVector<NALUInfo>& naluRecords = {},
+                        const CodecScore& codecScore = {});
 
     // Save to file
     bool saveToFile(const QString& filePath, const QString& mdContent);
@@ -35,6 +36,7 @@ private:
     // Section generators
     QString generateHeader(const QString& targetUrl);
     QString generateComplianceSection(const ComplianceScore& compliance, const TransportHealthScore& transport);
+    QString generateCodecSection(const CodecScore& codec);
     QString generateSignalingSequence(const QVector<SignalingRecord>& records);
     QString generateNaluTimeline(const QVector<NALUInfo>& naluRecords);
     QString generateSDPSection(const SDPInfo& sdpInfo);

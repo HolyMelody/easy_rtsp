@@ -4,6 +4,7 @@
 #include <QLabel>
 #include <QVBoxLayout>
 #include <QPixmap>
+#include <thread>
 #include <iostream>
 
 namespace nccs {
@@ -35,7 +36,7 @@ VideoRenderWidget::VideoRenderWidget(QWidget* parent, int index)
         // Setup update timer
         m_updateTimer = new QTimer(this);
         connect(m_updateTimer, &QTimer::timeout, this, &VideoRenderWidget::updateFrame);
-        m_updateTimer->start(33); // ~30 FPS
+        m_updateTimer->start(66); // ~15 FPS - reduce UI load
         
         // Connect frame signal to slot
         connect(this, &VideoRenderWidget::frameReceived, this, &VideoRenderWidget::handleFrameReceived);
@@ -111,6 +112,10 @@ void VideoRenderWidget::play(const QString& url)
                 emit metadataReceived(channelId, metadata);
             });
             
+            m_player->setSdpInfoCallback([this](int channelId, const SDPInfo& sdpInfo) {
+                emit sdpInfoReceived(channelId, sdpInfo);
+            });
+            
             m_player->setStatusCallback([this](const std::string& status) {
                 onStatusChanged(status);
             });
@@ -121,12 +126,15 @@ void VideoRenderWidget::play(const QString& url)
         }
         
         LOG_INFO("Stopping existing playback...");
-        // Stop any existing playback
-        m_player->stop();
-        
         LOG_INFO("Starting new playback...");
-        // Start new playback
-        m_player->play(url.toStdString());
+        // Stop/play can block (join read thread, RTSP connect). Run them off the UI thread.
+        RTSPPlayerController* player = m_player;
+        std::string urlStr = url.toStdString();
+        std::thread([player, urlStr]() {
+            if (!player) return;
+            player->stop();
+            player->play(urlStr);
+        }).detach();
         m_videoContainer->setText(QString("正在连接: %1").arg(url));
         LOG_INFO("Playback started");
     } catch (const std::exception& e) {
@@ -162,11 +170,12 @@ void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int wid
         if (!frameData.isEmpty() && width > 0 && height > 0) {
             // Audio frames don't update the video display
             if (isAudio) return;
-            // Create QImage from data - this should be safe in main thread
+            // Create QImage from data - avoid full copy for performance
             QImage newFrame(reinterpret_cast<const unsigned char*>(frameData.constData()), 
                            width, height, QImage::Format_RGB888);
             if (!newFrame.isNull()) {
-                m_currentFrame = newFrame.copy(); // Make a copy to ensure data ownership
+                // Must copy because frameData goes out of scope and QImage would reference freed memory
+                m_currentFrame = newFrame.copy(); // Safe copy with proper stride handling
             }
         }
     } catch (const std::exception& e) {
@@ -179,8 +188,10 @@ void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int wid
 void VideoRenderWidget::updateFrame()
 {
     if (!m_currentFrame.isNull()) {
+        // Use FastTransformation instead of SmoothTransformation for real-time video
+        // SmoothTransformation is too expensive for 30fps on the UI thread
         QPixmap pixmap = QPixmap::fromImage(m_currentFrame);
-        m_videoContainer->setPixmap(pixmap.scaled(m_videoContainer->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        m_videoContainer->setPixmap(pixmap.scaled(m_videoContainer->size(), Qt::KeepAspectRatio, Qt::FastTransformation));
     }
 }
 

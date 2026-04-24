@@ -10,6 +10,7 @@
 #include "analysis/RTSPAnalyzerThread.h"
 #include "analysis/ComplianceScorer.h"
 #include "analysis/TransportHealthScorer.h"
+#include "analysis/CodecScorer.h"
 #include "application/controllers/RTSPPlayerController.h"
 #include <QPainter>
 #include "infrastructure/EnvironmentChecker.h"
@@ -77,9 +78,12 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     , m_complianceDeductionLabel(nullptr)
     , m_transportScoreLabel(nullptr)
     , m_transportConfidenceLabel(nullptr)
+    , m_codecScoreLabel(nullptr)
+    , m_codecDetailsLabel(nullptr)
     , m_analyzer(nullptr)
     , m_complianceScorer(nullptr)
     , m_transportScorer(nullptr)
+    , m_codecScorer(nullptr)
     , m_isAnalyzing(false)
 {
     setupUi();
@@ -91,12 +95,14 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 
     m_complianceScorer = new ComplianceScorer();
     m_transportScorer = new TransportHealthScorer();
+    m_codecScorer = new CodecScorer();
 
     qDebug() << "[RTSPAnalysisPage] Connecting analyzer signals";
     connect(m_analyzer, &RTSPAnalyzerThread::signalingRecordCaptured, this, &RTSPAnalysisPage::onSignalingRecordCaptured);
     connect(m_analyzer, &RTSPAnalyzerThread::sdpParsed, this, &RTSPAnalysisPage::onSdpParsed);
     connect(m_analyzer, &RTSPAnalyzerThread::rtpStatsUpdated, this, &RTSPAnalysisPage::onRtpStatsUpdated);
     connect(m_analyzer, &RTSPAnalyzerThread::naluCaptured, this, &RTSPAnalysisPage::onNaluCaptured);
+    connect(m_analyzer, &RTSPAnalyzerThread::gopMetricsUpdated, this, &RTSPAnalysisPage::onGopMetricsUpdated);
     connect(m_analyzer, &RTSPAnalyzerThread::connectionStatusChanged, this, &RTSPAnalysisPage::onConnectionStatusChanged);
     connect(m_analyzer, &RTSPAnalyzerThread::errorOccurred, this, &RTSPAnalysisPage::onErrorOccurred);
     connect(m_analyzer, &RTSPAnalyzerThread::anomalyDetected, this, [this](const Anomaly& anomaly) {
@@ -120,6 +126,13 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
         qDebug() << "[RTSPAnalysisPage] Video frame signal connected to analyzer";
 
         connect(m_videoWidget, &VideoRenderWidget::metadataReceived, this, &RTSPAnalysisPage::onMetadataReady);
+
+        connect(m_videoWidget, &VideoRenderWidget::sdpInfoReceived, this, [this](int channelId, const nccs::SDPInfo& sdpInfo) {
+            Q_UNUSED(channelId);
+            if (m_analyzer) {
+                m_analyzer->updateSDPInfo(sdpInfo); // This emits sdpParsed → onSdpParsed → updateSDPTranslation + updateScores
+            }
+        });
     }
 }
 
@@ -297,11 +310,11 @@ void RTSPAnalysisPage::onPlayClicked()
     // Start video playback
     qDebug() << "[RTSPAnalysisPage] Starting video playback";
     m_videoWidget->play(url);
+    
     m_isAnalyzing = true;
 
     qDebug() << "[RTSPAnalysisPage] ===== onPlayClicked completed =====";
 }
-
 void RTSPAnalysisPage::onPauseClicked()
 {
     if (!m_isAnalyzing) {
@@ -317,10 +330,9 @@ void RTSPAnalysisPage::onPauseClicked()
 
 void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 {
-    qDebug() << "[RTSPAnalysisPage] onSignalingRecordCaptured called, method:" << record.method << "statusCode:" << record.statusCode;
     addSignalingToTable(record);
-    updateSequenceDiagram();
-    updateScores();
+    // Debounce heavy UI updates - don't call them on every single signaling record
+    // These will be updated by the periodic timer instead
 }
 
 void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
@@ -350,9 +362,23 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
     if (m_qosSamples.size() > 100) {
         m_qosSamples.removeFirst();
     }
+    // Scores updated by periodic timer, not here
+}
 
-    // Update scores
-    updateScores();
+void RTSPAnalysisPage::onGopMetricsUpdated(const nccs::GOPMetrics& metrics)
+{
+    if (!m_gopHealthLabel) return;
+    
+    // Only display completed GOP metrics if they exist, otherwise show in-progress metrics
+    int displayCount = (metrics.lastGopFrameCount > 0) ? metrics.lastGopFrameCount : metrics.gopFrameCount;
+    double displayDuration = (metrics.lastGopDurationMs > 0) ? metrics.lastGopDurationMs : metrics.gopDurationMs;
+
+    m_gopHealthLabel->setText(
+        QString("GOP 健康度: %1% | 帧数: %2 | 时长: %3ms")
+        .arg(QString::number(metrics.gopStability, 'f', 1))
+        .arg(displayCount)
+        .arg(QString::number(displayDuration, 'f', 0))
+    );
 }
 
 void RTSPAnalysisPage::onMetadataReady(int channelId, const nccs::StreamMetadata& metadata)
@@ -431,7 +457,7 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
     // Method/Status — for responses (method empty), show "statusCode statusText"
     QString methodDisplay = record.method;
     if (methodDisplay.isEmpty() && record.statusCode > 0) {
-        methodDisplay = QString::number(record.statusCode) + " " + record.statusText;
+        methodDisplay = QString("%1 %2").arg(QString::number(record.statusCode), record.statusText.isEmpty() ? record.method : record.statusText);
     }
     auto* methodItem = new QTableWidgetItem(methodDisplay);
     methodItem->setTextAlignment(Qt::AlignCenter);
@@ -678,6 +704,11 @@ void RTSPAnalysisPage::onExportJson()
             transportScore = m_transportScorer->calculateScore(m_qosSamples);
         }
         
+        CodecScore codecScore;
+        if (m_codecScorer) {
+            codecScore = m_codecScorer->calculateScore(m_gopHistory, m_analyzer->getGopMetrics());
+        }
+        
         // Export to JSON
         ReportExporterJson exporter;
         QString jsonContent = exporter.exportReport(
@@ -687,7 +718,8 @@ void RTSPAnalysisPage::onExportJson()
             qosSamples,
             anomalies,
             complianceScore,
-            transportScore
+            transportScore,
+            codecScore
         );
         
         if (jsonContent.isEmpty()) {
@@ -752,6 +784,11 @@ void RTSPAnalysisPage::onExportMarkdown()
             transportScore = m_transportScorer->calculateScore(m_qosSamples);
         }
         
+        CodecScore codecScore;
+        if (m_codecScorer) {
+            codecScore = m_codecScorer->calculateScore(m_gopHistory, m_analyzer->getGopMetrics());
+        }
+        
         // Export to MD
         ReportExporterMd exporter;
         QString mdContent = exporter.exportReport(
@@ -762,7 +799,8 @@ void RTSPAnalysisPage::onExportMarkdown()
             anomalies,
             complianceScore,
             transportScore,
-            naluRecords
+            naluRecords,
+            codecScore
         );
         
         if (mdContent.isEmpty()) {
@@ -1052,6 +1090,50 @@ void RTSPAnalysisPage::setupScoreDashboard()
     overallLayout->addWidget(m_overallScoreLabel);
     overallLayout->addWidget(m_scoreCategoryLabel, 1);
     layout->addWidget(overallGroup);
+
+    // Dual panel: Transport + Codec
+    auto* dualRow = new QHBoxLayout();
+
+    auto* transportGroup = new QGroupBox("传输健康度评分", m_scoreDashboardWidget);
+    auto* transportLayout = new QVBoxLayout(transportGroup);
+
+    m_transportScoreLabel = new QLabel("平滑度: 0 | 丢包率: 0% | 抖动: 0ms | RTT: 0ms", transportGroup);
+    m_transportScoreLabel->setStyleSheet("font-size: 13px; color: #333333; padding: 5px;");
+    m_transportScoreLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    transportLayout->addWidget(m_transportScoreLabel);
+
+    m_transportConfidenceLabel = new QLabel("置信度: Level C", transportGroup);
+    m_transportConfidenceLabel->setStyleSheet("font-size: 12px; color: #666666; padding: 5px;");
+    m_transportConfidenceLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    transportLayout->addWidget(m_transportConfidenceLabel);
+
+    dualRow->addWidget(transportGroup, 1);
+
+    auto* codecGroup = new QGroupBox("码流健康度评分", m_scoreDashboardWidget);
+    auto* codecLayout = new QVBoxLayout(codecGroup);
+    codecLayout->setSpacing(4);
+
+    // 第一行：主要评分项
+    auto* codecRow1 = new QLabel("GOP稳定: -- | I/P比例: --", codecGroup);
+    codecRow1->setStyleSheet("font-size: 13px; color: #333333; padding: 2px; font-weight: 500;");
+    codecRow1->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_codecScoreLabel = codecRow1; // Keep reference for update
+    codecLayout->addWidget(codecRow1);
+
+    // 第二行：次要评分项
+    m_codecScoreLabel2 = new QLabel("NALU合规: -- | 时序: --", codecGroup);
+    m_codecScoreLabel2->setStyleSheet("font-size: 13px; color: #333333; padding: 2px; font-weight: 500;");
+    m_codecScoreLabel2->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    codecLayout->addWidget(m_codecScoreLabel2);
+    
+    m_codecDetailsLabel = new QLabel("等待码流数据...", codecGroup);
+    m_codecDetailsLabel->setStyleSheet("font-size: 12px; color: #666666; padding: 5px;");
+    m_codecDetailsLabel->setWordWrap(true);
+    m_codecDetailsLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    codecLayout->addWidget(m_codecDetailsLabel);
+
+    dualRow->addWidget(codecGroup, 1);
+    layout->addLayout(dualRow);
     
     // Compliance score section
     auto* complianceGroup = new QGroupBox("协议合规性评分", m_scoreDashboardWidget);
@@ -1069,22 +1151,6 @@ void RTSPAnalysisPage::setupScoreDashboard()
     complianceLayout->addWidget(m_complianceDeductionLabel);
     
     layout->addWidget(complianceGroup);
-    
-    // Transport health section
-    auto* transportGroup = new QGroupBox("传输健康度评分", m_scoreDashboardWidget);
-    auto* transportLayout = new QVBoxLayout(transportGroup);
-    
-    m_transportScoreLabel = new QLabel("平滑度: 0 | 丢包率: 0% | 抖动: 0ms | RTT: 0ms", transportGroup);
-    m_transportScoreLabel->setStyleSheet("font-size: 13px; color: #333333; padding: 5px;");
-    m_transportScoreLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    transportLayout->addWidget(m_transportScoreLabel);
-    
-    m_transportConfidenceLabel = new QLabel("置信度: Level C", transportGroup);
-    m_transportConfidenceLabel->setStyleSheet("font-size: 12px; color: #666666; padding: 5px;");
-    m_transportConfidenceLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    transportLayout->addWidget(m_transportConfidenceLabel);
-    
-    layout->addWidget(transportGroup);
     
     // Scoring criteria section (scrollable)
     auto* criteriaGroup = new QGroupBox("评分标准说明", m_scoreDashboardWidget);
@@ -1235,16 +1301,24 @@ void RTSPAnalysisPage::onNaluBatchTimeout()
         }
     }
 
-    // Update stats label
+    // Update stats labels
     int total = m_gopIdrCount + m_gopPCount + m_gopBCount + m_gopSpsCount + m_gopPpsCount;
     if (total > 0) {
         double idrRatio = m_gopIdrCount * 100.0 / total;
         double avgInterval = m_idrIntervalCount > 0 ? m_sumIdrIntervalMs / (double)m_idrIntervalCount : 0;
-        m_gopStatsLabel->setText(
-            QString("IDR: %1 (%2%)  P: %3  B: %4  SPS: %5  PPS: %6  |  GOP间隔: avg=%7ms min=%8ms max=%9ms")
-            .arg(m_gopIdrCount).arg(idrRatio, 0, 'f', 1)
-            .arg(m_gopPCount).arg(m_gopBCount).arg(m_gopSpsCount).arg(m_gopPpsCount)
-            .arg(avgInterval, 0, 'f', 0).arg(m_minIdrIntervalMs).arg(m_maxIdrIntervalMs));
+        
+        if (m_gopCountLabel) {
+            m_gopCountLabel->setText(
+                QString("累计帧数: IDR: %1 (%2%)  P: %3  B: %4  SPS: %5  PPS: %6")
+                .arg(m_gopIdrCount).arg(idrRatio, 0, 'f', 1)
+                .arg(m_gopPCount).arg(m_gopBCount).arg(m_gopSpsCount).arg(m_gopPpsCount));
+        }
+        
+        if (m_gopIntervalLabel) {
+            m_gopIntervalLabel->setText(
+                QString("GOP 间隔: avg=%1ms  min=%2ms  max=%3ms")
+                .arg(avgInterval, 0, 'f', 0).arg(m_minIdrIntervalMs).arg(m_maxIdrIntervalMs));
+        }
     }
 
     // Update GOP pattern label
@@ -1252,12 +1326,25 @@ void RTSPAnalysisPage::onNaluBatchTimeout()
         int avgPBLen = (m_gopPCount + m_gopBCount) / qMax(1, m_gopIdrCount);
         QString pattern = "I";
         if (m_gopBCount > 0) {
-            int bPerP = m_gopBCount / qMax(1, m_gopPCount);
             pattern += QString(" + P/B (GOP=%1)").arg(avgPBLen + 1);
         } else {
             pattern += QString(" + %1P").arg(avgPBLen);
         }
-        m_gopPatternLabel->setText(QString("GOP 结构: %1").arg(pattern));
+        
+        // Smooth out pattern updates to prevent rapid flickering
+        static QString lastPattern;
+        static int patternRepeatCount = 0;
+        if (pattern == lastPattern) {
+            patternRepeatCount++;
+        } else {
+            if (patternRepeatCount > 5) { // Only update if new pattern persists for a few batches
+                m_gopPatternLabel->setText(QString("GOP 结构: %1").arg(pattern));
+                lastPattern = pattern;
+                patternRepeatCount = 0;
+            } else {
+                patternRepeatCount++;
+            }
+        }
     }
 
     // Update GOP color bar
@@ -1350,21 +1437,36 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     titleBar->addWidget(m_naluAutoScrollBtn);
     layout->addLayout(titleBar);
 
-    // Stats summary
-    m_gopStatsLabel = new QLabel("等待数据...", m_naluTimelineWidget);
-    m_gopStatsLabel->setStyleSheet("font-size: 12px; color: #555; padding: 4px 0;");
-    layout->addWidget(m_gopStatsLabel);
+    // Health Stats Row
+    auto* healthRow = new QHBoxLayout();
+    m_gopHealthLabel = new QLabel("GOP 健康度: 等待数据...", m_naluTimelineWidget);
+    m_gopHealthLabel->setStyleSheet("font-size: 12px; color: #107C10; font-weight: bold; background: #F0FFF0; padding: 4px 8px; border-radius: 4px; border: 1px solid #D0F0D0;");
+    healthRow->addWidget(m_gopHealthLabel);
+    
+    m_gopPatternLabel = new QLabel("GOP 结构: 等待分析...", m_naluTimelineWidget);
+    m_gopPatternLabel->setStyleSheet("font-size: 12px; color: #333; font-weight: bold; background: #F5F5F5; padding: 4px 8px; border-radius: 4px; border: 1px solid #E0E0E0;");
+    healthRow->addWidget(m_gopPatternLabel);
+    healthRow->addStretch();
+    layout->addLayout(healthRow);
 
-    m_gopPatternLabel = new QLabel("", m_naluTimelineWidget);
-    m_gopPatternLabel->setStyleSheet("font-size: 12px; color: #333; font-weight: bold; padding: 2px 0;");
-    layout->addWidget(m_gopPatternLabel);
+    // Detailed Stats Row
+    auto* statsRow = new QHBoxLayout();
+    m_gopCountLabel = new QLabel("累计帧数: 等待数据...", m_naluTimelineWidget);
+    m_gopCountLabel->setStyleSheet("font-size: 11px; color: #666; padding: 2px 0;");
+    statsRow->addWidget(m_gopCountLabel);
+    statsRow->addStretch();
+    layout->addLayout(statsRow);
+
+    m_gopIntervalLabel = new QLabel("GOP 间隔: 等待数据...", m_naluTimelineWidget);
+    m_gopIntervalLabel->setStyleSheet("font-size: 11px; color: #666; padding: 2px 0;");
+    layout->addWidget(m_gopIntervalLabel);
 
     m_metadataLabel = new QLabel("流格式详情: 等待解析...", m_naluTimelineWidget);
-    m_metadataLabel->setStyleSheet("font-size: 12px; color: #0078D4; background: #F0F7FF; padding: 6px; border-radius: 4px; border: 1px solid #CDE6FF; margin: 4px 0;");
+    m_metadataLabel->setStyleSheet("font-size: 12px; color: #0078D4; background: #F0F7FF; padding: 6px; border-radius: 4px; border: 1px solid #CDE6FF; margin: 2px 0;");
     layout->addWidget(m_metadataLabel);
 
     m_lossDetailsLabel = new QLabel("传输质量: 等待分析...", m_naluTimelineWidget);
-    m_lossDetailsLabel->setStyleSheet("font-size: 12px; color: #D13438; background: #FFF4F4; padding: 6px; border-radius: 4px; border: 1px solid #FFD8D8; margin: 4px 0;");
+    m_lossDetailsLabel->setStyleSheet("font-size: 12px; color: #D13438; background: #FFF4F4; padding: 6px; border-radius: 4px; border: 1px solid #FFD8D8; margin: 2px 0;");
     layout->addWidget(m_lossDetailsLabel);
 
     // GOP color bar — each frame is a colored block
@@ -1392,7 +1494,7 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     legendBar->addStretch();
     layout->addLayout(legendBar);
 
-    // Key events table (only IDR, SPS, PPS, VPS, SEI)
+    // Key events table (only IDR, SPS, PPS, VPS)
     auto* tableLabel = new QLabel("关键帧事件 (IDR / SPS / PPS / VPS)", m_naluTimelineWidget);
     tableLabel->setStyleSheet("font-size: 12px; font-weight: bold; color: #444; margin-top: 6px;");
     layout->addWidget(tableLabel);
@@ -1412,6 +1514,16 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     m_naluBatchTimer->setInterval(200);
     connect(m_naluBatchTimer, &QTimer::timeout, this, &RTSPAnalysisPage::onNaluBatchTimeout);
     m_naluBatchTimer->start();
+
+    // Periodic update timer for heavy UI operations (scores, sequence diagram)
+    // These must NOT be called on every signal - they are too expensive
+    m_periodicUpdateTimer = new QTimer(this);
+    m_periodicUpdateTimer->setInterval(2000);
+    connect(m_periodicUpdateTimer, &QTimer::timeout, this, [this]() {
+        updateScores();
+        updateSequenceDiagram();
+    });
+    m_periodicUpdateTimer->start();
 }
 
 void RTSPAnalysisPage::updateGopBar()
@@ -1766,7 +1878,7 @@ void RTSPAnalysisPage::applyModernStyle()
 
 void RTSPAnalysisPage::updateScores()
 {
-    if (!m_analyzer || !m_complianceScorer || !m_transportScorer) return;
+    if (!m_analyzer || !m_complianceScorer || !m_transportScorer || !m_codecScorer) return;
 
     QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
     SDPInfo sdpInfo = m_analyzer->getSDPInfo();
@@ -1778,8 +1890,12 @@ void RTSPAnalysisPage::updateScores()
     // 2. Update Transport Health Score
     TransportHealthScore transport = m_transportScorer->calculateScore(m_qosSamples);
 
-    // 3. Calculate overall weighted score
-    double overallScore = (compliance.overallScore + transport.overallScore) / 2.0;
+    // 3. Update Codec Health Score
+    // Note: Using m_gopHistory for recent NALU analysis as m_naluRecords was not defined in header
+    CodecScore codec = m_codecScorer->calculateScore(m_gopHistory, m_analyzer->getGopMetrics(), sdpInfo);
+
+    // 4. Calculate overall weighted score (simple average of three dimensions)
+    double overallScore = (compliance.overallScore + transport.overallScore + codec.overallScore) / 3.0;
 
     // Update UI
     m_overallScoreLabel->setText(QString::number(overallScore, 'f', 1));
@@ -1837,6 +1953,33 @@ void RTSPAnalysisPage::updateScores()
         case ConfidenceLevel::LevelC: confidenceStr += "Level C (低 - 数据不足)"; break;
     }
     m_transportConfidenceLabel->setText(confidenceStr);
+
+    // Codec UI
+    if (m_codecScoreLabel) {
+        m_codecScoreLabel->setText(QString("GOP稳定: %1 | I/P比例: %2")
+            .arg(QString::number(codec.gopStability, 'f', 0))
+            .arg(QString::number(codec.iFrameRatioScore, 'f', 0)));
+        
+        if (m_codecScoreLabel2) {
+            m_codecScoreLabel2->setText(QString("NALU合规: %1 | 时序: %2")
+                .arg(QString::number(codec.naluCompliance, 'f', 0))
+                .arg(QString::number(codec.timingSmoothness, 'f', 0)));
+        }
+
+        QString modeStr;
+        switch (codec.transmissionMode) {
+            case ParameterSetMode::InBand: modeStr = "带内 (In-Band)"; break;
+            case ParameterSetMode::OutOfBand: modeStr = "带外 (Out-of-Band/SDP)"; break;
+            case ParameterSetMode::Hybrid: modeStr = "混合 (Hybrid)"; break;
+            default: modeStr = "未知 (Unknown)"; break;
+        }
+
+        m_codecDetailsLabel->setText(QString("详情: 模式 %1 | 平均GOP %2ms | I/P比 %3x | 缺失SPS/PPS: %4")
+            .arg(modeStr)
+            .arg(QString::number(codec.avgGopSize, 'f', 0))
+            .arg(QString::number(codec.iToPRatio, 'f', 1))
+            .arg(codec.missingSpsPpsCount));
+    }
 }
 
 bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)

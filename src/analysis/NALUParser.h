@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QVector>
+#include <QMetaType>
 #include <cstdint>
 
 namespace nccs {
@@ -53,3 +54,5 @@ private:
 };
 
 } // namespace nccs
+
+Q_DECLARE_METATYPE(nccs::NALUInfo)

@@ -15,11 +15,13 @@ QString ReportExporterMd::exportReport(const QString& targetUrl,
                                       const QVector<Anomaly>& anomalies,
                                       const ComplianceScore& complianceScore,
                                       const TransportHealthScore& transportScore,
-                                      const QVector<NALUInfo>& naluRecords)
+                                      const QVector<NALUInfo>& naluRecords,
+                                      const CodecScore& codecScore)
 {
     QString report;
     report += generateHeader(targetUrl);
     report += generateComplianceSection(complianceScore, transportScore);
+    report += generateCodecSection(codecScore);
     report += generateSignalingSequence(signalingRecords);
     report += generateNaluTimeline(naluRecords);
     report += generateSDPSection(sdpInfo);
@@ -74,6 +76,23 @@ QString ReportExporterMd::generateComplianceSection(const ComplianceScore& compl
     section += QString("- **Average Jitter:** %1 ms\n").arg(transport.jitterMs, 0, 'f', 2);
     section += QString("- **Average RTT:** %1 ms\n\n").arg(transport.rttMs, 0, 'f', 1);
 
+    return section;
+}
+
+QString ReportExporterMd::generateCodecSection(const CodecScore& codec)
+{
+    QString section = "### 1.3 Codec Health (Video Content)\n";
+    section += QString("| Metric | Score | Detail |\n");
+    section += QString("| :--- | :--- | :--- |\n");
+    section += QString("| **Codec Overall Score** | **%1** | - |\n").arg(codec.overallScore, 0, 'f', 1);
+    section += QString("| GOP Stability | %1 | Avg Length: %2ms |\n").arg(codec.gopStability, 0, 'f', 1).arg(codec.avgGopSize, 0, 'f', 0);
+    section += QString("| I/P Size Ratio | %1 | Ratio: %2x |\n").arg(codec.iFrameRatioScore, 0, 'f', 1).arg(codec.iToPRatio, 0, 'f', 1);
+    section += QString("| NALU Compliance | %1 | Missing SPS/PPS: %2 |\n").arg(codec.naluCompliance, 0, 'f', 1).arg(codec.missingSpsPpsCount);
+    section += "\n";
+
+    if (codec.overallScore < 70) {
+        section += "> **[Expert Insight]** Low codec score detected. This usually indicates encoder instability or scene change detection being too aggressive, causing bursty bitrates.\n\n";
+    }
     return section;
 }
 

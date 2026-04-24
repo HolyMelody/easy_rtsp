@@ -1,5 +1,10 @@
 # Build directories
 build/
+!build/Release/
+!build/Release/rtsp_analyzer.log
+!build/Release/rtsp_analyzer_debug.log
+!build/Release/startup_out.log
+!build/Release/startup_error.log
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
@@ -58,7 +63,7 @@ swresample-*.dll
 
 # Project Third Party (Compiled)
 /src/third_party/lib/
-!/src/third_party/README.md
 
 # Analysis Reports
-/rtsp_analysis_*.md
+# rtsp_analysis_*.md
+# rtsp_analyzer.log
