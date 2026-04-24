@@ -2,6 +2,8 @@
 #include <QDebug>
 #include <QFileInfo>
 #include <QNetworkAddressEntry>
+#include <QCoreApplication>
+#include <QVariant>
 
 namespace nccs {
 
@@ -16,6 +18,40 @@ TSharkProcess::TSharkProcess(QObject* parent)
             this, &TSharkProcess::onReadyReadStandardOutput);
     connect(m_process, &QProcess::readyReadStandardError,
             this, &TSharkProcess::onReadyReadStandardError);
+
+    // Phase 1 Batching Setup
+    int interval = qApp->property("expert.batch.interval_ms").toInt();
+    if (interval <= 0) interval = 80;
+    m_batchTimer.setInterval(interval);
+    m_batchTimer.setTimerType(Qt::CoarseTimer);
+    connect(&m_batchTimer, &QTimer::timeout, this, &TSharkProcess::flushPending);
+
+    if (qApp->property("expert.batch.enabled").toBool()) {
+        m_batchTimer.start();
+    }
+}
+
+void TSharkProcess::setBatchInterval(int ms)
+{
+    m_batchTimer.setInterval(ms);
+}
+
+void TSharkProcess::flushPending()
+{
+    QVector<TSharkPacket> batch;
+    {
+        QMutexLocker locker(&m_pendingMutex);
+        batch.swap(m_pendingPackets);
+    }
+    if (!batch.isEmpty()) {
+        emit packetsReceivedBatch(batch);
+    }
+    // Periodic performance logging (sampled)
+    static int logCounter = 0;
+    if (++logCounter % 10 == 0) {
+        qDebug() << "[PERF][P1] flush batchSize=" << batch.size()
+                 << "drop=" << m_dropCount;
+    }
 }
 
 void TSharkProcess::setTSharkPath(const QString& path)
@@ -62,6 +98,7 @@ bool TSharkProcess::analyzePcap(const QString& filePath, const QString& filter)
 void TSharkProcess::cacheInterfaceList()
 {
     m_ifaceMacToIndex.clear();
+    m_interfaceList.clear();
     if (m_tsharkPath.isEmpty()) return;
 
     QProcess listProc;
@@ -71,12 +108,19 @@ void TSharkProcess::cacheInterfaceList()
         return;
     }
 
-    QString output = QString::fromLocal8Bit(listProc.readAllStandardOutput());
-    int lineNum = 0;
+    QByteArray rawOutput = listProc.readAllStandardOutput();
+    QString output = QString::fromLocal8Bit(rawOutput);
+    
+    // Fallback: If local8bit results in common broken characters, try UTF-8
+    if (output.contains("\uFFFD")) {
+        output = QString::fromUtf8(rawOutput);
+    }
+    
     for (const QString& line : output.split('\n')) {
-        lineNum++;
         QString trimmed = line.trimmed();
         if (trimmed.isEmpty()) continue;
+        
+        m_interfaceList.append(trimmed);
 
         // Format: "5. \Device\NPF_{D8B484FE-...} (WLAN)"
         // Extract index (number before dot)
@@ -176,15 +220,24 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
     return QString();
 }
 
-bool TSharkProcess::startLiveCapture(const QString& interface, const QString& filter)
+bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString& filter)
 {
     stopCapture();
+    
+    // Ensure process is really stopped before restarting
+    if (m_process->state() != QProcess::NotRunning) {
+        if (!m_process->waitForFinished(1000)) {
+            m_process->kill();
+            m_process->waitForFinished(500);
+        }
+    }
+    
     m_isLiveCapture = true;
     m_outputBuffer.clear();
     m_liveLineBuffer.clear();
 
     QStringList arguments;
-    QString iface = interface.trimmed();
+    QString iface = interfaceName.trimmed();
     if (iface.isEmpty()) {
         // Fallback: interface index "1" (may be wrong, but better than nothing)
         iface = "1";
@@ -196,6 +249,11 @@ bool TSharkProcess::startLiveCapture(const QString& interface, const QString& fi
     
     // For live JSON, we use -l (line-buffered) and EK format for performance
     arguments << "-l" << "-T" << "ek"; 
+    
+    // Force dissection of RTSP and RTP even on non-standard ports
+    arguments << "-d" << "tcp.port==554,rtsp"
+              << "-d" << "udp.port==1000-65535,rtp";
+
     arguments << "-e" << "frame.number"
               << "-e" << "frame.time_relative"
               << "-e" << "frame.protocols"
@@ -253,10 +311,19 @@ void TSharkProcess::onReadyReadStandardOutput()
             }
 
             TSharkPacket pkt = parseSingleJsonObj(doc.object());
-            qDebug() << "[TShark] Parsed packet frame#" << pkt.frameNumber
-                     << "proto:" << pkt.protocol << "src:" << pkt.source;
             if (pkt.frameNumber > 0) {
-                emit packetReceived(pkt);
+                if (qApp->property("expert.batch.enabled").toBool()) {
+                    QMutexLocker locker(&m_pendingMutex);
+                    m_pendingPackets.append(pkt);
+                    int maxPending = qApp->property("expert.batch.max_pending_packets").toInt();
+                    if (maxPending <= 0) maxPending = 20000;
+                    while (m_pendingPackets.size() > maxPending) {
+                        m_pendingPackets.removeFirst();
+                        ++m_dropCount;
+                    }
+                } else {
+                    emit packetReceived(pkt);
+                }
             }
         }
     } else {
@@ -330,7 +397,22 @@ TSharkPacket TSharkProcess::parseSingleJsonObj(const QJsonObject& obj)
     pkt.protocol = getFirst(layers.value("frame_protocols"));
     pkt.source = getFirst(layers.value("ip_src"));
     pkt.destination = getFirst(layers.value("ip_dst"));
-    pkt.info = getFirst(layers.value("_ws_col_Info"));
+    
+    // TShark EK format often maps _ws.col.Info to _ws_col_info (lowercase) or _ws_col_Info
+    if (layers.contains("_ws_col_Info")) {
+        pkt.info = getFirst(layers.value("_ws_col_Info"));
+    } else if (layers.contains("_ws_col_info")) {
+        pkt.info = getFirst(layers.value("_ws_col_info"));
+    } else {
+        // Fallback: try to find any key containing "info"
+        for (const QString& key : layers.keys()) {
+            if (key.contains("info", Qt::CaseInsensitive)) {
+                pkt.info = getFirst(layers.value(key));
+                break;
+            }
+        }
+    }
+    
     pkt.rawDetails = layers;
 
     return pkt;

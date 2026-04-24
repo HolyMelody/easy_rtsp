@@ -7,6 +7,9 @@
 #include <QJsonDocument>
 #include <QObject>
 #include <QVector>
+#include <QMap>
+#include <QTimer>
+#include <QMutex>
 #include <QNetworkInterface>
 
 namespace nccs {
@@ -34,9 +37,11 @@ public:
     bool analyzePcap(const QString& filePath, const QString& filter = "");
     
     // Live capture (Phase 3 Enhancement)
-    bool startLiveCapture(const QString& interface, const QString& filter = "");
+    bool startLiveCapture(const QString& interfaceName, const QString& filter = "");
     void stopCapture();
     bool isRunning() const;
+
+    void setBatchInterval(int ms);
 
     // Auto-detect the capture interface for a given target host IP
     // Returns tshark interface index (e.g. "5") or empty if not found
@@ -45,10 +50,12 @@ public:
 
     // Cache tshark -D output for interface lookup
     void cacheInterfaceList();
+    QStringList getInterfaceList() const { return m_interfaceList; }
     QMap<QString, QString> m_ifaceMacToIndex; // MAC (lower, no colons) -> tshark index
 
 signals:
     void packetReceived(const TSharkPacket& packet);
+    void packetsReceivedBatch(const QVector<TSharkPacket>& packets);
     void analysisFinished(const QVector<TSharkPacket>& packets);
     void errorOccurred(const QString& error);
     void progressUpdated(int percentage);
@@ -67,6 +74,13 @@ private:
     
     TSharkPacket parseSingleJsonObj(const QJsonObject& obj);
     QVector<TSharkPacket> parseJsonArray(const QByteArray& data);
+
+    QStringList m_interfaceList;
+    void flushPending();
+    QVector<TSharkPacket> m_pendingPackets;
+    QMutex m_pendingMutex;
+    QTimer m_batchTimer;
+    quint64 m_dropCount = 0;
 };
 
 } // namespace nccs

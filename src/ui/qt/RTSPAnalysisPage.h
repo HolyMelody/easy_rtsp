@@ -17,6 +17,9 @@
 #include <QTextEdit>
 #include <QScrollArea>
 #include <QTimer>
+#include <QStackedWidget>
+#include <QComboBox>
+#include <QCheckBox>
 #include <memory>
 #include "analysis/RTSPDataModels.h"
 #include "analysis/NALUParser.h"
@@ -100,7 +103,14 @@ private slots:
     void onNaluBatchTimeout();
     void onNaluAutoScrollToggled();
     void checkNaluAutoScrollState();
+    void onNaluTabChanged(int index);
     void updateGopBar();
+    void onTsharkPacketsBatchReceived(const QVector<TSharkPacket>& packets);
+    void onInitExpertMode();
+    void onExpertCaptureToggled();
+    void onExpertFreezeToggled();
+    void onExpertAutoScrollToggled();
+    void onExpertFilterChanged();
 
 private:
     void setupUi();
@@ -120,6 +130,7 @@ private:
     
     // UI Helpers
     void addExpertPacketToTable(const TSharkPacket& pkt);
+    void applyExpertFilters();
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);
     void updateQoSDisplay(const RTPStats& stats);
@@ -130,9 +141,14 @@ private:
     
     // Scoring
     void updateScores();
+    void enterSilentMode();
+    void exitSilentMode();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void changeEvent(QEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     // Environment check
@@ -160,6 +176,24 @@ private:
     QWidget* m_qosChartsWidget;
     QWidget* m_scoreDashboardWidget;
     QWidget* m_expertAnalysisWidget;
+    QStackedWidget* m_expertStackedWidget;
+    QWidget* m_expertPlaceholderPage;
+    QWidget* m_expertActivePage;
+    
+    // Expert Control Bar
+    QComboBox* m_ifaceSelector;
+    QPushButton* m_initExpertBtn;
+    QPushButton* m_startCaptureBtn;
+    QPushButton* m_freezeBtn;
+    QCheckBox* m_autoScrollCheck;
+    QProgressBar* m_expertProgressBar;
+
+    // Expert Filters
+    QLineEdit* m_filterProtocol;
+    QLineEdit* m_filterSrc;
+    QLineEdit* m_filterDst;
+    QLineEdit* m_filterInfo;
+
     QWidget* m_naluTimelineWidget;
     
     // Signaling record table
@@ -240,6 +274,9 @@ private:
     
     // Session state
     bool m_isAnalyzing;
+    bool m_silentMode = false;
+    bool m_renderFrozen = false;
+    bool m_isExpertCapturing = false;
 };
 
 } // namespace nccs

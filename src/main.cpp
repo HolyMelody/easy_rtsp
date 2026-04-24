@@ -16,6 +16,7 @@
 #endif
 
 #include "ui/qt/RTSPAnalysisPage.h"
+#include "infrastructure/network/TSharkProcess.h"
 #include "analysis/RTSPDataModels.h"
 #include "analysis/NALUParser.h"
 
@@ -84,6 +85,8 @@ int main(int argc, char* argv[])
     qRegisterMetaType<nccs::NALUInfo>("nccs::NALUInfo");
     qRegisterMetaType<nccs::StreamMetadata>("nccs::StreamMetadata");
     qRegisterMetaType<nccs::SignalingRecord>("nccs::SignalingRecord");
+    qRegisterMetaType<nccs::TSharkPacket>("nccs::TSharkPacket");
+    qRegisterMetaType<QVector<nccs::TSharkPacket>>("QVector<nccs::TSharkPacket>");
 
     QCommandLineParser parser;
     parser.setApplicationDescription("RTSP Protocol Analyzer");
@@ -91,7 +94,41 @@ int main(int argc, char* argv[])
     parser.addVersionOption();
     QCommandLineOption urlOption(QStringList() << "u" << "url", "RTSP URL to auto-start", "url");
     parser.addOption(urlOption);
+
+    // Phase 1 Performance Optimization Options
+    parser.addOption({ "expert-batch-enabled", "Enable expert mode batching", "bool", "true" });
+    parser.addOption({ "expert-batch-interval-ms", "Expert mode batch interval in ms", "ms", "80" });
+    parser.addOption({ "expert-batch-max-pending", "Max pending packets before dropping", "count", "20000" });
+    parser.addOption({ "expert-batch-drop-policy", "Drop policy (drop_oldest/drop_newest)", "policy", "drop_oldest" });
+    parser.addOption({ "expert-model-enabled", "Enable QAbstractTableModel implementation (Phase 2)", "bool", "false" });
+    parser.addOption({ "expert-anomaly-enabled", "Enable anomaly detection", "bool", "false" });
+    parser.addOption({ "expert-anomaly-reorder-window", "Anomaly reorder window", "window", "0" });
+    parser.addOption({ "expert-silent-enabled", "Enable silent mode when backgrounded", "bool", "true" });
+    parser.addOption({ "expert-silent-flush-interval-ms", "Silent mode flush interval in ms", "ms", "1000" });
+
     parser.process(app);
+
+    // Set properties for other modules to read
+    auto setProperty = [&](const QString& arg, const QString& prop, QVariant::Type type, QVariant defaultValue) {
+        if (parser.isSet(arg)) {
+            QString val = parser.value(arg);
+            if (type == QVariant::Bool) app.setProperty(prop.toUtf8().constData(), val.toLower() == "true" || val == "1");
+            else if (type == QVariant::Int) app.setProperty(prop.toUtf8().constData(), val.toInt());
+            else app.setProperty(prop.toUtf8().constData(), val);
+        } else {
+            app.setProperty(prop.toUtf8().constData(), defaultValue);
+        }
+    };
+
+    setProperty("expert-batch-enabled", "expert.batch.enabled", QVariant::Bool, true);
+    setProperty("expert-batch-interval-ms", "expert.batch.interval_ms", QVariant::Int, 80);
+    setProperty("expert-batch-max-pending", "expert.batch.max_pending_packets", QVariant::Int, 20000);
+    setProperty("expert-batch-drop-policy", "expert.batch.drop_policy", QVariant::String, "drop_oldest");
+    setProperty("expert-model-enabled", "expert.model.enabled", QVariant::Bool, false);
+    setProperty("expert-anomaly-enabled", "expert.anomaly.enabled", QVariant::Bool, false);
+    setProperty("expert-anomaly-reorder-window", "expert.anomaly.reorder_window", QVariant::Int, 0);
+    setProperty("expert-silent-enabled", "expert.silent.enabled", QVariant::Bool, true);
+    setProperty("expert-silent-flush-interval-ms", "expert.silent.flush_interval_ms", QVariant::Int, 1000);
 
     // Enable qDebug output to console
     QLoggingCategory::setFilterRules("*.debug=true;qt.*.debug=false");
