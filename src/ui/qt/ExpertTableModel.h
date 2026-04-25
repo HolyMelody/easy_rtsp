@@ -2,19 +2,25 @@
 
 #include <QAbstractTableModel>
 #include <QVector>
+#include <QTimer>
+#include <QColor>
 #include "analysis/RTSPDataModels.h"
+#include "analysis/PacketIndexManager.h"
 
 namespace nccs {
 
 /**
  * @brief High-performance model for virtualized packet list.
- * Only stores lightweight PacketSummary indices.
+ * Connects to PacketIndexManager and uses batch updates.
  */
 class ExpertTableModel : public QAbstractTableModel {
     Q_OBJECT
 
 public:
     explicit ExpertTableModel(QObject* parent = nullptr);
+    ~ExpertTableModel();
+
+    void setManager(PacketIndexManager* manager);
 
     // Basic Model API
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
@@ -22,17 +28,21 @@ public:
     QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
 
-    // Data management
-    void addPacket(const PacketSummary& packet);
-    void setPackets(const QVector<PacketSummary>& packets);
-    void clear();
-    
     // Helper to get packet info for details request
     PacketSummary getPacket(int row) const;
 
+private slots:
+    void onPacketAdded(const PacketSummary& packet);
+    void onBufferCleared();
+    void processBatchUpdates();
+
 private:
-    QVector<PacketSummary> m_packets;
+    PacketIndexManager* m_manager = nullptr;
     QStringList m_headers;
+    
+    QTimer* m_batchTimer;
+    std::vector<PacketSummary> m_pendingPackets;
+    mutable std::mutex m_pendingMutex;
 };
 
 } // namespace nccs

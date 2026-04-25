@@ -21,6 +21,8 @@
     - 确保 `rowCount()` 直接映射到后端推送的索引总量。
 
 ## 3. UI 框架恢复与重构 (UI Framework)
+
+-   ** 可以参考git提交 之前的专家模式 加快开发进度 **
 - [ ] **[P1] 深度诊断 Tab 集成**：
     - 在 `RTSPAnalysisPage` 中新增 `setupDeepDiagnosisArea()`。
     - 使用 `QSplitter` 实现上（列表）下（详情+Hex）的三栏式布局。

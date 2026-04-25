@@ -1,18 +1,42 @@
 #include "ExpertTableModel.h"
 #include <QColor>
+#include <QBrush>
 
 namespace nccs {
 
 ExpertTableModel::ExpertTableModel(QObject* parent)
     : QAbstractTableModel(parent)
+    , m_batchTimer(new QTimer(this))
 {
     m_headers << "No." << "Time" << "Source" << "Destination" << "Protocol" << "Length" << "Info";
+    
+    m_batchTimer->setInterval(33); // ~30Hz
+    connect(m_batchTimer, &QTimer::timeout, this, &ExpertTableModel::processBatchUpdates);
+    m_batchTimer->start();
+}
+
+ExpertTableModel::~ExpertTableModel()
+{
+}
+
+void ExpertTableModel::setManager(PacketIndexManager* manager)
+{
+    if (m_manager) {
+        disconnect(m_manager, nullptr, this, nullptr);
+    }
+    m_manager = manager;
+    if (m_manager) {
+        connect(m_manager, &PacketIndexManager::packetAdded, this, &ExpertTableModel::onPacketAdded);
+        connect(m_manager, &PacketIndexManager::bufferCleared, this, &ExpertTableModel::onBufferCleared);
+    }
+    beginResetModel();
+    endResetModel();
 }
 
 int ExpertTableModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid()) return 0;
-    return m_packets.size();
+    return m_manager ? static_cast<int>(m_manager->count()) : 0;
 }
 
 int ExpertTableModel::columnCount(const QModelIndex& parent) const
@@ -23,10 +47,10 @@ int ExpertTableModel::columnCount(const QModelIndex& parent) const
 
 QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
 {
-    if (!index.isValid() || index.row() >= m_packets.size())
+    if (!index.isValid() || !m_manager || index.row() >= static_cast<int>(m_manager->count()))
         return QVariant();
 
-    const auto& pkt = m_packets.at(index.row());
+    PacketSummary pkt = m_manager->getAt(index.row());
 
     if (role == Qt::DisplayRole) {
         switch (index.column()) {
@@ -61,32 +85,58 @@ QVariant ExpertTableModel::headerData(int section, Qt::Orientation orientation, 
     return QVariant();
 }
 
-void ExpertTableModel::addPacket(const PacketSummary& packet)
+void ExpertTableModel::onPacketAdded(const PacketSummary& packet)
 {
-    beginInsertRows(QModelIndex(), m_packets.size(), m_packets.size());
-    m_packets.append(packet);
-    endInsertRows();
+    std::lock_guard<std::mutex> lock(m_pendingMutex);
+    m_pendingPackets.push_back(packet);
 }
 
-void ExpertTableModel::setPackets(const QVector<PacketSummary>& packets)
+void ExpertTableModel::onBufferCleared()
 {
+    {
+        std::lock_guard<std::mutex> lock(m_pendingMutex);
+        m_pendingPackets.clear();
+    }
     beginResetModel();
-    m_packets = packets;
     endResetModel();
 }
 
-void ExpertTableModel::clear()
+void ExpertTableModel::processBatchUpdates()
 {
-    beginResetModel();
-    m_packets.clear();
-    endResetModel();
+    std::vector<PacketSummary> batch;
+    {
+        std::lock_guard<std::mutex> lock(m_pendingMutex);
+        if (m_pendingPackets.empty()) return;
+        batch.swap(m_pendingPackets);
+    }
+
+    if (!m_manager) return;
+
+    // For large updates, or if we overflowed, just reset the model
+    // Otherwise, use beginInsertRows for smoother UI
+    if (batch.size() > 100) {
+        beginResetModel();
+        endResetModel();
+    } else {
+        int currentCount = static_cast<int>(m_manager->count());
+        int startRow = currentCount - static_cast<int>(batch.size());
+        int endRow = currentCount - 1;
+        
+        if (startRow >= 0 && endRow >= startRow) {
+            beginInsertRows(QModelIndex(), startRow, endRow);
+            endInsertRows();
+        } else {
+            beginResetModel();
+            endResetModel();
+        }
+    }
 }
 
 PacketSummary ExpertTableModel::getPacket(int row) const
 {
-    if (row < 0 || row >= m_packets.size())
+    if (!m_manager || row < 0 || row >= static_cast<int>(m_manager->count()))
         return PacketSummary();
-    return m_packets.at(row);
+    return m_manager->getAt(row);
 }
 
 } // namespace nccs

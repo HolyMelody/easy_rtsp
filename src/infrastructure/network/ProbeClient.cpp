@@ -1,5 +1,7 @@
 #include "ProbeClient.h"
+#include "common/Types.h"
 #include <QDataStream>
+#include <QDateTime>
 
 namespace nccs {
 
@@ -40,6 +42,19 @@ void ProbeClient::connectToProbe(const QString& host, quint16 port)
     m_socket->connectToHost(host, port);
 }
 
+void ProbeClient::sendSubscribeDiagnosis()
+{
+    if (!isConnected()) return;
+
+    QByteArray block;
+    QDataStream out(&block, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_0);
+
+    out << (quint32)sizeof(quint32) << (quint32)ProbeMessageType::SUBSCRIBE_DIAGNOSIS;
+    m_socket->write(block);
+    emit logMessage("Sent SUBSCRIBE_DIAGNOSIS", "CMD");
+}
+
 void ProbeClient::disconnectFromProbe()
 {
     m_socket->disconnectFromHost();
@@ -61,7 +76,7 @@ void ProbeClient::sendStartCapture(const QString& url)
     out.setVersion(QDataStream::Qt_6_0);
 
     // Header placeholder
-    out << (quint32)0 << (quint32)1; // Type 1: Start Capture
+    out << (quint32)0 << (quint32)ProbeMessageType::START_CAPTURE;
     out << url;
 
     // Update size
@@ -80,7 +95,7 @@ void ProbeClient::sendStopCapture()
     QDataStream out(&block, QIODevice::WriteOnly);
     out.setVersion(QDataStream::Qt_6_0);
 
-    out << (quint32)sizeof(quint32) << (quint32)2; // Type 2: Stop Capture
+    out << (quint32)sizeof(quint32) << (quint32)ProbeMessageType::STOP_CAPTURE;
     m_socket->write(block);
     emit logMessage("Sent STOP_CAPTURE", "CMD");
 }
@@ -93,7 +108,7 @@ void ProbeClient::requestPacketDetail(uint64_t frameNumber)
     QDataStream out(&block, QIODevice::WriteOnly);
     out.setVersion(QDataStream::Qt_6_0);
 
-    out << (quint32)0 << (quint32)3; // Type 3: Get Detail
+    out << (quint32)0 << (quint32)ProbeMessageType::GET_DETAIL;
     out << (quint64)frameNumber;
 
     out.device()->seek(0);
@@ -135,32 +150,35 @@ void ProbeClient::onReadyRead()
         quint32 type;
         in >> type;
 
-        switch (type) {
-            case 100: { // ProbeSummary
-                ProbeSummary summary;
-                in >> summary.timestampMs >> summary.pps >> summary.bitrateKbps 
-                   >> summary.packetLossRate >> summary.jitterMs >> summary.protocolDistribution;
-                emit summaryReceived(summary);
+        switch (static_cast<ProbeMessageType>(type)) {
+            case ProbeMessageType::HEARTBEAT_ACK: { // Heartbeat Ack
+                // emit logMessage("Heartbeat ACK received", "DEBUG");
                 break;
             }
-            case 101: { // PacketSummary
+            case ProbeMessageType::PACKET_INDEX: { // PacketSummary
                 PacketSummary pkt;
                 in >> pkt.frameNumber >> pkt.timestamp >> pkt.srcIp >> pkt.dstIp 
                    >> pkt.protocol >> pkt.length >> pkt.info;
                 emit packetSummaryReceived(pkt);
                 break;
             }
-            case 102: { // PacketDetail
+            case ProbeMessageType::PACKET_DETAIL: { // PacketDetail
                 uint64_t frameNum;
                 QString json;
                 in >> frameNum >> json;
                 emit packetDetailReceived(frameNum, json);
                 break;
             }
-            case 999: { // Heartbeat Ack
-                // emit logMessage("Heartbeat ACK received", "DEBUG");
+            case ProbeMessageType::MEDIA_INFO: { // MediaInfo
+                MediaStreamInfo info;
+                in >> info.codec >> info.width >> info.height >> info.fps 
+                   >> info.profile >> info.level >> info.extra;
+                emit mediaInfoReceived(info);
                 break;
             }
+            default:
+                emit logMessage(QString("Unknown message type: %1").arg(type), "WARN");
+                break;
         }
 
         nextBlockSize = 0;
@@ -182,7 +200,7 @@ void ProbeClient::sendHeartbeat()
     QDataStream out(&block, QIODevice::WriteOnly);
     out.setVersion(QDataStream::Qt_6_0);
 
-    out << (quint32)sizeof(quint32) << (quint32)0; // Type 0: Heartbeat
+    out << (quint32)sizeof(quint32) << (quint32)ProbeMessageType::HEARTBEAT;
     m_socket->write(block);
 }
 

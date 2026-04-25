@@ -22,6 +22,9 @@
 
 class QCustomPlot;
 class QCPGraph;
+class QTreeView;
+class QStandardItemModel;
+class QTextEdit;
 
 namespace nccs {
 
@@ -36,6 +39,8 @@ class SequenceDiagramWidget;
 class NativeFlowWidget;
 class ProbeClient;
 class ProtocolPieWidget;
+class ExpertTableModel;
+class PacketIndexManager;
 
 // High-performance custom widget for GOP visualization (Phase 1 Enhancement)
 class GopBarWidget : public QWidget {
@@ -119,6 +124,7 @@ private:
     void setupQoSCharts();
     void setupScoreDashboard();
     void setupNaluTimelineArea();
+    void setupDeepDiagnosisArea();
     void setupProbeManagementArea();
     void setupControlBar();
     void setupEnvironmentPanel();
@@ -169,6 +175,7 @@ private:
     QWidget* m_qosChartsWidget;
     QWidget* m_scoreDashboardWidget;
     QWidget* m_naluTimelineWidget;
+    QWidget* m_deepDiagnosisWidget;
     
     // Signaling record table
     QTableWidget* m_signalingTable;
@@ -259,6 +266,13 @@ private:
     int m_countRtsp = 0;
     int m_countRtcp = 0;
     int m_countOther = 0;
+
+    // Deep Diagnosis Center components
+    ExpertTableModel* m_expertModel = nullptr;
+    PacketIndexManager* m_packetManager = nullptr;
+    QTreeView* m_protocolTreeView = nullptr;
+    QStandardItemModel* m_protocolTreeModel = nullptr;
+    QTextEdit* m_hexViewContainer = nullptr;
 
     // Session state
     bool m_isAnalyzing;

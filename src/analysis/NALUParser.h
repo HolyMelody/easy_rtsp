@@ -5,28 +5,9 @@
 #include <QMetaType>
 #include <cstdint>
 
+#include "common/Types.h"
+
 namespace nccs {
-
-enum class NALUType {
-    Unknown,
-    SPS,
-    PPS,
-    VPS,
-    IDR,    // H.264: 5, H.265: 16-21
-    Slice,  // General slice
-    P_Slice,
-    B_Slice,
-    SEI,
-    Other
-};
-
-struct NALUInfo {
-    NALUType type = NALUType::Unknown;
-    QString typeName;
-    int size = 0;
-    qint64 timestampMs = 0;
-    bool isKeyFrame = false;
-};
 
 class NALUParser
 {

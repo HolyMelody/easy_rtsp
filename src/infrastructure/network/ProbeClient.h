@@ -4,6 +4,7 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <QQueue>
+#include "common/Types.h"
 #include "analysis/RTSPDataModels.h"
 
 namespace nccs {
@@ -20,6 +21,7 @@ public:
     ~ProbeClient();
 
     void connectToProbe(const QString& host = "127.0.0.1", quint16 port = 9999);
+    void sendSubscribeDiagnosis();
     void disconnectFromProbe();
     bool isConnected() const;
 
@@ -33,6 +35,7 @@ signals:
     void summaryReceived(const nccs::ProbeSummary& summary);
     void packetSummaryReceived(const nccs::PacketSummary& pktSummary);
     void packetDetailReceived(uint64_t frameNumber, const QString& json);
+    void mediaInfoReceived(const nccs::MediaStreamInfo& mediaInfo);
     void logMessage(const QString& msg, const QString& type = "INFO");
 
 private slots:

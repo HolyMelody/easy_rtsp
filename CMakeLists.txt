@@ -29,6 +29,7 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/ReportExporterJson.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/ReportExporterMd.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/NALUParser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/PacketIndexManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/logging/Logger.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/logging/FileLogger.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/HttpClient.cpp
