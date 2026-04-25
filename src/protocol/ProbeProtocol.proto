@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package nccs.protocol;
+
+// Hub -> Probe: 控制指令
+message ControlRequest {
+    enum Action {
+        START_CAPTURE = 0;
+        STOP_CAPTURE = 1;
+        GET_PACKET_DETAIL = 2;
+        HEARTBEAT = 3;
+    }
+    Action action = 1;
+    string rtsp_url = 2;       // 用于启动抓包时的过滤器
+    uint64 frame_number = 3;   // 用于 GET_PACKET_DETAIL
+}
+
+// Probe -> Hub: 实时性能摘要 (1Hz)
+message ProbeSummary {
+    uint32 pps = 1;            // 每秒包数
+    uint32 bps = 2;            // 每秒比特率
+    float packet_loss_rate = 3;
+    float jitter_ms = 4;
+    map<string, uint32> protocol_dist = 5; // 协议分布 (RTP, RTSP, RTCP, etc.)
+}
+
+// Probe -> Hub: 报文摘要 (用于填充虚拟表格)
+message PacketSummary {
+    uint64 frame_number = 1;
+    double timestamp = 2;
+    string src_ip = 3;
+    string dst_ip = 4;
+    string protocol = 5;
+    uint32 length = 6;
+    string info = 7;
+}
+
+// Probe -> Hub: 报文详细内容
+message PacketDetail {
+    uint64 frame_number = 1;
+    string raw_json = 2;       // TShark 解析的原始完整 JSON
+}
+
+// 顶层消息包装
+message ProbeMessage {
+    oneof content {
+        ControlRequest request = 1;
+        ProbeSummary summary = 2;
+        PacketSummary packet_summary = 3;
+        PacketDetail packet_detail = 4;
+    }
+}

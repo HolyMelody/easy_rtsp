@@ -35,6 +35,8 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/ConnectionMonitor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/SocketManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/TSharkProcess.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/TSharkParserWorker.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/ProbeClient.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/MemoryMonitor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/CPUMonitor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/HandleMonitor.cpp
@@ -44,6 +46,9 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/application/controllers/RTSPPlayerController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/VideoRenderWidget.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/NativeFlowWidget.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ProtocolPieWidget.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ExpertTableModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ModernMessageDialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/SequenceDiagramWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/qcustomplot/qcustomplot.cpp

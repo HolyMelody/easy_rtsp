@@ -72,6 +72,8 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
             m_hasReceivedRTCP = false;
             m_logBuffer.clear();
             m_waitingForSdpBody = false;
+            m_inRtspMessage = false;
+            m_currentRtspMessage.clear();
             m_cseqTimestamps.clear();
 
             setupFFmpegLogCallback();
@@ -230,37 +232,31 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
         }
         s_lastArrivalTime = now;
 
-        // 3. NALU & GOP Analysis
+    // 3. NALU & GOP Analysis
         NALUInfo nalu;
-        nalu.timestampMs = now - m_sessionStartTimeMs;
-        nalu.size = size;
-        nalu.isKeyFrame = isKeyFrame;
-        
-        // Use pictType to identify parameter sets if possible
-        // FFmpeg uses pictType for I, P, B. But SPS/PPS are often not signaled via pictType
-        // We'll rely on isKeyFrame being true for I-frames and potentially SPS/PPS
-        if (isKeyFrame) {
-            if (size < 100) {
-                nalu.type = NALUType::SPS; 
+        if (m_videoCodec == "h264" || m_videoCodec == "H264") {
+            // We don't have the raw payload here in recordFrameData (it's called from VideoRenderWidget)
+            // but we can infer basic type from pictType if parser is not available
+            nalu.timestampMs = now - m_sessionStartTimeMs;
+            nalu.size = size;
+            nalu.isKeyFrame = isKeyFrame;
+            if (isKeyFrame) {
+                nalu.type = (size < 1000) ? NALUType::SPS : NALUType::IDR;
             } else {
-                nalu.type = NALUType::IDR;
+                nalu.type = (pictType == 3) ? NALUType::B_Slice : NALUType::P_Slice;
             }
         } else {
-            nalu.type = (pictType == 3) ? NALUType::B_Slice : NALUType::P_Slice;
+            // Default inference
+            nalu.timestampMs = now - m_sessionStartTimeMs;
+            nalu.size = size;
+            nalu.isKeyFrame = isKeyFrame;
+            if (isKeyFrame) {
+                nalu.type = NALUType::IDR;
+            } else {
+                nalu.type = (pictType == 3) ? NALUType::B_Slice : NALUType::P_Slice;
+            }
         }
-
-        // Add this missing part to set typeName for UI
-        switch (nalu.type) {
-            case NALUType::IDR:   nalu.typeName = "IDR (Key)"; break;
-            case NALUType::SPS:   nalu.typeName = "SPS"; break;
-            case NALUType::PPS:   nalu.typeName = "PPS"; break;
-            case NALUType::VPS:   nalu.typeName = "VPS"; break;
-            case NALUType::SEI:   nalu.typeName = "SEI"; break;
-            case NALUType::Slice: nalu.typeName = "P/B Slice"; break;
-            case NALUType::P_Slice: nalu.typeName = "P-Slice"; break;
-            case NALUType::B_Slice: nalu.typeName = "B-Slice"; break;
-            default:              nalu.typeName = "Unknown"; break;
-        }
+        nalu.typeName = NALUParser::naluTypeToString(nalu.type);
         
         if (nalu.type == NALUType::IDR) {
             if (m_gopMetrics.lastIFrameTime > 0) {
@@ -293,13 +289,130 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
 void RTSPAnalyzerThread::drainFfmpegRtspLogs() {
     QVector<QPair<qint64, QByteArray>> local;
     { QMutexLocker locker(&m_ffmpegLogMutex); if (m_ffmpegLogQueue.isEmpty()) return; local = std::move(m_ffmpegLogQueue); m_ffmpegLogQueue.clear(); }
-    for (const auto& item : local) { processCompleteMessage(item.second, item.first); }
+
+    for (const auto& item : local) {
+        QByteArray line = item.second.trimmed();
+
+        // FFmpeg RTSP log lines look like: "[rtsp @ 0x...] Sending: OPTIONS rtsp://... RTSP/1.0"
+        // or "[rtsp @ 0x...] Incoming: RTSP/1.0 200 OK"
+        // Subsequent header lines: "CSeq: 1", "User-Agent: ..."
+        // Message ends with an empty line (after headers)
+
+        // Strip FFmpeg prefix: "[rtsp @ 0x...] Sending: " or "[rtsp @ 0x...] Incoming: "
+        int sendingIdx = line.indexOf("Sending:");
+        int incomingIdx = line.indexOf("Incoming:");
+        int replyIdx = line.indexOf("Incoming:\n");
+
+        // Strip FFmpeg prefix like "[rtsp @ 0x...]" for pattern matching
+        int bracketEnd = line.indexOf("] ");
+        QByteArray strippedLine = (bracketEnd >= 0) ? line.mid(bracketEnd + 2).trimmed() : line;
+
+        // Check if stripped line starts with a known RTSP method (bare request line)
+        static const QByteArray methods[] = {
+            "OPTIONS ", "DESCRIBE ", "SETUP ", "PLAY ", "PAUSE ",
+            "TEARDOWN ", "GET_PARAMETER ", "SET_PARAMETER ", "ANNOUNCE ", "RECORD "
+        };
+        bool isBareRequest = false;
+        for (const auto& m : methods) {
+            if (strippedLine.startsWith(m)) { isBareRequest = true; break; }
+        }
+        bool isBareResponse = strippedLine.startsWith("RTSP/");
+
+        if (sendingIdx >= 0) {
+            // Start of an outgoing RTSP request
+            if (m_inRtspMessage && !m_currentRtspMessage.isEmpty()) {
+                processCompleteMessage(m_currentRtspMessage, item.first);
+            }
+            m_inRtspMessage = true;
+            m_currentRtspMessage.clear();
+            // Extract the RTSP line after "Sending: " if present on same line
+            QByteArray rtspLine = line.mid(sendingIdx + 8).trimmed();
+            if (!rtspLine.isEmpty()) {
+                m_currentRtspMessage.append(rtspLine + "\r\n");
+            }
+        } else if (incomingIdx >= 0) {
+            // Start of an incoming RTSP response
+            if (m_inRtspMessage && !m_currentRtspMessage.isEmpty()) {
+                processCompleteMessage(m_currentRtspMessage, item.first);
+            }
+            m_inRtspMessage = true;
+            m_currentRtspMessage.clear();
+            // Extract the RTSP line after "Incoming: " if present on same line
+            QByteArray rtspLine = line.mid(incomingIdx + 9).trimmed();
+            if (!rtspLine.isEmpty()) {
+                m_currentRtspMessage.append(rtspLine + "\r\n");
+            }
+        } else if (isBareRequest) {
+            // Bare RTSP request line without "Sending:" prefix (e.g. keep-alive GET_PARAMETER)
+            if (m_inRtspMessage && !m_currentRtspMessage.isEmpty()) {
+                processCompleteMessage(m_currentRtspMessage, item.first);
+            }
+            m_inRtspMessage = true;
+            m_currentRtspMessage.clear();
+            m_currentRtspMessage.append(strippedLine + "\r\n");
+        } else if (isBareResponse) {
+            // Bare RTSP response line without "Incoming:" prefix
+            if (m_inRtspMessage && !m_currentRtspMessage.isEmpty()) {
+                processCompleteMessage(m_currentRtspMessage, item.first);
+            }
+            m_inRtspMessage = true;
+            m_currentRtspMessage.clear();
+            m_currentRtspMessage.append(strippedLine + "\r\n");
+        } else if (m_inRtspMessage) {
+            // Continuation header line or end of message
+            // Strip any FFmpeg prefix if present (e.g. "[rtsp @ 0x...]")
+            int bracketEnd2 = line.indexOf("] ");
+            QByteArray contentLine = (bracketEnd2 >= 0) ? line.mid(bracketEnd2 + 2).trimmed() : line;
+
+            if (contentLine.isEmpty()) {
+                // Empty line = end of RTSP headers
+                m_currentRtspMessage.append("\r\n");
+                processCompleteMessage(m_currentRtspMessage, item.first);
+                m_inRtspMessage = false;
+                m_currentRtspMessage.clear();
+            } else {
+                // If it's the first line and we haven't added anything yet, 
+                // it might be the RTSP/1.0 or METHOD line from the next log entry
+                if (m_currentRtspMessage.isEmpty() || contentLine.contains(':') || contentLine.startsWith("RTSP/")) {
+                    m_currentRtspMessage.append(contentLine + "\r\n");
+                }
+            }
+        } else if (!m_inRtspMessage && (strippedLine.contains("CSeq:") || strippedLine.contains("Session:"))) {
+            // Orphaned header line - FFmpeg didn't log the request/response line
+            // This happens with keep-alive GET_PARAMETER in some FFmpeg versions
+            qDebug() << "[RTSPAnalyzerThread] Orphaned header detected, synthesizing GET_PARAMETER:" << strippedLine;
+            m_inRtspMessage = true;
+            m_currentRtspMessage.clear();
+            // Synthesize a keep-alive GET_PARAMETER request line
+            m_currentRtspMessage.append("GET_PARAMETER rtsp://keepalive RTSP/1.0\r\n");
+            m_currentRtspMessage.append(strippedLine + "\r\n");
+        }
+        // Lines not matching any pattern are ignored (e.g. SDP body lines, debug info)
+    }
 }
 
 void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message, qint64 enqueueTimeMs) {
+    qDebug() << "[RTSPAnalyzerThread] processCompleteMessage raw:\n" << message;
     RTSPHeaderParser parser;
     SignalingRecord record = parser.parseMessage(message);
     record.timestampMs = (enqueueTimeMs > 0 ? enqueueTimeMs : QDateTime::currentMSecsSinceEpoch()) - m_sessionStartTimeMs;
+
+    // CSeq-based latency tracking
+    if (record.headers.contains("CSeq")) {
+        int cseq = record.headers["CSeq"].toInt();
+        if (record.statusCode == 0) {
+            // Request: record CSeq timestamp
+            m_cseqTimestamps[cseq] = enqueueTimeMs > 0 ? enqueueTimeMs : QDateTime::currentMSecsSinceEpoch();
+        } else {
+            // Response: compute latency from matching request
+            if (m_cseqTimestamps.contains(cseq)) {
+                qint64 now = enqueueTimeMs > 0 ? enqueueTimeMs : QDateTime::currentMSecsSinceEpoch();
+                record.latencyMs = now - m_cseqTimestamps[cseq];
+                m_cseqTimestamps.remove(cseq);
+            }
+        }
+    }
+
     {
         QMutexLocker locker(&m_mutex);
         m_signalingRecords.append(record);
@@ -321,7 +434,19 @@ void RTSPAnalyzerThread::setupFFmpegLogCallback() {
         RTSPAnalyzerThread* thread = g_ffmpegLogOwner.load();
         if (thread && level <= AV_LOG_TRACE) {
             char buf[4096]; vsnprintf(buf, sizeof(buf), fmt, vl);
-            if (strstr(buf, "RTSP") || strstr(buf, "SDP")) {
+            // Case-insensitive check for RTSP-related log lines
+            // FFmpeg uses "Sending:" and "Incoming:" for RTSP messages,
+            // plus header lines like "CSeq:", "Session:", "Transport:", etc.
+            QByteArray line(buf);
+            QByteArray lineLower = line.toLower();
+            bool isRtspRelated = lineLower.contains("rtsp") ||
+                                 lineLower.contains("sdp") ||
+                                 lineLower.contains("sending:") ||
+                                 lineLower.contains("incoming:") ||
+                                 line.contains("CSeq:") ||
+                                 line.contains("Session:") ||
+                                 line.contains("Transport:");
+            if (isRtspRelated) {
                 QMutexLocker locker(&thread->m_ffmpegLogMutex);
                 thread->m_ffmpegLogQueue.append({QDateTime::currentMSecsSinceEpoch(), QByteArray(buf)});
             }

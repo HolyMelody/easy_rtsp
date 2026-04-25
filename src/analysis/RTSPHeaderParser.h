@@ -50,6 +50,8 @@ private:
     int m_parseTimeoutMs;  // Default 5000ms
     bool m_didTimeout;
     QElapsedTimer m_parseTimer;
+
+    QString stripLogPrefix(const QString& line);
 };
 
 } // namespace nccs

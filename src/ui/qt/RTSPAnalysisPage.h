@@ -10,23 +10,18 @@
 #include <QTabWidget>
 #include <QSplitter>
 #include <QGroupBox>
-#include <QProgressBar>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QHeaderView>
 #include <QTextEdit>
 #include <QScrollArea>
 #include <QTimer>
-#include <QStackedWidget>
-#include <QComboBox>
-#include <QCheckBox>
 #include <memory>
 #include "analysis/RTSPDataModels.h"
 #include "analysis/NALUParser.h"
 
 class QCustomPlot;
 class QCPGraph;
-class QWebEngineView;
 
 namespace nccs {
 
@@ -38,6 +33,9 @@ class ComplianceScorer;
 class TransportHealthScorer;
 class CodecScorer;
 class SequenceDiagramWidget;
+class NativeFlowWidget;
+class ProbeClient;
+class ProtocolPieWidget;
 
 // High-performance custom widget for GOP visualization (Phase 1 Enhancement)
 class GopBarWidget : public QWidget {
@@ -85,9 +83,6 @@ private slots:
     void onPauseClicked();
     void onExportJson();
     void onExportMarkdown();
-    void onImportPcap();
-    void onTsharkPacketReceived(const TSharkPacket& packet);
-    void onTsharkAnalysisFinished(const QVector<TSharkPacket>& packets);
     
     // Analyzer slots
     void onSignalingRecordCaptured(const SignalingRecord& record);
@@ -105,13 +100,14 @@ private slots:
     void checkNaluAutoScrollState();
     void onNaluTabChanged(int index);
     void updateGopBar();
-    void onTsharkPacketsBatchReceived(const QVector<TSharkPacket>& packets);
-    void onInitExpertMode();
-    void onExpertCaptureToggled();
-    void onExpertFreezeToggled();
-    void onExpertAutoScrollToggled();
-    void onExportExpertCsv();
-    void onExpertFilterChanged();
+
+    // Probe/Linkage slots
+    void onToggleProbeLinkage(bool enabled);
+    void onProbeCommandRequested();
+    void onRefreshEnvironment();
+    void onProbeSummaryReceived(const nccs::ProbeSummary& summary);
+    void onProbeConnectionChanged(bool connected);
+    void onProbeLogMessage(const QString& msg, const QString& type);
 
 private:
     void setupUi();
@@ -122,16 +118,14 @@ private:
     void setupSDPTranslationView();
     void setupQoSCharts();
     void setupScoreDashboard();
-    void setupExpertAnalysisArea();
     void setupNaluTimelineArea();
+    void setupProbeManagementArea();
     void setupControlBar();
     void setupEnvironmentPanel();
     void updateEnvironmentStatus();
     void applyModernStyle();
     
     // UI Helpers
-    void addExpertPacketToTable(const TSharkPacket& pkt);
-    void applyExpertFilters();
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);
     void updateQoSDisplay(const RTPStats& stats);
@@ -169,33 +163,11 @@ private:
     // Analysis tabs
     QTabWidget* m_analysisTabs;
     QWidget* m_sequenceDiagramWidget;
-#ifdef QT_WEBENGINE_AVAILABLE
-    class QWebEngineView* m_sequenceView;
-#endif
+    NativeFlowWidget* m_nativeFlowWidget;
     QWidget* m_signalingViewWidget;
     QWidget* m_sdpTranslationWidget;
     QWidget* m_qosChartsWidget;
     QWidget* m_scoreDashboardWidget;
-    QWidget* m_expertAnalysisWidget;
-    QStackedWidget* m_expertStackedWidget;
-    QWidget* m_expertPlaceholderPage;
-    QWidget* m_expertActivePage;
-    
-    // Expert Control Bar
-    QComboBox* m_ifaceSelector;
-    QPushButton* m_initExpertBtn;
-    QPushButton* m_startCaptureBtn;
-    QPushButton* m_freezeBtn;
-    QCheckBox* m_autoScrollCheck;
-    QProgressBar* m_expertProgressBar;
-    QLabel* m_expertStatusLabel;
-
-    // Expert Filters
-    QLineEdit* m_filterProtocol;
-    QLineEdit* m_filterSrc;
-    QLineEdit* m_filterDst;
-    QLineEdit* m_filterInfo;
-
     QWidget* m_naluTimelineWidget;
     
     // Signaling record table
@@ -203,7 +175,6 @@ private:
     
     // NALU timeline view
     QTableWidget* m_naluTable;
-    QTableWidget* m_expertPacketTable;
     QPushButton* m_naluAutoScrollBtn;
     bool m_naluAutoScroll = true;
     QVector<NALUInfo> m_naluPendingQueue;
@@ -274,15 +245,24 @@ private:
     CodecScorer* m_codecScorer;
     QVector<RTPStats> m_qosSamples;  // Historical QoS samples for scoring
     
+    // Probe/Linkage
+    ProbeClient* m_probeClient = nullptr;
+    QWidget* m_probeManagementWidget = nullptr;
+    QLabel* m_probeConnectionStatus = nullptr;
+    QPushButton* m_probeLinkageToggle = nullptr;
+    QTextEdit* m_probeLogView = nullptr;
+    QPushButton* m_probeRefreshBtn = nullptr;
+    QLabel* m_probeSummaryLabel = nullptr;
+    ProtocolPieWidget* m_protocolPieWidget = nullptr;
+    // Protocol distribution counters from Probe
+    int m_countRtp = 0;
+    int m_countRtsp = 0;
+    int m_countRtcp = 0;
+    int m_countOther = 0;
+
     // Session state
     bool m_isAnalyzing;
     bool m_silentMode = false;
-    bool m_renderFrozen = false;
-    bool m_isExpertCapturing = false;
-    
-    int m_expertTotalPackets = 0;
-    int m_expertLossPackets = 0;
-    int m_expertDisorderPackets = 0;
 };
 
 } // namespace nccs

@@ -222,6 +222,31 @@ struct GOPMetrics {
     double timingScore = 100.0;   // Timing smoothness score (0-100)
 };
 
+// Summary data received from future RTSP-Expert-Probe (Phase 4 linkage hook)
+struct ProbeSummary {
+    qint64 timestampMs;
+    double pps;                // Packets Per Second
+    double bitrateKbps;        // Bitrate in Kbps
+    double packetLossRate;     // %
+    double jitterMs;
+    QMap<QString, double> protocolDistribution; // "RTP", "RTCP", "RTSP", "Other"
+    
+    // Anomaly flags
+    bool hasSignalingError = false;
+    bool hasHighLatency = false;
+};
+
+// Lightweight packet summary for virtualization (Phase 4)
+struct PacketSummary {
+    uint64_t frameNumber = 0;
+    double timestamp = 0.0;
+    QString srcIp;
+    QString dstIp;
+    QString protocol;
+    uint32_t length = 0;
+    QString info;
+};
+
 } // namespace nccs
 
 // Register types for Qt signal/slot cross-thread delivery
@@ -233,3 +258,5 @@ Q_DECLARE_METATYPE(nccs::CodecScore)
 Q_DECLARE_METATYPE(nccs::GOPMetrics)
 Q_DECLARE_METATYPE(nccs::SignalingRecord)
 Q_DECLARE_METATYPE(nccs::StreamMetadata)
+Q_DECLARE_METATYPE(nccs::ProbeSummary)
+Q_DECLARE_METATYPE(nccs::PacketSummary)

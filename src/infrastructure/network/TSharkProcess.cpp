@@ -1,4 +1,5 @@
 #include "TSharkProcess.h"
+#include "TSharkParserWorker.h"
 #include <QDebug>
 #include <QFileInfo>
 #include <QNetworkAddressEntry>
@@ -11,7 +12,33 @@ TSharkProcess::TSharkProcess(QObject* parent)
     : QObject(parent)
     , m_tsharkPath("tshark") // Default to PATH
     , m_process(new QProcess(this))
+    , m_worker(new TSharkParserWorker())
 {
+    // Initialize worker thread
+    m_worker->moveToThread(&m_workerThread);
+    
+    connect(&m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
+    connect(this, &TSharkProcess::dataReceivedForWorker, m_worker, &TSharkParserWorker::processData);
+    connect(this, &TSharkProcess::resetWorker, m_worker, &TSharkParserWorker::reset);
+    
+    // Connect worker's parsed packet signal
+    connect(m_worker, &TSharkParserWorker::packetParsed, this, [this](const TSharkPacket& pkt) {
+        if (qApp->property("expert.batch.enabled").toBool()) {
+            QMutexLocker locker(&m_pendingMutex);
+            m_pendingPackets.append(pkt);
+            int maxPending = qApp->property("expert.batch.max_pending_packets").toInt();
+            if (maxPending <= 0) maxPending = 20000;
+            while (m_pendingPackets.size() > maxPending) {
+                m_pendingPackets.removeFirst();
+                ++m_dropCount;
+            }
+        } else {
+            emit packetReceived(pkt);
+        }
+    });
+
+    m_workerThread.start();
+
     connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, &TSharkProcess::onProcessFinished);
     connect(m_process, &QProcess::readyReadStandardOutput,
@@ -41,6 +68,10 @@ void TSharkProcess::flushPending()
     QVector<TSharkPacket> batch;
     {
         QMutexLocker locker(&m_pendingMutex);
+        if (m_userStopped) {
+            m_pendingPackets.clear(); // Drop everything if stopped
+            return;
+        }
         batch.swap(m_pendingPackets);
     }
     if (!batch.isEmpty()) {
@@ -220,10 +251,15 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
     return QString();
 }
 
-bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString& filter)
+bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString& filter, const QString& savePath)
 {
+    m_pendingMutex.lock();
+    // m_rtpStates.clear(); // Removed, handled by worker
     m_pendingMutex.unlock();
-    m_rtpStates.clear();
+    
+    emit resetWorker();
+    
+    m_userStopped = false; // Reset flag for new capture
     
     // Ensure process is really stopped before restarting
     if (m_process->state() != QProcess::NotRunning) {
@@ -240,16 +276,34 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     QStringList arguments;
     QString iface = interfaceName.trimmed();
     if (iface.isEmpty()) {
-        // Fallback: interface index "1" (may be wrong, but better than nothing)
         iface = "1";
     }
     arguments << "-i" << iface;
     if (!filter.isEmpty()) {
-        arguments << "-f" << filter; // Capture filter (BPF)
+        arguments << "-f" << filter;
     }
     
-    // For live JSON, we use -l (line-buffered) and EK format for performance
-    arguments << "-l" << "-T" << "ek"; 
+    // Phase 3: Add dual output if savePath is provided
+    // Note: TShark cannot easily save to file AND output JSON to stdout in one command 
+    // without using pipes which are platform dependent. 
+    // We'll use the -w option for the main process if savePath is provided, 
+    // but then we lose stdout. 
+    // To solve this, we can use TShark's "dumpcap" style for saving and a second process for analysis,
+    // OR more simply for this tool, we'll continue using EK output and use -w if we only want pcap.
+    // ACTUALLY: We will use a more robust way: use -w and -P (print packets even when writing to file)
+    // -V (verbose) or -T (format) with -P
+    if (!savePath.isEmpty()) {
+        // TShark -w AND -T ek cannot coexist easily in one process stdout stream.
+        // We will use -w for saving, but we MUST ensure it doesn't break the JSON output.
+        // On Windows, the most reliable way to do both is to use -T ek and pipe to a file,
+        // but QProcess isn't a shell. 
+        // So we use -w for the file, and -P -T ek for the output.
+        arguments << "-w" << savePath;
+        arguments << "-P" << "-V" << "-T" << "ek"; 
+    } else {
+        // For live JSON, we use -l (line-buffered) and EK format for performance
+        arguments << "-l" << "-T" << "ek"; 
+    }
     
     // Force dissection of RTSP and RTP even on non-standard ports
     arguments << "-d" << "tcp.port==554,rtsp"
@@ -276,10 +330,14 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
 void TSharkProcess::stopCapture()
 {
     if (m_process->state() != QProcess::NotRunning) {
+        m_userStopped = true; 
+        
+        // ASYNC STOP: Don't wait in UI thread.
+        // TShark will flush and exit on its own.
         m_process->terminate();
-        if (!m_process->waitForFinished(3000)) {
-            m_process->kill();
-        }
+        
+        // We set a shorter timeout or just let it run until it finishes.
+        // If it still hasn't finished after a while, the next startLiveCapture will kill it.
     }
 }
 
@@ -292,43 +350,7 @@ void TSharkProcess::onReadyReadStandardOutput()
 {
     if (m_isLiveCapture) {
         QByteArray newData = m_process->readAllStandardOutput();
-        qDebug() << "[TShark] stdout received" << newData.size() << "bytes";
-        m_liveLineBuffer.append(newData);
-
-        int newlineIndex = -1;
-        while ((newlineIndex = m_liveLineBuffer.indexOf('\n')) >= 0) {
-            QByteArray line = m_liveLineBuffer.left(newlineIndex);
-            m_liveLineBuffer.remove(0, newlineIndex + 1);
-
-            line = line.trimmed();
-            if (line.isEmpty() || line.startsWith("{\"index\"")) {
-                continue;
-            }
-
-            QJsonParseError parseError{};
-            QJsonDocument doc = QJsonDocument::fromJson(line, &parseError);
-            if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-                qDebug() << "[TShark] JSON parse error:" << parseError.errorString()
-                         << "line:" << line.left(120);
-                continue;
-            }
-
-            TSharkPacket pkt = parseSingleJsonObj(doc.object());
-            if (pkt.frameNumber > 0) {
-                if (qApp->property("expert.batch.enabled").toBool()) {
-                    QMutexLocker locker(&m_pendingMutex);
-                    m_pendingPackets.append(pkt);
-                    int maxPending = qApp->property("expert.batch.max_pending_packets").toInt();
-                    if (maxPending <= 0) maxPending = 20000;
-                    while (m_pendingPackets.size() > maxPending) {
-                        m_pendingPackets.removeFirst();
-                        ++m_dropCount;
-                    }
-                } else {
-                    emit packetReceived(pkt);
-                }
-            }
-        }
+        emit dataReceivedForWorker(newData);
     } else {
         m_outputBuffer.append(m_process->readAllStandardOutput());
     }
@@ -345,6 +367,11 @@ void TSharkProcess::onReadyReadStandardError()
 void TSharkProcess::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
     if (m_isLiveCapture) {
+        if (m_userStopped) {
+            qDebug() << "[TShark] Live capture stopped by user, exit code:" << exitCode;
+            return; // Ignore errors if user manually stopped it
+        }
+
         if (exitStatus == QProcess::CrashExit) {
             emit errorOccurred("TShark live capture crashed");
             return;
@@ -382,6 +409,7 @@ void TSharkProcess::onProcessFinished(int exitCode, QProcess::ExitStatus exitSta
 
 TSharkPacket TSharkProcess::parseSingleJsonObj(const QJsonObject& obj)
 {
+    // This function is used for offline analysis
     TSharkPacket pkt;
     pkt.frameNumber = -1;
 
@@ -401,36 +429,6 @@ TSharkPacket TSharkProcess::parseSingleJsonObj(const QJsonObject& obj)
     pkt.source = getFirst(layers.value("ip_src"));
     pkt.destination = getFirst(layers.value("ip_dst"));
     
-    // Phase 3: Extract RTP metadata and detect loss
-    // EK format: rtp_seq, rtp_ssrc
-    if (layers.contains("rtp_seq") || layers.contains("rtp_ssrc")) {
-        pkt.hasRtp = true;
-        pkt.rtpSeq = (uint32_t)getFirst(layers.value("rtp_seq")).toULong();
-        pkt.rtpSsrc = (uint32_t)getFirst(layers.value("rtp_ssrc")).toULong();
-        
-        if (pkt.rtpSsrc != 0) {
-            auto& state = m_rtpStates[pkt.rtpSsrc];
-            if (state.initialized) {
-                // Detect jump
-                uint16_t expected = (uint16_t)(state.lastSeq + 1);
-                uint16_t actual = (uint16_t)pkt.rtpSeq;
-                
-                if (actual != expected) {
-                    // It could be disorder if actual < expected (simple check)
-                    // or loss if actual > expected
-                    int16_t diff = (int16_t)(actual - expected);
-                    if (diff < 0 && diff > -100) {
-                        pkt.isDisorder = true;
-                    } else if (diff > 0) {
-                        pkt.isLoss = true;
-                    }
-                }
-            }
-            state.lastSeq = pkt.rtpSeq;
-            state.initialized = true;
-        }
-    }
-
     // TShark EK format often maps _ws.col.Info to _ws_col_info (lowercase) or _ws_col_Info
     if (layers.contains("_ws_col_Info")) {
         pkt.info = getFirst(layers.value("_ws_col_Info"));
@@ -447,7 +445,6 @@ TSharkPacket TSharkProcess::parseSingleJsonObj(const QJsonObject& obj)
     }
     
     pkt.rawDetails = layers;
-
     return pkt;
 }
 

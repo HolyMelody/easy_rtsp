@@ -27,9 +27,10 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QKeyEvent>
-#ifdef QT_WEBENGINE_AVAILABLE
-#include <QWebEngineView>
-#endif
+#include "ui/qt/NativeFlowWidget.h"
+#include "infrastructure/network/ProbeClient.h"
+#include "ui/qt/ProtocolPieWidget.h"
+#include "ui/qt/ColorHintDelegate.h"
 #include <memory>
 
 namespace nccs {
@@ -53,9 +54,7 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     , m_videoContainer(nullptr)
     , m_analysisTabs(nullptr)
     , m_sequenceDiagramWidget(nullptr)
-#ifdef QT_WEBENGINE_AVAILABLE
-    , m_sequenceView(nullptr)
-#endif
+    , m_nativeFlowWidget(nullptr)
     , m_signalingViewWidget(nullptr)
     , m_sdpTranslationWidget(nullptr)
     , m_qosChartsWidget(nullptr)
@@ -100,12 +99,15 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     m_codecScorer = new CodecScorer();
 
     m_tshark = new TSharkProcess(this);
-    connect(m_tshark, &TSharkProcess::packetReceived, this, &RTSPAnalysisPage::onTsharkPacketReceived);
-    connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, &RTSPAnalysisPage::onTsharkPacketsBatchReceived, Qt::QueuedConnection);
-    connect(m_tshark, &TSharkProcess::analysisFinished, this, &RTSPAnalysisPage::onTsharkAnalysisFinished);
     connect(m_tshark, &TSharkProcess::errorOccurred, this, [this](const QString& error) {
         ModernMessageDialog::showError(this, "TShark 分析错误", error);
     });
+
+    // Probe/Linkage client
+    m_probeClient = new ProbeClient(this);
+    connect(m_probeClient, &ProbeClient::connectionStatusChanged, this, &RTSPAnalysisPage::onProbeConnectionChanged);
+    connect(m_probeClient, &ProbeClient::summaryReceived, this, &RTSPAnalysisPage::onProbeSummaryReceived);
+    connect(m_probeClient, &ProbeClient::logMessage, this, &RTSPAnalysisPage::onProbeLogMessage);
 
     qDebug() << "[RTSPAnalysisPage] Connecting analyzer signals";
     connect(m_analyzer, &RTSPAnalyzerThread::signalingRecordCaptured, this, &RTSPAnalysisPage::onSignalingRecordCaptured);
@@ -333,7 +335,6 @@ void RTSPAnalysisPage::onPauseClicked()
     }
 
     m_analyzer->stopAnalysis();
-    m_tshark->stopCapture();
     m_playButton->setEnabled(true);
     m_isAnalyzing = false;
     m_statusLabel->setText("已暂停");
@@ -477,10 +478,11 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
     // Direction
     auto* directionItem = new QTableWidgetItem(record.direction);
     directionItem->setTextAlignment(Qt::AlignCenter);
+    // Store color hint in UserRole; delegate/palette handles selection override
     if (record.direction == "C->S") {
-        directionItem->setForeground(QColor("#0F6CBD"));
+        directionItem->setData(Qt::UserRole, QColor("#0F6CBD"));
     } else {
-        directionItem->setForeground(QColor("#107C10"));
+        directionItem->setData(Qt::UserRole, QColor("#107C10"));
     }
     m_signalingTable->setItem(row, 1, directionItem);
 
@@ -502,9 +504,9 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
     auto* statusCodeItem = new QTableWidgetItem(record.statusCode == 0 ? "-" : QString::number(record.statusCode));
     statusCodeItem->setTextAlignment(Qt::AlignCenter);
     if (record.statusCode >= 200 && record.statusCode < 300) {
-        statusCodeItem->setForeground(QColor("#107C10"));
+        statusCodeItem->setData(Qt::UserRole, QColor("#107C10"));
     } else if (record.statusCode >= 400) {
-        statusCodeItem->setForeground(QColor("#D13438"));
+        statusCodeItem->setData(Qt::UserRole, QColor("#D13438"));
     }
     m_signalingTable->setItem(row, 3, statusCodeItem);
 
@@ -607,66 +609,10 @@ void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
 
 void RTSPAnalysisPage::updateSequenceDiagram()
 {
-#ifdef QT_WEBENGINE_AVAILABLE
-    if (!m_sequenceView || !m_analyzer) return;
+    if (!m_nativeFlowWidget || !m_analyzer) return;
 
     QVector<SignalingRecord> records = m_analyzer->getSignalingRecords();
-    const QString mermaidCode = generateMermaidScript(records);
-    
-    // Check if we need to initialize the page (using a more reliable check than static)
-    m_sequenceView->page()->runJavaScript("typeof window.updateDiagram", [this, mermaidCode](const QVariant &v){
-        if (v.toString() != "function") {
-            // Page not ready or reloaded, set full HTML
-            QString html = R"(
-                <!DOCTYPE html>
-                <html>
-                <head>
-                    <meta charset="utf-8">
-                    <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
-                    <style>
-                        body { background-color: #FFFFFF; margin: 0; padding: 12px; font-family: 'Segoe UI', Arial; color: #1D1D1F; }
-                        #diagram-container { min-height: 100vh; display: flex; flex-direction: column; }
-                        #diagram { background-color: #FFFFFF; width: 100%; flex-grow: 1; }
-                    </style>
-                </head>
-                <body>
-                    <div id="diagram-container">
-                        <div id="diagram" class="mermaid">%1</div>
-                    </div>
-                    <script>
-                        mermaid.initialize({ startOnLoad: true, theme: 'default', securityLevel: 'loose', logLevel: 'error' });
-                        
-                        window.updateDiagram = function(code) {
-                            const element = document.getElementById('diagram');
-                            const container = document.body;
-                            const isAtBottom = (window.innerHeight + window.scrollY) >= document.documentElement.scrollHeight - 50;
-                            
-                            element.removeAttribute('data-processed');
-                            element.innerHTML = code;
-                            
-                            mermaid.render('temp-id-' + Date.now(), code).then(({svg}) => {
-                                element.innerHTML = svg;
-                                if (isAtBottom) {
-                                    window.scrollTo(0, document.documentElement.scrollHeight);
-                                }
-                            }).catch(err => {
-                                element.innerHTML = '<pre>' + code + '</pre>';
-                            });
-                        };
-                    </script>
-                </body>
-                </html>
-            )";
-            m_sequenceView->setHtml(html.arg(mermaidCode), QUrl("about:blank"));
-        } else {
-            // Page is ready, just update via JS to preserve scroll
-            QString escapedCode = mermaidCode;
-            escapedCode.replace("`", "\\`").replace("$", "\\$");
-            QString js = QString("window.updateDiagram(`%1`);").arg(escapedCode);
-            m_sequenceView->page()->runJavaScript(js);
-        }
-    });
-#endif
+    m_nativeFlowWidget->setRecords(records);
 }
 
 QString RTSPAnalysisPage::generateMermaidScript(const QVector<SignalingRecord>& records)
@@ -949,17 +895,17 @@ void RTSPAnalysisPage::setupAnalysisArea()
     setupScoreDashboard();
     qDebug() << "[RTSPAnalysisPage] Score dashboard widget:" << m_scoreDashboardWidget;
 
-    setupExpertAnalysisArea();
-    qDebug() << "[RTSPAnalysisPage] Expert analysis widget:" << m_expertAnalysisWidget;
-
     setupNaluTimelineArea();
     qDebug() << "[RTSPAnalysisPage] NALU timeline widget:" << m_naluTimelineWidget;
+
+    setupProbeManagementArea();
+    qDebug() << "[RTSPAnalysisPage] Probe management widget:" << m_probeManagementWidget;
 
     m_analysisTabs->addTab(m_sequenceDiagramWidget, "序列图");
     m_analysisTabs->addTab(m_signalingViewWidget, "信令记录");
     m_analysisTabs->addTab(m_sdpTranslationWidget, "SDP翻译");
-    m_analysisTabs->addTab(m_expertAnalysisWidget, "专家模式");
     m_analysisTabs->addTab(m_naluTimelineWidget, "NALU 泳道图");
+    m_analysisTabs->addTab(m_probeManagementWidget, "探针联动");
     m_analysisTabs->addTab(m_qosChartsWidget, "QoS图表");
     m_analysisTabs->addTab(m_scoreDashboardWidget, "评估仪表盘");
 
@@ -968,20 +914,14 @@ void RTSPAnalysisPage::setupAnalysisArea()
 
 void RTSPAnalysisPage::setupSequenceDiagramArea()
 {
-    qDebug() << "[RTSPAnalysisPage] Setting up sequence diagram area (WebEngine)";
+    qDebug() << "[RTSPAnalysisPage] Setting up sequence diagram area (NativeFlowWidget)";
     m_sequenceDiagramWidget = new QWidget(this);
     auto* layout = new QVBoxLayout(m_sequenceDiagramWidget);
     layout->setContentsMargins(0, 0, 0, 0);
 
-#ifdef QT_WEBENGINE_AVAILABLE
-    m_sequenceView = new QWebEngineView(m_sequenceDiagramWidget);
-    layout->addWidget(m_sequenceView);
-    updateSequenceDiagram(); // Initial load
-#else
-    auto* label = new QLabel("QtWebEngine Not Available", m_sequenceDiagramWidget);
-    label->setAlignment(Qt::AlignCenter);
-    layout->addWidget(label);
-#endif
+    m_nativeFlowWidget = new NativeFlowWidget(m_sequenceDiagramWidget);
+    layout->addWidget(m_nativeFlowWidget);
+
     qDebug() << "[RTSPAnalysisPage] Sequence diagram area setup complete";
 }
 
@@ -1022,10 +962,20 @@ void RTSPAnalysisPage::setupSignalingView()
     m_signalingTable->setStyleSheet(
         "QTableWidget { background-color: #FFFFFF; border: 1px solid #E5E5E5; gridline-color: #F0F0F0; }"
         "QTableWidget::item { padding: 8px; }"
-        "QTableWidget::item:selected { background-color: #E8F4FD; color: #0F6CBD; }"
+        "QTableWidget::item:selected { background-color: #0078D4; color: white; }"
+        "QTableWidget::item:selected:alternate { background-color: #0078D4; color: white; }"
         "QHeaderView::section { background-color: #F8F9FA; color: #333333; padding: 8px; border: none; border-bottom: 2px solid #E5E5E5; font-weight: 600; }"
         "QTableWidget::item:alternate { background-color: #FAFBFC; }"
     );
+
+    // Selection highlight via QPalette (more reliable than stylesheet)
+    QPalette sigPal = m_signalingTable->palette();
+    sigPal.setColor(QPalette::Highlight, QColor("#0078D4"));
+    sigPal.setColor(QPalette::HighlightedText, QColor("white"));
+    m_signalingTable->setPalette(sigPal);
+
+    // Custom delegate: unselected items use UserRole color hint, selected items use palette
+    m_signalingTable->setItemDelegate(new ColorHintDelegate(this));
     
     layout->addWidget(m_signalingTable);
 
@@ -1433,7 +1383,7 @@ void RTSPAnalysisPage::onNaluBatchTimeout()
         typeItem->setTextAlignment(Qt::AlignCenter);
         sizeItem->setTextAlignment(Qt::AlignCenter);
 
-        typeItem->setForeground(QColor("#D13438"));
+        typeItem->setData(Qt::UserRole, QColor("#D13438"));
         QFont font = typeItem->font();
         font.setBold(true);
         typeItem->setFont(font);
@@ -1471,501 +1421,6 @@ void RTSPAnalysisPage::checkNaluAutoScrollState()
     }
 }
 
-void RTSPAnalysisPage::setupExpertAnalysisArea()
-{
-    m_expertAnalysisWidget = new QWidget(this);
-    auto* mainLayout = new QVBoxLayout(m_expertAnalysisWidget);
-    mainLayout->setContentsMargins(0, 0, 0, 0);
-    mainLayout->setSpacing(0);
-
-    m_expertStackedWidget = new QStackedWidget(m_expertAnalysisWidget);
-    
-    // --- Page 0: Placeholder ---
-    m_expertPlaceholderPage = new QWidget();
-    auto* placeholderLayout = new QVBoxLayout(m_expertPlaceholderPage);
-    placeholderLayout->setAlignment(Qt::AlignCenter);
-    placeholderLayout->setSpacing(20);
-
-    auto* iconLabel = new QLabel("🔭", m_expertPlaceholderPage);
-    iconLabel->setStyleSheet("font-size: 64px;");
-    placeholderLayout->addWidget(iconLabel, 0, Qt::AlignCenter);
-
-    auto* infoLabel = new QLabel("专家模式尚未初始化\n包含底层抓包、网卡探测等高能耗功能", m_expertPlaceholderPage);
-    infoLabel->setAlignment(Qt::AlignCenter);
-    infoLabel->setStyleSheet("font-size: 14px; color: #666666; line-height: 1.5;");
-    placeholderLayout->addWidget(infoLabel);
-
-    m_initExpertBtn = new QPushButton("🚀 立即初始化专家模式", m_expertPlaceholderPage);
-    m_initExpertBtn->setMinimumSize(220, 45);
-    m_initExpertBtn->setCursor(Qt::PointingHandCursor);
-    m_initExpertBtn->setStyleSheet(R"(
-        QPushButton {
-            background-color: #007AFF; color: white; border-radius: 8px; font-weight: bold; font-size: 14px;
-        }
-        QPushButton:hover { background-color: #0063CC; }
-    )");
-    connect(m_initExpertBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onInitExpertMode);
-    placeholderLayout->addWidget(m_initExpertBtn, 0, Qt::AlignCenter);
-
-    m_expertProgressBar = new QProgressBar(m_expertPlaceholderPage);
-    m_expertProgressBar->setFixedWidth(300);
-    m_expertProgressBar->setRange(0, 0); // Indeterminate
-    m_expertProgressBar->hide();
-    placeholderLayout->addWidget(m_expertProgressBar, 0, Qt::AlignCenter);
-
-    // --- Page 1: Active View ---
-    m_expertActivePage = new QWidget();
-    auto* activeLayout = new QVBoxLayout(m_expertActivePage);
-    activeLayout->setContentsMargins(12, 12, 12, 12);
-    activeLayout->setSpacing(12);
-
-    // Control Bar
-    auto* controlBar = new QHBoxLayout();
-    controlBar->setSpacing(10);
-
-    m_ifaceSelector = new QComboBox(m_expertActivePage);
-    m_ifaceSelector->setMinimumWidth(250);
-    m_ifaceSelector->setPlaceholderText("选择网卡接口...");
-    controlBar->addWidget(new QLabel("接口:", m_expertActivePage));
-    controlBar->addWidget(m_ifaceSelector);
-
-    m_startCaptureBtn = new QPushButton("开始抓包", m_expertActivePage);
-    m_startCaptureBtn->setCheckable(true);
-    m_startCaptureBtn->setStyleSheet(R"(
-        QPushButton { padding: 6px 15px; border-radius: 4px; background: #f0f0f0; border: 1px solid #ccc; }
-        QPushButton:checked { background: #FF3B30; color: white; border: none; }
-    )");
-    connect(m_startCaptureBtn, &QPushButton::toggled, this, &RTSPAnalysisPage::onExpertCaptureToggled);
-    controlBar->addWidget(m_startCaptureBtn);
-
-    auto* line = new QFrame();
-    line->setFrameShape(QFrame::VLine);
-    line->setFrameShadow(QFrame::Sunken);
-    controlBar->addWidget(line);
-
-    m_autoScrollCheck = new QCheckBox("实时滚动", m_expertActivePage);
-    m_autoScrollCheck->setChecked(true);
-    connect(m_autoScrollCheck, &QCheckBox::toggled, this, &RTSPAnalysisPage::onExpertAutoScrollToggled);
-    controlBar->addWidget(m_autoScrollCheck);
-
-    m_freezeBtn = new QPushButton("❄️ 冻结视图", m_expertActivePage);
-    m_freezeBtn->setCheckable(true);
-    m_freezeBtn->setStyleSheet(R"(
-        QPushButton { padding: 6px 12px; border-radius: 4px; background: #f0f0f0; }
-        QPushButton:checked { background: #5AC8FA; color: white; }
-    )");
-    connect(m_freezeBtn, &QPushButton::toggled, this, &RTSPAnalysisPage::onExpertFreezeToggled);
-    controlBar->addWidget(m_freezeBtn);
-
-    controlBar->addStretch();
-    
-    auto* exportCsvBtn = new QPushButton("导出 CSV", m_expertActivePage);
-    exportCsvBtn->setStyleSheet("padding: 6px 12px; color: #107C10; border: 1px solid #107C10; border-radius: 4px;");
-    connect(exportCsvBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportExpertCsv);
-    controlBar->addWidget(exportCsvBtn);
-
-    auto* importBtn = new QPushButton("导入 Pcap", m_expertActivePage);
-    importBtn->setStyleSheet("padding: 6px 12px; color: #007AFF; border: 1px solid #007AFF; border-radius: 4px;");
-    connect(importBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onImportPcap);
-    controlBar->addWidget(importBtn);
-
-    activeLayout->addLayout(controlBar);
-
-    // Filter Bar (Excel/WPS style)
-    auto* filterBar = new QHBoxLayout();
-    filterBar->setSpacing(8);
-    filterBar->setContentsMargins(4, 0, 4, 0);
-
-    auto createFilterInput = [&](const QString& placeholder, QLineEdit** outPtr) {
-        *outPtr = new QLineEdit(m_expertActivePage);
-        (*outPtr)->setPlaceholderText(placeholder);
-        (*outPtr)->setClearButtonEnabled(true);
-        (*outPtr)->setStyleSheet(R"(
-            QLineEdit { 
-                padding: 4px 8px; border: 1px solid #DDD; border-radius: 4px; background: white; font-size: 11px;
-            }
-            QLineEdit:focus { border: 1px solid #007AFF; }
-        )");
-        connect(*outPtr, &QLineEdit::textChanged, this, &RTSPAnalysisPage::onExpertFilterChanged);
-        return *outPtr;
-    };
-
-    filterBar->addWidget(new QLabel("🔍 筛选:", m_expertActivePage));
-    filterBar->addWidget(createFilterInput("协议...", &m_filterProtocol), 1);
-    filterBar->addWidget(createFilterInput("源地址...", &m_filterSrc), 2);
-    filterBar->addWidget(createFilterInput("目的地址...", &m_filterDst), 2);
-    filterBar->addWidget(createFilterInput("信息关键字...", &m_filterInfo), 4);
-    
-    auto* clearFiltersBtn = new QPushButton("清除筛选", m_expertActivePage);
-    clearFiltersBtn->setStyleSheet("padding: 4px 8px; font-size: 11px; color: #666; border: 1px solid #CCC; border-radius: 4px;");
-    connect(clearFiltersBtn, &QPushButton::clicked, this, [this]() {
-        m_filterProtocol->clear();
-        m_filterSrc->clear();
-        m_filterDst->clear();
-        m_filterInfo->clear();
-    });
-    filterBar->addWidget(clearFiltersBtn);
-
-    activeLayout->addLayout(filterBar);
-
-    // Table
-    m_expertPacketTable = new QTableWidget(m_expertActivePage);
-    m_expertPacketTable->setColumnCount(6);
-    m_expertPacketTable->setHorizontalHeaderLabels({"帧号", "相对时间", "协议", "源地址", "目的地址", "信息"});
-    m_expertPacketTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    m_expertPacketTable->horizontalHeader()->setStretchLastSection(true);
-    m_expertPacketTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_expertPacketTable->setSelectionBehavior(QAbstractItemView::SelectItems);
-    m_expertPacketTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    m_expertPacketTable->setAlternatingRowColors(true);
-    m_expertPacketTable->setStyleSheet(R"(
-        QTableWidget { 
-            border: 1px solid #E5E5E5; 
-            border-radius: 8px; 
-            background-color: #FFFFFF; 
-            alternate-background-color: #F8F9FA;
-            gridline-color: #F0F0F0;
-        }
-        QTableWidget::item { color: #1D1D1F; }
-        QTableWidget::item:selected { background-color: #007AFF; color: #FFFFFF; }
-    )");
-    
-    // Install event filter for Ctrl+C support
-    m_expertPacketTable->installEventFilter(this);
-    
-    activeLayout->addWidget(m_expertPacketTable, 1);
-
-    // Status Bar
-    m_expertStatusLabel = new QLabel("就绪 | 总包数: 0 | 异常(丢包/乱序): 0", m_expertActivePage);
-    m_expertStatusLabel->setStyleSheet(R"(
-        QLabel {
-            padding: 4px 10px;
-            background-color: #F0F0F0;
-            border-top: 1px solid #CCC;
-            font-size: 11px;
-            color: #666;
-        }
-    )");
-    activeLayout->addWidget(m_expertStatusLabel);
-
-    m_expertStackedWidget->addWidget(m_expertPlaceholderPage);
-    m_expertStackedWidget->addWidget(m_expertActivePage);
-    
-    mainLayout->addWidget(m_expertStackedWidget);
-}
-
-void RTSPAnalysisPage::onInitExpertMode()
-{
-    m_initExpertBtn->setEnabled(false);
-    m_expertProgressBar->show();
-    
-    // Async init
-    QTimer::singleShot(500, this, [this]() {
-        auto status = EnvironmentChecker::checkAll();
-        if (status.tsharkAvailable) {
-            m_tshark->setTSharkPath(status.tsharkPath);
-            m_tshark->cacheInterfaceList();
-            
-            QStringList ifaces = m_tshark->getInterfaceList();
-            m_ifaceSelector->clear();
-            m_ifaceSelector->addItems(ifaces);
-            
-            // Try to auto-select the best interface
-            QUrl url(m_urlInput->text());
-            QString host = url.host();
-            if (!host.isEmpty()) {
-                QString bestIfaceIdx = m_tshark->detectInterfaceForHost(host);
-                if (!bestIfaceIdx.isEmpty()) {
-                    for (int i = 0; i < m_ifaceSelector->count(); ++i) {
-                        if (m_ifaceSelector->itemText(i).startsWith(bestIfaceIdx + ".")) {
-                            m_ifaceSelector->setCurrentIndex(i);
-                            break;
-                        }
-                    }
-                }
-            }
-            
-            m_expertStackedWidget->setCurrentIndex(1);
-        } else {
-            ModernMessageDialog::showError(this, "初始化失败", "未检测到 TShark 环境，请安装后重试。");
-            m_initExpertBtn->setEnabled(true);
-            m_expertProgressBar->hide();
-        }
-    });
-}
-
-void RTSPAnalysisPage::onExpertCaptureToggled()
-{
-    bool start = m_startCaptureBtn->isChecked();
-    m_isExpertCapturing = start;
-    
-    if (start) {
-        m_startCaptureBtn->setText("停止抓包");
-        m_expertPacketTable->setRowCount(0);
-        m_expertTotalPackets = 0;
-        m_expertLossPackets = 0;
-        m_expertDisorderPackets = 0;
-        m_expertStatusLabel->setText("正在抓包...");
-        // Start capture logic
-        QUrl url(m_urlInput->text());
-        QString host = url.host();
-        QString iface = m_ifaceSelector->currentText();
-        // Extract index from "1. Interface Name"
-        if (iface.contains(".")) iface = iface.split(".").first();
-        
-        QString filter = QString("host %1 and (port 554 or udp)").arg(host.isEmpty() ? "" : host);
-        m_tshark->startLiveCapture(iface, filter);
-        m_statusLabel->setText("专家抓包中...");
-    } else {
-        m_startCaptureBtn->setText("开始抓包");
-        m_tshark->stopCapture();
-        m_statusLabel->setText("专家抓包已停止");
-    }
-}
-
-void RTSPAnalysisPage::onExpertFreezeToggled()
-{
-    m_renderFrozen = m_freezeBtn->isChecked();
-    m_freezeBtn->setText(m_renderFrozen ? "🧊 恢复视图" : "❄️ 冻结视图");
-}
-
-void RTSPAnalysisPage::onExpertAutoScrollToggled()
-{
-    // Checkbox state is handled by Qt
-}
-
-void RTSPAnalysisPage::onExportExpertCsv()
-{
-    if (!m_expertPacketTable || m_expertPacketTable->rowCount() == 0) {
-        ModernMessageDialog::showWarning(this, "导出 CSV", "没有可导出的报文数据。");
-        return;
-    }
-
-    QString filePath = QFileDialog::getSaveFileName(
-        this,
-        "导出专家模式报文 (CSV)",
-        QString("expert_packets_%1.csv").arg(QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss")),
-        "CSV 文件 (*.csv)"
-    );
-
-    if (filePath.isEmpty()) return;
-
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        ModernMessageDialog::showError(this, "导出失败", "无法创建文件: " + file.errorString());
-        return;
-    }
-
-    QTextStream out(&file);
-    // BOM for Excel UTF-8 support
-    out.setGenerateByteOrderMark(true);
-
-    // Headers
-    QStringList headers;
-    for (int c = 0; c < m_expertPacketTable->columnCount(); ++c) {
-        headers << "\"" + m_expertPacketTable->horizontalHeaderItem(c)->text() + "\"";
-    }
-    out << headers.join(",") << "\n";
-
-    // Data (Only visible rows)
-    int exportedCount = 0;
-    for (int r = 0; r < m_expertPacketTable->rowCount(); ++r) {
-        if (m_expertPacketTable->isRowHidden(r)) continue;
-
-        QStringList rowItems;
-        for (int c = 0; c < m_expertPacketTable->columnCount(); ++c) {
-            auto* item = m_expertPacketTable->item(r, c);
-            QString text = item ? item->text() : "";
-            // Escape quotes and wrap in quotes
-            text.replace("\"", "\"\"");
-            rowItems << "\"" + text + "\"";
-        }
-        out << rowItems.join(",") << "\n";
-        exportedCount++;
-    }
-
-    file.close();
-    ModernMessageDialog::showInfo(this, "导出成功", QString("已成功导出 %1 条报文到:\n%2").arg(exportedCount).arg(filePath));
-}
-
-void RTSPAnalysisPage::onExpertFilterChanged()
-{
-    applyExpertFilters();
-}
-
-void RTSPAnalysisPage::applyExpertFilters()
-{
-    if (!m_expertPacketTable) return;
-
-    QString protoFilter = m_filterProtocol->text().trimmed().toLower();
-    QString srcFilter = m_filterSrc->text().trimmed().toLower();
-    QString dstFilter = m_filterDst->text().trimmed().toLower();
-    QString infoFilter = m_filterInfo->text().trimmed().toLower();
-
-    m_expertPacketTable->setUpdatesEnabled(false);
-    for (int i = 0; i < m_expertPacketTable->rowCount(); ++i) {
-        bool match = true;
-        if (!protoFilter.isEmpty()) {
-            auto* item = m_expertPacketTable->item(i, 2);
-            if (!item || !item->text().toLower().contains(protoFilter)) match = false;
-        }
-        if (match && !srcFilter.isEmpty()) {
-            auto* item = m_expertPacketTable->item(i, 3);
-            if (!item || !item->text().toLower().contains(srcFilter)) match = false;
-        }
-        if (match && !dstFilter.isEmpty()) {
-            auto* item = m_expertPacketTable->item(i, 4);
-            if (!item || !item->text().toLower().contains(dstFilter)) match = false;
-        }
-        if (match && !infoFilter.isEmpty()) {
-            auto* item = m_expertPacketTable->item(i, 5);
-            if (!item || !item->text().toLower().contains(infoFilter)) match = false;
-        }
-
-        m_expertPacketTable->setRowHidden(i, !match);
-    }
-    m_expertPacketTable->setUpdatesEnabled(true);
-}
-
-void RTSPAnalysisPage::onImportPcap()
-{
-    QString filePath = QFileDialog::getOpenFileName(this, "选择抓包文件", "", "Pcap Files (*.pcap *.pcapng);;All Files (*)");
-    if (filePath.isEmpty()) return;
-
-    m_statusLabel->setText("正在使用 TShark 解析: " + QFileInfo(filePath).fileName());
-    m_expertPacketTable->setRowCount(0);
-    
-    auto status = EnvironmentChecker::checkAll();
-    if (!status.tsharkAvailable) {
-        ModernMessageDialog::showError(this, "TShark 未找到", "专家模式需要 TShark。请安装并在环境自检面板中确认。");
-        return;
-    }
-
-    m_tshark->setTSharkPath(status.tsharkPath);
-    m_tshark->analyzePcap(filePath);
-}
-
-void RTSPAnalysisPage::onTsharkPacketReceived(const TSharkPacket& packet)
-{
-    if (m_renderFrozen) return;
-    addExpertPacketToTable(packet);
-}
-
-void RTSPAnalysisPage::addExpertPacketToTable(const TSharkPacket& pkt)
-{
-    if (!m_expertPacketTable) return;
-
-    int row = m_expertPacketTable->rowCount();
-    // LIMIT SCALE: Reduce from 1000 to 500 for better live performance
-    if (row >= 500) {
-        m_expertPacketTable->removeRow(0);
-        row = m_expertPacketTable->rowCount();
-    }
-    
-    m_expertPacketTable->insertRow(row);
-    
-    m_expertPacketTable->setItem(row, 0, new QTableWidgetItem(QString::number(pkt.frameNumber)));
-    m_expertPacketTable->setItem(row, 1, new QTableWidgetItem(QString::number(pkt.relativeTime, 'f', 4)));
-    m_expertPacketTable->setItem(row, 2, new QTableWidgetItem(pkt.protocol));
-    m_expertPacketTable->setItem(row, 3, new QTableWidgetItem(pkt.source));
-    m_expertPacketTable->setItem(row, 4, new QTableWidgetItem(pkt.destination));
-    m_expertPacketTable->setItem(row, 5, new QTableWidgetItem(pkt.info));
-    
-    m_expertTotalPackets++;
-    if (pkt.isLoss) {
-        m_expertLossPackets++;
-        for (int c = 0; c < 6; ++c) {
-            if (m_expertPacketTable->item(row, c)) {
-                m_expertPacketTable->item(row, c)->setBackground(QColor("#FFF4F4"));
-                QFont font = m_expertPacketTable->item(row, c)->font();
-                font.setBold(true);
-                m_expertPacketTable->item(row, c)->setFont(font);
-            }
-        }
-    } else if (pkt.isDisorder) {
-        m_expertDisorderPackets++;
-        for (int c = 0; c < 6; ++c) {
-            if (m_expertPacketTable->item(row, c)) {
-                m_expertPacketTable->item(row, c)->setBackground(QColor("#FFF9E6"));
-            }
-        }
-    }
-
-    // Update status bar
-    double lossRate = m_expertTotalPackets > 0 ? (m_expertLossPackets * 100.0 / m_expertTotalPackets) : 0.0;
-    m_expertStatusLabel->setText(QString("抓包中 | 总包数: %1 | 丢包: %2 (%3%) | 乱序: %4")
-        .arg(m_expertTotalPackets)
-        .arg(m_expertLossPackets)
-        .arg(QString::number(lossRate, 'f', 2))
-        .arg(m_expertDisorderPackets));
-
-    // Colorize protocol
-    if (pkt.protocol.contains("RTSP")) {
-        m_expertPacketTable->item(row, 2)->setForeground(QColor("#007AFF"));
-    } else if (pkt.protocol.contains("RTP")) {
-        m_expertPacketTable->item(row, 2)->setForeground(QColor("#107C10"));
-    } else if (pkt.protocol.contains("RTCP")) {
-        m_expertPacketTable->item(row, 2)->setForeground(QColor("#D97706"));
-    }
-
-    // Auto scroll logic: Only scroll if enabled AND we are already at the bottom
-    // This allows users to "hover" and inspect older packets by manually scrolling up.
-    if (m_autoScrollCheck && m_autoScrollCheck->isChecked()) {
-        auto* bar = m_expertPacketTable->verticalScrollBar();
-        if (bar) {
-            bool isAtBottom = bar->value() >= (bar->maximum() - 20); // 20px threshold
-            if (isAtBottom) {
-                m_expertPacketTable->scrollToBottom();
-            }
-        }
-    }
-
-    // Apply filters to new row
-    QString protoFilter = m_filterProtocol ? m_filterProtocol->text().trimmed() : "";
-    QString srcFilter = m_filterSrc ? m_filterSrc->text().trimmed() : "";
-    QString dstFilter = m_filterDst ? m_filterDst->text().trimmed() : "";
-    QString infoFilter = m_filterInfo ? m_filterInfo->text().trimmed() : "";
-
-    if (!protoFilter.isEmpty() || !srcFilter.isEmpty() || !dstFilter.isEmpty() || !infoFilter.isEmpty()) {
-        bool match = true;
-        if (!protoFilter.isEmpty() && !pkt.protocol.contains(protoFilter, Qt::CaseInsensitive)) match = false;
-        if (match && !srcFilter.isEmpty() && !pkt.source.contains(srcFilter, Qt::CaseInsensitive)) match = false;
-        if (match && !dstFilter.isEmpty() && !pkt.destination.contains(dstFilter, Qt::CaseInsensitive)) match = false;
-        if (match && !infoFilter.isEmpty() && !pkt.info.contains(infoFilter, Qt::CaseInsensitive)) match = false;
-
-        m_expertPacketTable->setRowHidden(row, !match);
-    }
-}
-
-void RTSPAnalysisPage::onTsharkAnalysisFinished(const QVector<TSharkPacket>& packets)
-{
-    m_expertPacketTable->setRowCount(0);
-    m_expertPacketTable->setSortingEnabled(false);
-    
-    for (const auto& pkt : packets) {
-        int row = m_expertPacketTable->rowCount();
-        m_expertPacketTable->insertRow(row);
-        
-        m_expertPacketTable->setItem(row, 0, new QTableWidgetItem(QString::number(pkt.frameNumber)));
-        m_expertPacketTable->setItem(row, 1, new QTableWidgetItem(QString::number(pkt.relativeTime, 'f', 4)));
-        m_expertPacketTable->setItem(row, 2, new QTableWidgetItem(pkt.protocol));
-        m_expertPacketTable->setItem(row, 3, new QTableWidgetItem(pkt.source));
-        m_expertPacketTable->setItem(row, 4, new QTableWidgetItem(pkt.destination));
-        m_expertPacketTable->setItem(row, 5, new QTableWidgetItem(pkt.info));
-        
-        // Colorize protocol
-        if (pkt.protocol.contains("RTSP")) {
-            m_expertPacketTable->item(row, 2)->setForeground(QColor("#007AFF"));
-        } else if (pkt.protocol.contains("RTP")) {
-            m_expertPacketTable->item(row, 2)->setForeground(QColor("#107C10"));
-        } else if (pkt.protocol.contains("RTCP")) {
-            m_expertPacketTable->item(row, 2)->setForeground(QColor("#D97706"));
-        }
-    }
-    
-    m_expertPacketTable->setSortingEnabled(true);
-    m_statusLabel->setText(QString("TShark 解析完成，共 %1 个包").arg(packets.size()));
-}
 
 void RTSPAnalysisPage::setupNaluTimelineArea()
 {
@@ -2058,8 +1513,25 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     m_naluTable->horizontalHeader()->setStretchLastSection(true);
     m_naluTable->verticalHeader()->setVisible(false);
     m_naluTable->setAlternatingRowColors(true);
+    m_naluTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_naluTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_naluTable->setColumnWidth(0, 120);
     m_naluTable->setColumnWidth(1, 150);
+    m_naluTable->installEventFilter(this);
+    m_naluTable->setStyleSheet(
+        "QTableWidget { background-color: #FFFFFF; border: 1px solid #E5E5E5; gridline-color: #F0F0F0; }"
+        "QTableWidget::item { padding: 6px; }"
+        "QTableWidget::item:selected { background-color: #0078D4; color: white; }"
+        "QTableWidget::item:selected:alternate { background-color: #0078D4; color: white; }"
+        "QHeaderView::section { background-color: #F8F9FA; color: #333333; padding: 6px; border: none; border-bottom: 2px solid #E5E5E5; font-weight: 600; }"
+        "QTableWidget::item:alternate { background-color: #FAFBFC; }"
+    );
+
+    QPalette naluPal = m_naluTable->palette();
+    naluPal.setColor(QPalette::Highlight, QColor("#0078D4"));
+    naluPal.setColor(QPalette::HighlightedText, QColor("white"));
+    m_naluTable->setPalette(naluPal);
+    m_naluTable->setItemDelegate(new ColorHintDelegate(this));
     layout->addWidget(m_naluTable);
 
     // Batch update timer: flush pending NALU records every 200ms
@@ -2284,6 +1756,261 @@ void RTSPAnalysisPage::updateEnvironmentStatus()
     }
 }
 
+void RTSPAnalysisPage::setupProbeManagementArea()
+{
+    m_probeManagementWidget = new QWidget(this);
+    auto* mainLayout = new QVBoxLayout(m_probeManagementWidget);
+    mainLayout->setContentsMargins(12, 12, 12, 12);
+    mainLayout->setSpacing(10);
+
+    // --- Header: Connection Status + Toggle (two rows to avoid overlap) ---
+    auto* headerLayout = new QVBoxLayout();
+    headerLayout->setSpacing(6);
+
+    // Row 1: Title + Connection status
+    auto* titleRow = new QHBoxLayout();
+    titleRow->setSpacing(12);
+
+    auto* titleLabel = new QLabel("🔬 探针联动控制台", m_probeManagementWidget);
+    titleLabel->setStyleSheet("font-size: 15px; font-weight: bold; color: #1D1D1F;");
+    titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    titleRow->addWidget(titleLabel);
+
+    titleRow->addStretch();
+
+    m_probeConnectionStatus = new QLabel("● 未连接", m_probeManagementWidget);
+    m_probeConnectionStatus->setStyleSheet("font-size: 12px; color: #86868B; font-weight: 500;");
+    m_probeConnectionStatus->setFixedWidth(80);
+    titleRow->addWidget(m_probeConnectionStatus);
+
+    headerLayout->addLayout(titleRow);
+
+    // Row 2: Buttons
+    auto* btnRow = new QHBoxLayout();
+    btnRow->setSpacing(10);
+
+    m_probeLinkageToggle = new QPushButton("启用联动", m_probeManagementWidget);
+    m_probeLinkageToggle->setCheckable(true);
+    m_probeLinkageToggle->setFixedWidth(100);
+    m_probeLinkageToggle->setStyleSheet(R"(
+        QPushButton {
+            padding: 6px 12px; border-radius: 6px; font-weight: 600; font-size: 12px;
+            background-color: #F5F5F7; color: #1D1D1F; border: 1px solid #D1D5DB;
+        }
+        QPushButton:checked {
+            background-color: #007AFF; color: white; border: none;
+        }
+        QPushButton:hover:!checked { background-color: #E8E8ED; }
+    )");
+    connect(m_probeLinkageToggle, &QPushButton::toggled, this, &RTSPAnalysisPage::onToggleProbeLinkage);
+    btnRow->addWidget(m_probeLinkageToggle);
+
+    m_probeRefreshBtn = new QPushButton("🔄 刷新", m_probeManagementWidget);
+    m_probeRefreshBtn->setFixedWidth(80);
+    m_probeRefreshBtn->setStyleSheet(R"(
+        QPushButton {
+            padding: 6px 12px; border-radius: 6px; font-size: 12px;
+            background-color: #FFFFFF; color: #0078D4; border: 1px solid #0078D4;
+        }
+        QPushButton:hover { background-color: #F0F7FF; }
+    )");
+    connect(m_probeRefreshBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onRefreshEnvironment);
+    btnRow->addWidget(m_probeRefreshBtn);
+
+    btnRow->addStretch();
+    headerLayout->addLayout(btnRow);
+
+    mainLayout->addLayout(headerLayout);
+
+    // --- L1 Summary + Pie Chart side by side ---
+    auto* dataRow = new QHBoxLayout();
+    dataRow->setSpacing(12);
+
+    // L1 Summary cards
+    auto* summaryGroup = new QGroupBox("实时监控摘要 (L1)", m_probeManagementWidget);
+    summaryGroup->setStyleSheet(R"(
+        QGroupBox { font-weight: 600; border: 1px solid #E5E5E5; border-radius: 10px;
+                    margin-top: 10px; padding-top: 14px; background-color: #FFFFFF; }
+        QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left;
+                           padding: 0 10px; color: #1D1D1F; font-size: 12px; }
+    )");
+    auto* summaryLayout = new QGridLayout(summaryGroup);
+    summaryLayout->setSpacing(8);
+
+    auto makeCard = [&](const QString& title, const QString& color) -> QLabel* {
+        auto* label = new QLabel(title, summaryGroup);
+        label->setAlignment(Qt::AlignCenter);
+        label->setStyleSheet(QString("font-size: 10px; color: #86868B; font-weight: 500;"));
+        auto* card = new QLabel("--", summaryGroup);
+        card->setAlignment(Qt::AlignCenter);
+        card->setObjectName(title.split(' ').first());
+        card->setStyleSheet(QString(
+            "font-size: 20px; font-weight: bold; color: %1; background: #F8F9FA; "
+            "border-radius: 6px; padding: 8px 4px; min-width: 70px;").arg(color));
+        return card;
+    };
+
+    auto* ppsCard = makeCard("PPS", "#007AFF");
+    auto* bitrateCard = makeCard("Kbps", "#107C10");
+    auto* lossCard = makeCard("Loss%", "#D13438");
+    auto* jitterCard = makeCard("Jitter", "#D97706");
+
+    ppsCard->setObjectName("probePps");
+    bitrateCard->setObjectName("probeBitrate");
+    lossCard->setObjectName("probeLoss");
+    jitterCard->setObjectName("probeJitter");
+
+    summaryLayout->addWidget(new QLabel("PPS", summaryGroup), 0, 0);
+    summaryLayout->addWidget(ppsCard, 1, 0);
+    summaryLayout->addWidget(new QLabel("码率Kbps", summaryGroup), 0, 1);
+    summaryLayout->addWidget(bitrateCard, 1, 1);
+    summaryLayout->addWidget(new QLabel("丢包%", summaryGroup), 0, 2);
+    summaryLayout->addWidget(lossCard, 1, 2);
+    summaryLayout->addWidget(new QLabel("抖动ms", summaryGroup), 0, 3);
+    summaryLayout->addWidget(jitterCard, 1, 3);
+
+    dataRow->addWidget(summaryGroup, 3);
+
+    // Protocol Pie Chart
+    auto* pieGroup = new QGroupBox("协议分布", m_probeManagementWidget);
+    pieGroup->setStyleSheet(summaryGroup->styleSheet());
+    auto* pieLayout = new QVBoxLayout(pieGroup);
+    pieLayout->setAlignment(Qt::AlignCenter);
+
+    m_protocolPieWidget = new ProtocolPieWidget(pieGroup);
+    pieLayout->addWidget(m_protocolPieWidget, 0, Qt::AlignCenter);
+
+    dataRow->addWidget(pieGroup, 2);
+
+    mainLayout->addLayout(dataRow);
+
+    // --- Anomaly Flags ---
+    auto* anomalyBar = new QHBoxLayout();
+    anomalyBar->setSpacing(8);
+    auto* anomalyLabel = new QLabel("异常:", m_probeManagementWidget);
+    anomalyLabel->setStyleSheet("font-size: 11px; color: #86868B; font-weight: 500;");
+    anomalyBar->addWidget(anomalyLabel);
+
+    auto* signalingErrorFlag = new QLabel("✅ 信令正常", m_probeManagementWidget);
+    signalingErrorFlag->setObjectName("flagSignaling");
+    signalingErrorFlag->setStyleSheet("font-size: 11px; color: #107C10; padding: 3px 6px; background: #F0FFF0; border-radius: 4px;");
+    anomalyBar->addWidget(signalingErrorFlag);
+
+    auto* latencyFlag = new QLabel("✅ 延迟正常", m_probeManagementWidget);
+    latencyFlag->setObjectName("flagLatency");
+    latencyFlag->setStyleSheet("font-size: 11px; color: #107C10; padding: 3px 6px; background: #F0FFF0; border-radius: 4px;");
+    anomalyBar->addWidget(latencyFlag);
+
+    anomalyBar->addStretch();
+    mainLayout->addLayout(anomalyBar);
+
+    // --- Log View ---
+    m_probeLogView = new QTextEdit(m_probeManagementWidget);
+    m_probeLogView->setReadOnly(true);
+    m_probeLogView->setMaximumHeight(120);
+    m_probeLogView->setStyleSheet(R"(
+        QTextEdit {
+            background-color: #1E1E1E; color: #D4D4D4; border: 1px solid #333;
+            border-radius: 6px; padding: 6px; font-family: Consolas; font-size: 10px;
+        }
+    )");
+    mainLayout->addWidget(m_probeLogView);
+
+    m_probeLogView->append("[INFO] 探针联动模块已就绪，点击\"启用联动\"连接 Probe 进程");
+}
+
+void RTSPAnalysisPage::onToggleProbeLinkage(bool enabled)
+{
+    if (enabled) {
+        m_probeLinkageToggle->setText("断开联动");
+        m_probeClient->connectToProbe();
+        m_probeLogView->append("[CMD] 正在连接 Probe (127.0.0.1:9999)...");
+    } else {
+        m_probeLinkageToggle->setText("启用联动");
+        m_probeClient->disconnectFromProbe();
+        m_probeLogView->append("[CMD] 已断开 Probe 连接");
+    }
+}
+
+void RTSPAnalysisPage::onProbeCommandRequested()
+{
+    if (!m_probeClient || !m_probeClient->isConnected()) {
+        ModernMessageDialog::showWarning(this, "探针未连接", "请先启用探针联动并确认连接成功。");
+        return;
+    }
+    QString url = m_urlInput ? m_urlInput->text() : "";
+    m_probeClient->sendStartCapture(url);
+    m_probeLogView->append(QString("[CMD] 已下发 START_CAPTURE: %1").arg(url));
+}
+
+void RTSPAnalysisPage::onRefreshEnvironment()
+{
+    updateEnvironmentStatus();
+    m_probeLogView->append("[CMD] 环境状态已刷新");
+}
+
+void RTSPAnalysisPage::onProbeSummaryReceived(const nccs::ProbeSummary& summary)
+{
+    // Update L1 summary cards
+    auto updateCard = [&](const QString& name, const QString& value) {
+        auto* card = m_probeManagementWidget->findChild<QLabel*>(name);
+        if (card) card->setText(value);
+    };
+    updateCard("probePps", QString::number(summary.pps, 'f', 0));
+    updateCard("probeBitrate", QString::number(summary.bitrateKbps, 'f', 0));
+    updateCard("probeLoss", QString::number(summary.packetLossRate, 'f', 2));
+    updateCard("probeJitter", QString::number(summary.jitterMs, 'f', 1));
+
+    // Update protocol pie chart
+    if (m_protocolPieWidget) {
+        m_protocolPieWidget->setData(summary.protocolDistribution);
+    }
+
+    // Update anomaly flags
+    auto* sigFlag = m_probeManagementWidget->findChild<QLabel*>("flagSignaling");
+    auto* latFlag = m_probeManagementWidget->findChild<QLabel*>("flagLatency");
+    if (sigFlag) {
+        if (summary.hasSignalingError) {
+            sigFlag->setText("❌ 信令异常");
+            sigFlag->setStyleSheet("font-size: 12px; color: #D13438; padding: 4px 8px; background: #FFF4F4; border-radius: 4px; border: 1px solid #FFD8D8;");
+        } else {
+            sigFlag->setText("✅ 信令正常");
+            sigFlag->setStyleSheet("font-size: 12px; color: #107C10; padding: 4px 8px; background: #F0FFF0; border-radius: 4px; border: 1px solid #D0F0D0;");
+        }
+    }
+    if (latFlag) {
+        if (summary.hasHighLatency) {
+            latFlag->setText("⚠️ 延迟偏高");
+            latFlag->setStyleSheet("font-size: 12px; color: #D97706; padding: 4px 8px; background: #FFF9E6; border-radius: 4px; border: 1px solid #FFE0B2;");
+        } else {
+            latFlag->setText("✅ 延迟正常");
+            latFlag->setStyleSheet("font-size: 12px; color: #107C10; padding: 4px 8px; background: #F0FFF0; border-radius: 4px; border: 1px solid #D0F0D0;");
+        }
+    }
+}
+
+void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
+{
+    if (connected) {
+        m_probeConnectionStatus->setText("● 已连接");
+        m_probeConnectionStatus->setStyleSheet("font-size: 13px; color: #107C10; font-weight: 600;");
+        m_probeLogView->append("[SYS] Probe 连接成功");
+    } else {
+        m_probeConnectionStatus->setText("● 未连接");
+        m_probeConnectionStatus->setStyleSheet("font-size: 13px; color: #86868B; font-weight: 500;");
+        m_probeLinkageToggle->setChecked(false);
+        m_probeLogView->append("[SYS] Probe 连接断开");
+    }
+}
+
+void RTSPAnalysisPage::onProbeLogMessage(const QString& msg, const QString& type)
+{
+    if (m_probeLogView) {
+        QString timestamp = QDateTime::currentDateTime().toString("hh:mm:ss");
+        m_probeLogView->append(QString("[%1][%2] %3").arg(timestamp, type, msg));
+    }
+}
+
 void RTSPAnalysisPage::applyModernStyle()
 {
     setStyleSheet(R"(
@@ -2442,35 +2169,6 @@ void RTSPAnalysisPage::applyModernStyle()
     )");
 }
 
-void RTSPAnalysisPage::onTsharkPacketsBatchReceived(const QVector<TSharkPacket>& packets)
-{
-    // Check global batch setting
-    if (!qApp->property("expert.batch.enabled").toBool()) return;
-    
-    // UI FUSE: Only update if expert mode is active AND not playing or tab is active
-    if (m_expertStackedWidget->currentWidget() != m_expertActivePage) {
-        return;
-    }
-
-    // ADAPTIVE DROP: If UI is lagging, drop this batch
-    static QElapsedTimer lastUpdateTimer;
-    if (lastUpdateTimer.isValid() && lastUpdateTimer.elapsed() < 50) { // Max 20fps for table
-        return; 
-    }
-    lastUpdateTimer.restart();
-
-    if (m_silentMode || m_renderFrozen) {
-        // Silent or Frozen mode: Skip UI updates for efficiency
-        return;
-    }
-
-    m_expertPacketTable->setUpdatesEnabled(false);
-    for (const auto& pkt : packets) {
-        addExpertPacketToTable(pkt);
-    }
-    m_expertPacketTable->setUpdatesEnabled(true);
-}
-
 void RTSPAnalysisPage::changeEvent(QEvent* event)
 {
     if (event->type() == QEvent::WindowStateChange) {
@@ -2503,23 +2201,13 @@ void RTSPAnalysisPage::showEvent(QShowEvent* event)
 void RTSPAnalysisPage::enterSilentMode()
 {
     m_silentMode = true;
-    int silentInterval = qApp->property("expert.silent.flush_interval_ms").toInt();
-    if (silentInterval <= 0) silentInterval = 1000;
-    if (m_tshark) {
-        m_tshark->setBatchInterval(silentInterval);
-    }
-    qDebug() << "[PERF][SILENT] enter interval=" << silentInterval;
+    qDebug() << "[PERF][SILENT] enter silent mode";
 }
 
 void RTSPAnalysisPage::exitSilentMode()
 {
     m_silentMode = false;
-    int normalInterval = qApp->property("expert.batch.interval_ms").toInt();
-    if (normalInterval <= 0) normalInterval = 80;
-    if (m_tshark) {
-        m_tshark->setBatchInterval(normalInterval);
-    }
-    qDebug() << "[PERF][SILENT] exit interval=" << normalInterval;
+    qDebug() << "[PERF][SILENT] exit silent mode";
 }
 
 void RTSPAnalysisPage::updateScores()
@@ -2630,33 +2318,36 @@ void RTSPAnalysisPage::updateScores()
 
 bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == m_expertPacketTable && event->type() == QEvent::KeyPress) {
+    // Ctrl+C / Ctrl+A support for both signaling and NALU tables
+    QTableWidget* table = nullptr;
+    if (watched == m_signalingTable) table = m_signalingTable;
+    else if (watched == m_naluTable) table = m_naluTable;
+
+    if (table && event->type() == QEvent::KeyPress) {
         auto* keyEvent = static_cast<QKeyEvent*>(event);
         if (keyEvent->matches(QKeySequence::Copy)) {
-            QList<QTableWidgetSelectionRange> ranges = m_expertPacketTable->selectedRanges();
+            QList<QTableWidgetSelectionRange> ranges = table->selectedRanges();
             if (ranges.isEmpty()) return false;
 
             QString text;
-            auto selectedItems = m_expertPacketTable->selectedItems();
+            auto selectedItems = table->selectedItems();
             
-            // If it's a single cell, just copy its content (best for pasting into filters)
             if (selectedItems.size() == 1) {
                 text = selectedItems.first()->text();
             } else {
-                // Multiple cells/rows: Copy as tab-separated with headers
                 QString headerText;
                 for (int c = ranges.first().leftColumn(); c <= ranges.first().rightColumn(); ++c) {
                     if (c > ranges.first().leftColumn()) headerText += "\t";
-                    headerText += m_expertPacketTable->horizontalHeaderItem(c)->text();
+                    auto* hdrItem = table->horizontalHeaderItem(c);
+                    headerText += hdrItem ? hdrItem->text() : "";
                 }
                 text += headerText + "\n";
 
                 for (int r = ranges.first().topRow(); r <= ranges.first().bottomRow(); ++r) {
-                    if (m_expertPacketTable->isRowHidden(r)) continue;
                     QString rowText;
                     for (int c = ranges.first().leftColumn(); c <= ranges.first().rightColumn(); ++c) {
                         if (c > ranges.first().leftColumn()) rowText += "\t";
-                        auto* item = m_expertPacketTable->item(r, c);
+                        auto* item = table->item(r, c);
                         rowText += item ? item->text() : "";
                     }
                     text += rowText + "\n";
@@ -2666,7 +2357,7 @@ bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)
             return true;
         }
         if (keyEvent->matches(QKeySequence::SelectAll)) {
-            m_expertPacketTable->selectAll();
+            table->selectAll();
             return true;
         }
     }

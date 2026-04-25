@@ -52,12 +52,10 @@ bool RTSPHeaderParser::checkTimeout()
 
 bool RTSPHeaderParser::parseRequestLine(const QString& line, QString& method, QString& url, QString& version)
 {
-    // Format: METHOD url RTSP/version
-    // Example: OPTIONS rtsp://192.168.1.100:554/live RTSP/1.0
-    
-    QStringList parts = line.split(' ', Qt::SkipEmptyParts);
+    QString cleanLine = stripLogPrefix(line);
+    QStringList parts = cleanLine.split(' ', Qt::SkipEmptyParts);
     if (parts.size() < 3) {
-        qWarning() << "Invalid request line:" << line;
+        qWarning() << "Invalid request line:" << cleanLine;
         return false;
     }
     
@@ -70,12 +68,10 @@ bool RTSPHeaderParser::parseRequestLine(const QString& line, QString& method, QS
 
 bool RTSPHeaderParser::parseResponseLine(const QString& line, QString& version, int& statusCode, QString& statusText)
 {
-    // Format: RTSP/version status-code status-text
-    // Example: RTSP/1.0 200 OK
-    
-    QStringList parts = line.split(' ', Qt::SkipEmptyParts);
+    QString cleanLine = stripLogPrefix(line);
+    QStringList parts = cleanLine.split(' ', Qt::SkipEmptyParts);
     if (parts.size() < 3) {
-        qWarning() << "Invalid response line:" << line;
+        qWarning() << "Invalid response line:" << cleanLine;
         return false;
     }
     
@@ -180,8 +176,7 @@ SignalingRecord RTSPHeaderParser::parseMessage(const QByteArray& message)
 
 bool RTSPHeaderParser::isRequest(const QByteArray& message)
 {
-    // Request starts with a method: OPTIONS, DESCRIBE, SETUP, PLAY, PAUSE, TEARDOWN, etc.
-    QString firstLine = QString::fromUtf8(message).split('\n')[0].trimmed();
+    QString firstLine = stripLogPrefix(QString::fromUtf8(message).split('\n')[0].trimmed());
     
     QStringList methods = {"OPTIONS", "DESCRIBE", "SETUP", "PLAY", "PAUSE", "TEARDOWN", "GET_PARAMETER", "SET_PARAMETER"};
     for (const QString& method : methods) {
@@ -195,9 +190,24 @@ bool RTSPHeaderParser::isRequest(const QByteArray& message)
 
 bool RTSPHeaderParser::isResponse(const QByteArray& message)
 {
-    // Response starts with RTSP/
-    QString firstLine = QString::fromUtf8(message).split('\n')[0].trimmed();
+    QString firstLine = stripLogPrefix(QString::fromUtf8(message).split('\n')[0].trimmed());
     return firstLine.startsWith("RTSP/");
+}
+
+QString RTSPHeaderParser::stripLogPrefix(const QString& line)
+{
+    QString result = line.trimmed();
+    // Handle FFmpeg style prefixes: [rtsp @ 0x...] 
+    // We look for the first occurrence of a known RTSP method or RTSP/
+    static const QStringList markers = {"OPTIONS ", "DESCRIBE ", "SETUP ", "PLAY ", "PAUSE ", "TEARDOWN ", "GET_PARAMETER ", "SET_PARAMETER ", "RTSP/"};
+    
+    for (const QString& marker : markers) {
+        int pos = result.indexOf(marker);
+        if (pos != -1) {
+            return result.mid(pos).trimmed();
+        }
+    }
+    return result;
 }
 
 QString RTSPHeaderParser::trimLine(const QString& line)

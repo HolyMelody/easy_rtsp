@@ -1,0 +1,55 @@
+#pragma once
+
+#include <QObject>
+#include <QTcpSocket>
+#include <QTimer>
+#include <QQueue>
+#include "analysis/RTSPDataModels.h"
+
+namespace nccs {
+
+/**
+ * @brief ProbeClient handles the connection to the external RTSP-Expert-Probe process.
+ * It implements a robust asynchronous communication link.
+ */
+class ProbeClient : public QObject {
+    Q_OBJECT
+
+public:
+    explicit ProbeClient(QObject* parent = nullptr);
+    ~ProbeClient();
+
+    void connectToProbe(const QString& host = "127.0.0.1", quint16 port = 9999);
+    void disconnectFromProbe();
+    bool isConnected() const;
+
+    // Outbound commands
+    void sendStartCapture(const QString& url);
+    void sendStopCapture();
+    void requestPacketDetail(uint64_t frameNumber);
+
+signals:
+    void connectionStatusChanged(bool connected);
+    void summaryReceived(const nccs::ProbeSummary& summary);
+    void packetSummaryReceived(const nccs::PacketSummary& pktSummary);
+    void packetDetailReceived(uint64_t frameNumber, const QString& json);
+    void logMessage(const QString& msg, const QString& type = "INFO");
+
+private slots:
+    void onConnected();
+    void onDisconnected();
+    void onReadyRead();
+    void onError(QAbstractSocket::SocketError socketError);
+    void sendHeartbeat();
+
+private:
+    void processIncomingData();
+    
+    QTcpSocket* m_socket;
+    QTimer* m_heartbeatTimer;
+    QTimer* m_reconnectTimer;
+    QString m_host;
+    quint16 m_port;
+};
+
+} // namespace nccs

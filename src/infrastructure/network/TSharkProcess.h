@@ -12,6 +12,8 @@
 #include <QMutex>
 #include <QNetworkInterface>
 
+#include <QThread>
+
 namespace nccs {
 
 struct TSharkPacket {
@@ -31,6 +33,8 @@ struct TSharkPacket {
     bool isDisorder = false;
 };
 
+class TSharkParserWorker;
+
 class TSharkProcess : public QObject {
     Q_OBJECT
 
@@ -44,7 +48,7 @@ public:
     bool analyzePcap(const QString& filePath, const QString& filter = "");
     
     // Live capture (Phase 3 Enhancement)
-    bool startLiveCapture(const QString& interfaceName, const QString& filter = "");
+    bool startLiveCapture(const QString& interfaceName, const QString& filter = "", const QString& savePath = "");
     void stopCapture();
     bool isRunning() const;
 
@@ -61,6 +65,9 @@ public:
     QMap<QString, QString> m_ifaceMacToIndex; // MAC (lower, no colons) -> tshark index
 
 signals:
+    void dataReceivedForWorker(const QByteArray& data);
+    void resetWorker();
+
     void packetReceived(const TSharkPacket& packet);
     void packetsReceivedBatch(const QVector<TSharkPacket>& packets);
     void analysisFinished(const QVector<TSharkPacket>& packets);
@@ -77,6 +84,7 @@ private:
     QProcess* m_process;
     QByteArray m_outputBuffer;
     bool m_isLiveCapture = false;
+    bool m_userStopped = false;
     QByteArray m_liveLineBuffer;
     
     TSharkPacket parseSingleJsonObj(const QJsonObject& obj);
@@ -89,12 +97,8 @@ private:
     QTimer m_batchTimer;
     quint64 m_dropCount = 0;
 
-    // Phase 3: RTP state tracking
-    struct RtpState {
-        uint32_t lastSeq = 0;
-        bool initialized = false;
-    };
-    QMap<uint32_t, RtpState> m_rtpStates; // SSRC -> State
+    TSharkParserWorker* m_worker;
+    QThread m_workerThread;
 };
 
 } // namespace nccs

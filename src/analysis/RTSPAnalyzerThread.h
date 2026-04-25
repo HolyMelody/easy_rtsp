@@ -187,6 +187,8 @@ private:
     // FFmpeg log interception
     QByteArray m_logBuffer;
     bool m_waitingForSdpBody = false;  // true after DESCRIBE response headers, waiting for SDP: log entry
+    bool m_inRtspMessage = false;      // true while accumulating RTSP message lines
+    QByteArray m_currentRtspMessage;   // reassembly buffer for current RTSP message
 
     // CSeq-based latency tracking: CSeq -> request timestamp (ms)
     QMap<int, qint64> m_cseqTimestamps;
