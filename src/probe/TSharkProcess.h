@@ -29,6 +29,7 @@ struct TSharkPacket {
     bool hasRtp = false;
     uint32_t rtpSeq = 0;
     uint32_t rtpSsrc = 0;
+    uint32_t rtpTimestamp = 0;
     bool isLoss = false;
     bool isDisorder = false;
 };
@@ -51,6 +52,14 @@ public:
     bool startLiveCapture(const QString& interfaceName, const QString& filter = "", const QString& savePath = "");
     void stopCapture();
     bool isRunning() const;
+
+    // Buffer management (Phase 4)
+    void setBufferSize(int mb); // Set tshark capture buffer size
+    void setRingBufferSize(int count); // Set internal ring buffer size
+
+    // Packet detail (Phase 3)
+    QString getPacketDetail(int frameNumber);
+    QString m_lastPcapPath;
 
     void setBatchInterval(int ms);
 
@@ -99,6 +108,9 @@ private:
 
     TSharkParserWorker* m_worker;
     QThread m_workerThread;
+    
+    int m_tsharkBufferSize = 2; // Default 2MB for tshark internal buffer (-B)
+    int m_maxPendingPackets = 20000;
 };
 
 } // namespace nccs

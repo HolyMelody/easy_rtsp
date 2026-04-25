@@ -58,10 +58,11 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
     pkt.destination = getFirst(layers.value("ip_dst"));
     
     // RTP handling
-    if (layers.contains("rtp_seq") || layers.contains("rtp_ssrc")) {
+    if (layers.contains("rtp_seq") || layers.contains("rtp_ssrc") || layers.contains("rtp_timestamp")) {
         pkt.hasRtp = true;
         pkt.rtpSeq = (uint32_t)getFirst(layers.value("rtp_seq")).toULong();
         pkt.rtpSsrc = (uint32_t)getFirst(layers.value("rtp_ssrc")).toULong();
+        pkt.rtpTimestamp = (uint32_t)getFirst(layers.value("rtp_timestamp")).toULong();
         
         if (pkt.rtpSsrc != 0) {
             auto& state = m_rtpStates[pkt.rtpSsrc];

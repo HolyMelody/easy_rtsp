@@ -26,9 +26,7 @@ TSharkProcess::TSharkProcess(QObject* parent)
         if (qApp->property("expert.batch.enabled").toBool()) {
             QMutexLocker locker(&m_pendingMutex);
             m_pendingPackets.append(pkt);
-            int maxPending = qApp->property("expert.batch.max_pending_packets").toInt();
-            if (maxPending <= 0) maxPending = 20000;
-            while (m_pendingPackets.size() > maxPending) {
+            if (m_pendingPackets.size() > m_maxPendingPackets) {
                 m_pendingPackets.removeFirst();
                 ++m_dropCount;
             }
@@ -124,6 +122,16 @@ bool TSharkProcess::analyzePcap(const QString& filePath, const QString& filter)
     }
 
     return true;
+}
+
+void TSharkProcess::setBufferSize(int mb)
+{
+    m_tsharkBufferSize = mb;
+}
+
+void TSharkProcess::setRingBufferSize(int count)
+{
+    m_maxPendingPackets = count;
 }
 
 void TSharkProcess::cacheInterfaceList()
@@ -270,6 +278,7 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     }
     
     m_isLiveCapture = true;
+    m_lastPcapPath = savePath;
     m_outputBuffer.clear();
     m_liveLineBuffer.clear();
 
@@ -279,6 +288,9 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
         iface = "1";
     }
     arguments << "-i" << iface;
+    if (m_tsharkBufferSize > 0) {
+        arguments << "-B" << QString::number(m_tsharkBufferSize);
+    }
     if (!filter.isEmpty()) {
         arguments << "-f" << filter;
     }
@@ -316,7 +328,12 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
               << "-e" << "ip.dst"
               << "-e" << "_ws.col.Info"
               << "-e" << "rtp.seq"
-              << "-e" << "rtp.ssrc";
+              << "-e" << "rtp.ssrc"
+              << "-e" << "rtp.timestamp"
+              << "-e" << "rtp.payload"
+              << "-e" << "rtcp.ssrc.fraction"
+              << "-e" << "rtcp.ssrc.cumulative_lost"
+              << "-e" << "rtcp.ssrc.jitter";
 
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
     m_process->start(m_tsharkPath, arguments);
@@ -325,6 +342,25 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
         return false;
     }
     return true;
+}
+
+QString TSharkProcess::getPacketDetail(int frameNumber) {
+    if (m_lastPcapPath.isEmpty() || !QFileInfo::exists(m_lastPcapPath)) {
+        return "{}";
+    }
+
+    QProcess proc;
+    QStringList args;
+    args << "-r" << m_lastPcapPath 
+         << "-Y" << QString("frame.number == %1").arg(frameNumber)
+         << "-T" << "json" << "-V"; // Verbose JSON
+
+    proc.start(m_tsharkPath, args);
+    if (!proc.waitForStarted() || !proc.waitForFinished(5000)) {
+        return "{\"error\": \"TShark timeout or failed to start\"}";
+    }
+
+    return QString::fromUtf8(proc.readAllStandardOutput());
 }
 
 void TSharkProcess::stopCapture()

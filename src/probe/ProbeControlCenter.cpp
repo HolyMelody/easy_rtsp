@@ -11,71 +11,111 @@
 #include <cstring>
 #include <iostream>
 #include <iomanip>
+#include <QtEndian>
+#include <windows.h>
+#include <psapi.h>
 #include "TSharkProcess.h"
 #include "HtmlReportGenerator.h"
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+}
 
 namespace probe {
 
 ProbeControlCenter::ProbeControlCenter(QObject* parent)
     : QObject(parent), 
       m_server(new QTcpServer(this)), 
-      m_tshark(new nccs::TSharkProcess(this)),
-      m_summaryTimer(new QTimer(this)) {
+      m_summaryTimer(new QTimer(this)),
+      m_healthTimer(new QTimer(this)) {
     
     connect(m_server, &QTcpServer::newConnection, this, &ProbeControlCenter::onNewConnection);
     
-    // Connect TShark signals
-    connect(m_tshark, &nccs::TSharkProcess::packetReceived, this, &ProbeControlCenter::onTSharkPacketReceived);
-    
     // Setup summary timer (1Hz)
     m_summaryTimer->setInterval(1000);
-    connect(m_summaryTimer, &QTimer::timeout, this, [this]() {
-        protocol::ProbeSummary summary;
-        summary.pps = static_cast<double>(m_packetCount);
-        summary.bps = static_cast<double>(m_byteCount * 8);
-        summary.jitter = 0.0; 
-        summary.loss_rate = 0.0;
-        summary.rtt_ms = 0;
-        
-        // Console Output for Evolution Morph A
-        if (m_packetCount > 0) {
-            std::cout << "\033[1;35m[METRICS]\033[0m PPS: " << std::setw(6) << m_packetCount 
-                      << " | Bitrate: " << std::fixed << std::setprecision(2) << (summary.bps / 1000000.0) << " Mbps" << std::endl;
-        }
+    connect(m_summaryTimer, &QTimer::timeout, this, &ProbeControlCenter::onSummaryTimerTimeout);
 
-        updateHtmlReport(summary);
-        broadcastSummary(summary);
-        
-        // Reset counters for next second
-        m_packetCount = 0;
-        m_byteCount = 0;
-    });
+    // Setup health check timer (5s)
+
+    // Setup health check timer (5s)
+    m_healthTimer->setInterval(5000);
+    connect(m_healthTimer, &QTimer::timeout, this, &ProbeControlCenter::checkClientHealth);
+    m_healthTimer->start();
 }
 
-void ProbeControlCenter::updateHtmlReport(const protocol::ProbeSummary& summary) {
-    QString status = m_clients.isEmpty() ? "Waiting Hub" : "Active Service";
-    if (m_tshark->isRunning()) status = "Capturing...";
-    
-    QString html = HtmlReportGenerator::generate(summary, m_recentPackets, status);
+void ProbeControlCenter::onSummaryTimerTimeout() {
+    m_currentCpu = getCpuUsage();
+    m_currentMem = getMemoryUsage();
 
-    const QString exeDir = QCoreApplication::applicationDirPath();
-    const QString cwdDir = QDir::currentPath();
+    for (auto it = m_clientContexts.begin(); it != m_clientContexts.end(); ++it) {
+        QTcpSocket* client = it.key();
+        CaptureContext* ctx = it.value();
+        
+        protocol::ProbeSummary summary = ctx->currentSummary();
+        sendFrame(client, protocol::MessageType::PROBE_SUMMARY, QByteArray(reinterpret_cast<const char*>(&summary), sizeof(summary)));
+    }
+    updateHtmlReport();
+}
 
-    const QString reportPathExe = QDir(exeDir).filePath("protocol_lab_report.html");
-    const QString reportPathCwd = QDir(cwdDir).filePath("protocol_lab_report.html");
+double ProbeControlCenter::getCpuUsage() {
+    FILETIME idleTime, kernelTime, userTime;
+    if (!GetSystemTimes(&idleTime, &kernelTime, &userTime)) return 0.0;
 
-    auto writeHtml = [&](const QString& path) {
-        QFile file(path);
-        if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            QTextStream out(&file);
-            out << html;
-            file.close();
-        }
+    auto to64 = [](FILETIME ft) {
+        return (static_cast<qint64>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
     };
 
-    writeHtml(reportPathExe);
-    if (reportPathCwd != reportPathExe) {
-        writeHtml(reportPathCwd);
+    qint64 nowTime = to64(kernelTime) + to64(userTime);
+    qint64 nowIdle = to64(idleTime);
+
+    static qint64 lastTime = 0;
+    static qint64 lastIdle = 0;
+
+    double usage = 0.0;
+    if (lastTime > 0) {
+        qint64 diffTime = nowTime - lastTime;
+        qint64 diffIdle = nowIdle - lastIdle;
+        if (diffTime > 0) {
+            usage = 100.0 * (1.0 - static_cast<double>(diffIdle) / diffTime);
+        }
+    }
+
+    lastTime = nowTime;
+    lastIdle = nowIdle;
+    return qBound(0.0, usage, 100.0);
+}
+
+uint64_t ProbeControlCenter::getMemoryUsage() {
+    PROCESS_MEMORY_COUNTERS_EX pmc;
+    if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc))) {
+        return static_cast<uint64_t>(pmc.WorkingSetSize);
+    }
+    return 0;
+}
+
+void ProbeControlCenter::updateHtmlReport() {
+    QVector<HtmlReportGenerator::StreamTask> tasks;
+    
+    for (auto ctx : m_clientContexts.values()) {
+        HtmlReportGenerator::StreamTask task;
+        task.url = ctx->url();
+        task.summary = ctx->currentSummary();
+        task.recentPackets = ctx->recentPackets();
+        task.anomalies = ctx->activeAnomalies();
+        task.latencyDistribution = ctx->latencyDistribution();
+        task.status = "Capturing...";
+        tasks.append(task);
+    }
+
+    QString html = HtmlReportGenerator::generate(tasks, m_currentCpu, m_currentMem);
+    
+    const QString exeDir = QCoreApplication::applicationDirPath();
+    const QString reportPathExe = QDir(exeDir).filePath("protocol_lab_report.html");
+    QFile file(reportPathExe);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QTextStream out(&file);
+        out << html;
+        file.close();
     }
 }
 
@@ -84,18 +124,14 @@ ProbeControlCenter::~ProbeControlCenter() {
 }
 
 bool ProbeControlCenter::startServer(quint16 port) {
-    if (!m_server->listen(QHostAddress::LocalHost, port)) {
+    if (!m_server->listen(QHostAddress::Any, port)) {
         qCritical() << "Probe Server failed to start:" << m_server->errorString();
         return false;
     }
     qInfo() << "Probe Server started on port" << port;
 
-    // Always generate HTML even before capture starts.
-    if (!m_summaryTimer->isActive()) {
-        m_summaryTimer->start();
-    }
-    protocol::ProbeSummary initial{};
-    updateHtmlReport(initial);
+    m_summaryTimer->start();
+    updateHtmlReport();
     return true;
 }
 
@@ -105,6 +141,7 @@ void ProbeControlCenter::onNewConnection() {
         connect(client, &QTcpSocket::disconnected, this, &ProbeControlCenter::onClientDisconnected);
         connect(client, &QTcpSocket::readyRead, this, &ProbeControlCenter::onReadyRead);
         m_clients.append(client);
+        m_lastHeartbeat[client] = QDateTime::currentMSecsSinceEpoch();
         qInfo() << "New Hub connected from" << client->peerAddress().toString();
     }
 }
@@ -113,14 +150,14 @@ void ProbeControlCenter::onClientDisconnected() {
     QTcpSocket* client = qobject_cast<QTcpSocket*>(sender());
     if (client) {
         m_clients.removeAll(client);
+        if (m_clientContexts.contains(client)) {
+            CaptureContext* ctx = m_clientContexts.take(client);
+            ctx->deleteLater();
+        }
+        m_interleavedBuffers.remove(client);
+        m_lastHeartbeat.remove(client);
         client->deleteLater();
         qInfo() << "Hub disconnected";
-        
-        if (m_clients.isEmpty()) {
-            qInfo() << "No more clients, stopping capture";
-            m_tshark->stopCapture();
-            m_summaryTimer->stop();
-        }
     }
 }
 
@@ -129,6 +166,17 @@ void ProbeControlCenter::onReadyRead() {
     if (!client) return;
 
     while (client->bytesAvailable() >= sizeof(protocol::FrameHeader)) {
+        // Look for RTSP-Analyzer Frame Header or RTSP Interleaved '$'
+        char firstByte;
+        if (client->peek(&firstByte, 1) != 1) break;
+
+        if (firstByte == '$') {
+            // RTSP Interleaved RTP/RTCP packet
+            QByteArray data = client->readAll(); 
+            handleInterleavedData(client, data);
+            break;
+        }
+
         QByteArray headerData = client->peek(sizeof(protocol::FrameHeader));
         const protocol::FrameHeader* header = reinterpret_cast<const protocol::FrameHeader*>(headerData.constData());
 
@@ -148,57 +196,40 @@ void ProbeControlCenter::onReadyRead() {
 void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType type, const QByteArray& payload) {
     switch (type) {
         case protocol::MessageType::HEARTBEAT:
+            m_lastHeartbeat[client] = QDateTime::currentMSecsSinceEpoch();
             sendFrame(client, protocol::MessageType::HEARTBEAT_ACK, QByteArray());
             break;
         case protocol::MessageType::START_CAPTURE: {
             QString url = QString::fromUtf8(payload);
             qInfo() << "Received START_CAPTURE for URL:" << url;
             
-            m_tshark->startLiveCapture(m_tshark->detectInterfaceForHost("127.0.0.1"), "", ""); 
-            m_summaryTimer->start();
+            if (m_clientContexts.contains(client)) {
+                m_clientContexts[client]->stop();
+                m_clientContexts[client]->deleteLater();
+            }
+            
+            CaptureContext* ctx = new CaptureContext(url, this);
+            m_clientContexts[client] = ctx;
+            ctx->start(ctx->tshark()->detectInterfaceForHost("127.0.0.1"));
             break;
         }
         case protocol::MessageType::STOP_CAPTURE:
             qInfo() << "Received STOP_CAPTURE";
-            m_tshark->stopCapture();
-            m_summaryTimer->stop();
+            if (m_clientContexts.contains(client)) {
+                m_clientContexts[client]->stop();
+            }
             break;
+        case protocol::MessageType::GET_DETAIL: {
+            uint32_t frameNum = *reinterpret_cast<const uint32_t*>(payload.constData());
+            if (m_clientContexts.contains(client)) {
+                QString detail = m_clientContexts[client]->getPacketDetail(frameNum);
+                sendFrame(client, protocol::MessageType::PACKET_DETAIL, detail.toUtf8());
+            }
+            break;
+        }
         default:
             break;
     }
-}
-
-void ProbeControlCenter::onTSharkPacketReceived(const nccs::TSharkPacket& packet) {
-    m_packetCount++;
-    m_byteCount += 1000; 
-
-    // Cache for HTML Report (Rolling list of 15)
-    m_recentPackets.append(packet);
-    if (m_recentPackets.size() > 15) {
-        m_recentPackets.removeFirst();
-    }
-
-    // Console Output for Evolution Morph A
-    std::string color = "\033[1;37m"; // White
-    if (packet.protocol == "RTSP") color = "\033[1;34m"; // Blue
-    else if (packet.protocol == "RTP") color = "\033[1;32m"; // Green
-    else if (packet.protocol == "RTCP") color = "\033[1;33m"; // Yellow
-    
-    std::cout << color << "[" << std::setw(6) << packet.protocol.toStdString() << "]\033[0m " 
-              << "Frame: " << std::setw(6) << packet.frameNumber << " | "
-              << packet.info.toStdString() << std::endl;
-
-    protocol::PacketIndex index;
-    index.frame_number = packet.frameNumber;
-    index.timestamp = packet.relativeTime;
-    
-    std::memset(index.protocol, 0, sizeof(index.protocol));
-    std::strncpy(index.protocol, packet.protocol.toUtf8().constData(), sizeof(index.protocol) - 1);
-    
-    std::memset(index.info, 0, sizeof(index.info));
-    std::strncpy(index.info, packet.info.toUtf8().constData(), sizeof(index.info) - 1);
-
-    broadcastPacketIndex(index);
 }
 
 void ProbeControlCenter::sendFrame(QTcpSocket* client, protocol::MessageType type, const QByteArray& payload) {
@@ -211,6 +242,39 @@ void ProbeControlCenter::sendFrame(QTcpSocket* client, protocol::MessageType typ
     if (!payload.isEmpty()) {
         client->write(payload);
     }
+}
+
+void ProbeControlCenter::checkClientHealth() {
+    qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QVector<QTcpSocket*> toRemove;
+    
+    for (auto it = m_lastHeartbeat.begin(); it != m_lastHeartbeat.end(); ++it) {
+        if (now - it.value() > 15000) { // 15s timeout
+            qWarning() << "Client health check failed, disconnecting:" << it.key()->peerAddress().toString();
+            toRemove.append(it.key());
+        }
+    }
+    
+    for (auto client : toRemove) {
+        client->disconnectFromHost();
+        onClientDisconnected(); // Ensure cleanup
+    }
+}
+
+void ProbeControlCenter::handleInterleavedData(QTcpSocket* client, const QByteArray& data) {
+    // Currently, interleaved data is per-client. 
+    // We should ideally route this to the specific CaptureContext if it matches RTSP interleaved.
+    if (m_clientContexts.contains(client)) {
+        // Simple routing for now: if this client has a context, it might be interleaved data from that server
+        // (Though typically Expert Probe is between Hub and Server, so Hub sends commands, 
+        // and Expert Probe captures Server traffic via TShark. 
+        // Interleaved via TCP would only happen if Expert Probe is acting as a Proxy).
+    }
+}
+
+void ProbeControlCenter::analyzeSpsPps(const QByteArray& sps, const QByteArray& pps) {
+    Q_UNUSED(sps);
+    Q_UNUSED(pps);
 }
 
 void ProbeControlCenter::broadcastSummary(const protocol::ProbeSummary& summary) {

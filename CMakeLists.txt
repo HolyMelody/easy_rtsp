@@ -32,6 +32,7 @@ target_link_libraries(rtsp_common PUBLIC Qt6::Core)
 set(PROBE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/main_probe.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/ProbeControlCenter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/CaptureContext.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/HttpReportServer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/TSharkProcess.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/TSharkParserWorker.cpp
@@ -45,20 +46,20 @@ set(PROBE_SOURCES
 add_executable(RTSPProbe ${PROBE_SOURCES})
 target_include_directories(RTSPProbe PRIVATE 
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    # ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/include
 )
 
-# target_link_directories(RTSPProbe PRIVATE
-#     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg/lib
-# )
+target_link_directories(RTSPProbe PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/lib
+)
 
 target_link_libraries(RTSPProbe PRIVATE 
     rtsp_common 
     Qt6::Core 
     Qt6::Network
-    # avcodec
-    # avformat
-    # avutil
+    avcodec
+    avformat
+    avutil
 )
 
 if(WIN32)
@@ -76,4 +77,16 @@ if(WIN32)
     else()
         message(WARNING "windeployqt not found at: ${_qt_windeployqt}. RTSPProbe.exe may fail to run due to missing Qt DLLs.")
     endif()
+
+    # --- Deploy FFmpeg DLLs ---
+    add_custom_command(TARGET RTSPProbe POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/bin/avcodec-62.dll"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/bin/avformat-62.dll"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/bin/avutil-60.dll"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/bin/swresample-6.dll"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/bin/swscale-9.dll"
+        "$<TARGET_FILE_DIR:RTSPProbe>"
+        COMMENT "Copying FFmpeg DLLs to output directory"
+    )
 endif()

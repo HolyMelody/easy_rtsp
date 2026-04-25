@@ -1,0 +1,184 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="refresh" content="2">
+    <title>RTSP-Analyzer 协议实验室实时报告</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #0f0f12; color: #e0e0e0; margin: 0; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #00f2ff; padding-bottom: 10px; margin-bottom: 20px; }
+        .header h1 { color: #00f2ff; margin: 0; font-size: 24px; text-transform: uppercase; letter-spacing: 2px; }
+        .status-badge { padding: 5px 15px; border-radius: 20px; font-weight: bold; font-size: 14px; background: #1a1a24; border: 1px solid #34c759; color: #34c759; }
+        .dashboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin-bottom: 20px; }
+        .card { background: #1a1a24; border-radius: 10px; padding: 20px; border: 1px solid #333; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+        .card h3 { margin: 0 0 15px 0; color: #888; font-size: 12px; text-transform: uppercase; }
+        .card .value { font-size: 28px; font-weight: bold; color: #fff; }
+        .card .unit { font-size: 14px; color: #00f2ff; margin-left: 5px; }
+        
+        .topology-container { background: #1a1a24; border-radius: 10px; padding: 20px; border: 1px solid #333; margin-bottom: 20px; text-align: center; }
+        .topo-svg { width: 100%; height: 120px; }
+        .topo-node { fill: #1a1a24; stroke: #00f2ff; stroke-width: 2; }
+        .topo-text { fill: #fff; font-size: 12px; font-weight: bold; }
+        .topo-link { stroke: #444; stroke-width: 2; stroke-dasharray: 5,5; animation: flow 2s linear infinite; }
+        .topo-link.active { stroke: #34c759; }
+        @keyframes flow { from { stroke-dashoffset: 20; } to { stroke-dashoffset: 0; } }
+
+        .chart-container { background: #1a1a24; border-radius: 10px; padding: 20px; border: 1px solid #333; margin-bottom: 20px; height: 250px; }
+        .packet-list { background: #1a1a24; border-radius: 10px; padding: 20px; border: 1px solid #333; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th { text-align: left; color: #888; font-size: 12px; text-transform: uppercase; padding: 10px; border-bottom: 1px solid #333; }
+        td { padding: 12px 10px; font-size: 14px; border-bottom: 1px solid #25252e; }
+        .proto-rtsp { color: #007AFF; font-weight: bold; }
+        .proto-rtp { color: #34C759; }
+        .proto-rtcp { color: #FF9500; }
+        .expert-box { background: #1a1a24; border-left: 4px solid #00f2ff; padding: 15px; margin-bottom: 20px; border-radius: 4px; border: 1px solid #333; }
+        .expert-box.error { background: #2a1a1a; border-left-color: #ff4545; }
+        .expert-box.warning { background: #2a2a1a; border-left-color: #ffcc00; }
+        .expert-box h4 { margin: 0 0 10px 0; font-size: 16px; }
+        .expert-box.error h4 { color: #ff4545; }
+        .expert-box.warning h4 { color: #ffcc00; }
+        .expert-box p { margin: 5px 0; font-size: 14px; line-height: 1.5; }
+        .footer { margin-top: 30px; text-align: center; color: #555; font-size: 12px; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>RTSP-Analyzer Protocol Lab</h1>
+            <div class="status-badge">● Waiting Hub</div>
+        </div>
+
+        <div class="topology-container">
+            <h3>媒体流链路拓扑</h3>
+            <svg class="topo-svg" viewBox="0 0 800 120">
+                <!-- Nodes -->
+                <rect x="50" y="30" width="120" height="60" rx="10" class="topo-node" />
+                <text x="110" y="65" text-anchor="middle" class="topo-text">Client (Hub)</text>
+                
+                <rect x="340" y="30" width="120" height="60" rx="10" class="topo-node" />
+                <text x="400" y="65" text-anchor="middle" class="topo-text">Expert Probe</text>
+                
+                <rect x="630" y="30" width="120" height="60" rx="10" class="topo-node" />
+                <text x="690" y="65" text-anchor="middle" class="topo-text">RTSP Server</text>
+                
+                <!-- Links -->
+                <line x1="170" y1="60" x2="340" y2="60" class="topo-link active" />
+                <text x="255" y="50" text-anchor="middle" style="fill:#888; font-size:10px;">TCP/9999</text>
+                
+                <line x1="460" y1="60" x2="630" y2="60" class="topo-link " />
+                <text x="545" y="50" text-anchor="middle" style="fill:#888; font-size:10px;">RTSP/RTP</text>
+            </svg>
+        </div>
+
+        <div class="dashboard">
+            <div class="card">
+                <h3>当前包速率</h3>
+                <div class="value">0<span class="unit">PPS</span></div>
+            </div>
+            <div class="card">
+                <h3>实时带宽</h3>
+                <div class="value">0.00<span class="unit">Mbps</span></div>
+            </div>
+            <div class="card">
+                <h3>网络抖动</h3>
+                <div class="value">0.0<span class="unit">ms</span></div>
+            </div>
+            <div class="card">
+                <h3>丢包率</h3>
+                <div class="value">0.00<span class="unit">%</span></div>
+            </div>
+        </div>
+
+        <div id="expertAdvice">
+</div>
+
+        <div class="chart-container">
+            <canvas id="qosChart"></canvas>
+        </div>
+
+        <div class="packet-list">
+            <h3>最近分析报文 (实时滚动)</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>帧号</th>
+                        <th>时间偏移</th>
+                        <th>协议</th>
+                        <th>概要信息</th>
+                    </tr>
+                </thead>
+                <tbody>
+
+                </tbody>
+            </table>
+        </div>
+
+        <div class="footer">
+            最后更新时间: 2026-04-25 15:29:38 | RTSP-Analyzer Probe Engine v2.0
+        </div>
+    </div>
+    <script>
+        const ctx = document.getElementById('qosChart').getContext('2d');
+        const labels = JSON.parse(localStorage.getItem('chartLabels') || '[]');
+        const ppsData = JSON.parse(localStorage.getItem('chartPps') || '[]');
+        const lossData = JSON.parse(localStorage.getItem('chartLoss') || '[]');
+        
+        const now = '15:29:38';
+        labels.push(now);
+        ppsData.push(0);
+        lossData.push(0);
+        
+        if (labels.length > 20) {
+            labels.shift();
+            ppsData.shift();
+            lossData.shift();
+        }
+        
+        localStorage.setItem('chartLabels', JSON.stringify(labels));
+        localStorage.setItem('chartPps', JSON.stringify(ppsData));
+        localStorage.setItem('chartLoss', JSON.stringify(lossData));
+
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'PPS',
+                    data: ppsData,
+                    borderColor: '#00f2ff',
+                    tension: 0.1,
+                    yAxisID: 'y'
+                }, {
+                    label: '丢包率 (%)',
+                    data: lossData,
+                    borderColor: '#ff4545',
+                    tension: 0.1,
+                    yAxisID: 'y1'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: { type: 'linear', display: true, position: 'left', grid: { color: '#333' } },
+                    y1: { type: 'linear', display: true, position: 'right', grid: { drawOnChartArea: false } }
+                },
+                plugins: { legend: { labels: { color: '#fff' } } }
+            }
+        });
+
+        // Expert Diagnosis
+        const adviceDiv = document.getElementById('expertAdvice');
+        let adviceHtml = '';
+        if (0 > 1) {
+            adviceHtml = '<div class="expert-box"><h4>专家诊断：网络拥塞/丢包严重</h4><p>检测到实时丢包率超过1%，建议检查网络带宽占用或尝试切换 TCP 传输模式。</p></div>';
+        } else if (0 > 50) {
+            adviceHtml = '<div class="expert-box"><h4>专家诊断：网络抖动较大</h4><p>检测到抖动超过50ms，可能导致视频卡顿。请检查路由器压力或无线信号质量。</p></div>';
+        }
+        adviceDiv.innerHTML = adviceHtml;
+    </script>
+</body>
+</html>

@@ -9,12 +9,15 @@ namespace nccs {
 // NALU Type (H.264/H.265)
 enum class NALUType {
     Unknown = 0,
-    Slice,    // Non-IDR P/B Frame
-    IDR,      // Key Frame
-    SPS,      // Sequence Parameter Set
-    PPS,      // Picture Parameter Set
-    VPS,      // Video Parameter Set (H.265)
-    SEI       // Supplemental Enhancement Information
+    SPS,
+    PPS,
+    VPS,
+    IDR,    // H.264: 5, H.265: 16-21
+    Slice,  // General slice
+    P_Slice,
+    B_Slice,
+    SEI,
+    Other
 };
 
 struct NALUInfo {
@@ -23,11 +26,19 @@ struct NALUInfo {
     int size;
     qint64 timestampMs;
     QByteArray rawHeader;
+    bool isKeyFrame = false;
 };
 
 struct NetworkInterface {
     std::string name;
     std::string ipAddress;
+};
+
+struct ExpertAnomaly {
+    QString level; // "Warning", "Error"
+    QString title;
+    QString description;
+    QString suggestion;
 };
 
 using NetworkInterfaceList = std::vector<NetworkInterface>;

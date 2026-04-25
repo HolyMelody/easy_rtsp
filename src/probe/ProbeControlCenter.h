@@ -5,8 +5,10 @@
 #include <QTcpSocket>
 #include <QVector>
 #include <QTimer>
+#include <QMap>
 #include "common/Protocol.h"
-#include "TSharkProcess.h"
+#include "common/Types.h"
+#include "CaptureContext.h"
 
 namespace probe {
 
@@ -21,28 +23,43 @@ public:
     void broadcastSummary(const protocol::ProbeSummary& summary);
     void broadcastPacketIndex(const protocol::PacketIndex& index);
 
+    void analyzeSpsPps(const QByteArray& sps, const QByteArray& pps);
+
+    // Backpressure control
+    uint32_t m_packetSkipCounter = 0;
+    uint32_t m_skipThreshold = 0; // 0 means no skipping
+
 private slots:
     void onNewConnection();
     void onClientDisconnected();
     void onReadyRead();
-    void onTSharkPacketReceived(const nccs::TSharkPacket& packet);
+    void checkClientHealth();
+    void onSummaryTimerTimeout();
 
 private:
+    double getCpuUsage();
+    uint64_t getMemoryUsage();
+    
     void handleMessage(QTcpSocket* client, protocol::MessageType type, const QByteArray& payload);
     void sendFrame(QTcpSocket* client, protocol::MessageType type, const QByteArray& payload);
+    void handleInterleavedData(QTcpSocket* client, const QByteArray& data);
 
     QTcpServer* m_server;
     QVector<QTcpSocket*> m_clients;
-    nccs::TSharkProcess* m_tshark;
+    QMap<QTcpSocket*, CaptureContext*> m_clientContexts;
+    QMap<QTcpSocket*, QByteArray> m_interleavedBuffers;
     
-    // Stats for summary
-    uint64_t m_packetCount = 0;
-    uint64_t m_byteCount = 0;
-    class QTimer* m_summaryTimer;
+    QTimer* m_summaryTimer;
+    QTimer* m_healthTimer;
+    QMap<QTcpSocket*, qint64> m_lastHeartbeat;
     
-    // HTML Report Cache
-    QVector<nccs::TSharkPacket> m_recentPackets;
-    void updateHtmlReport(const protocol::ProbeSummary& summary);
+    // System metrics
+    double m_currentCpu = 0.0;
+    uint64_t m_currentMem = 0;
+    qint64 m_lastCpuTime = 0;
+    qint64 m_lastProcessCpuTime = 0;
+
+    void updateHtmlReport();
 };
 
 } // namespace probe

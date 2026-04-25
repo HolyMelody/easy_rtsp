@@ -1,0 +1,176 @@
+#include "CaptureContext.h"
+#include <QDir>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QtEndian>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+}
+
+namespace probe {
+
+CaptureContext::CaptureContext(const QString& url, QObject* parent)
+    : QObject(parent), m_url(url), m_tshark(new nccs::TSharkProcess(this)) {
+    connect(m_tshark, &nccs::TSharkProcess::packetReceived, this, &CaptureContext::onPacketReceived);
+    m_latencyBuckets.resize(6);
+    m_latencyBuckets.fill(0);
+}
+
+CaptureContext::~CaptureContext() {
+    stop();
+}
+
+bool CaptureContext::start(const QString& interface) {
+    QString savePath = QDir(QCoreApplication::applicationDirPath()).filePath(
+        QString("capture_%1.pcap").arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss_zzz")));
+    return m_tshark->startLiveCapture(interface, "", savePath);
+}
+
+void CaptureContext::stop() {
+    m_tshark->stopCapture();
+}
+
+QString CaptureContext::getPacketDetail(int frameNumber) {
+    return m_tshark->getPacketDetail(frameNumber);
+}
+
+protocol::ProbeSummary CaptureContext::currentSummary() {
+    protocol::ProbeSummary summary;
+    summary.pps = static_cast<double>(m_packetCount);
+    summary.bps = static_cast<double>(m_byteCount * 8);
+    
+    double totalJitter = 0;
+    uint64_t totalLost = 0;
+    uint64_t totalRtpPackets = 0;
+    int activeSsrcs = 0;
+
+    for (auto it = m_ssrcStats.begin(); it != m_ssrcStats.end(); ++it) {
+        totalJitter += it.value().currentJitter;
+        totalLost += it.value().lostPackets;
+        totalRtpPackets += it.value().totalPackets;
+        activeSsrcs++;
+    }
+
+    summary.jitter = activeSsrcs > 0 ? (totalJitter / activeSsrcs) : 0.0;
+    summary.loss_rate = totalRtpPackets > 0 ? (static_cast<double>(totalLost) / (totalRtpPackets + totalLost) * 100.0) : 0.0;
+    summary.rtt_ms = m_globalRtt;
+
+    // Diagnosis rules
+    m_activeAnomalies.clear();
+    qint64 now = QDateTime::currentMSecsSinceEpoch();
+
+    if (m_playReceived && (m_lastRtpTime < m_lastPlayTime)) {
+        if (now - m_lastPlayTime > 5000) {
+            m_activeAnomalies.append({"Error", "NAT/防火墙拦截", 
+                "已收到 PLAY 响应但超过 5 秒未收到 RTP 数据包。", 
+                "建议：检查服务端是否支持 UDP 穿透，或尝试在 Setup 时强制使用 TCP 传输模式。"});
+        }
+    }
+
+    if (m_maxGopMs > 10000) {
+        m_activeAnomalies.append({"Warning", "GOP 结构异常", 
+            QString("检测到 GOP 长度超过 %.1f 秒，这会严重影响秒开体验。").arg(m_maxGopMs / 1000.0), 
+            "建议：调整编码器配置，将 I 帧间隔固定在 2-4 秒之间。"});
+    }
+
+    // Reset periodic counters
+    m_packetCount = 0;
+    m_byteCount = 0;
+
+    return summary;
+}
+
+void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
+    m_packetCount++;
+    m_byteCount += 1000; 
+
+    if (packet.protocol.contains("RTP", Qt::CaseInsensitive)) {
+        m_lastRtpTime = QDateTime::currentMSecsSinceEpoch();
+        if (packet.hasRtp && packet.rtpSsrc != 0) {
+            auto& stats = m_ssrcStats[packet.rtpSsrc];
+            stats.totalPackets++;
+            if (packet.isLoss) stats.lostPackets++;
+            
+            m_jitterCalculators[packet.rtpSsrc].update(packet.rtpTimestamp, static_cast<uint64_t>(packet.relativeTime * 1000.0));
+            double jitter = m_jitterCalculators[packet.rtpSsrc].getJitterMs();
+            stats.currentJitter = jitter;
+
+            // Update latency buckets based on jitter/delta as a proxy for network delay distribution
+            if (jitter < 10) m_latencyBuckets[0]++;
+            else if (jitter < 20) m_latencyBuckets[1]++;
+            else if (jitter < 50) m_latencyBuckets[2]++;
+            else if (jitter < 100) m_latencyBuckets[3]++;
+            else if (jitter < 200) m_latencyBuckets[4]++;
+            else m_latencyBuckets[5]++;
+
+            if (packet.rawDetails.contains("rtp_payload")) {
+                QByteArray rtpPayload = QByteArray::fromHex(packet.rawDetails.value("rtp_payload").toString().toUtf8());
+                nccs::NALUInfo nalu = m_naluParser.parseH264(reinterpret_cast<const uint8_t*>(rtpPayload.constData()), rtpPayload.size(), false, 0);
+                if (nalu.type == nccs::NALUType::SPS) {
+                    m_lastSps = rtpPayload.mid(1);
+                    if (!m_lastPps.isEmpty()) analyzeSpsPps(m_lastSps, m_lastPps);
+                } else if (nalu.type == nccs::NALUType::PPS) {
+                    m_lastPps = rtpPayload.mid(1);
+                    if (!m_lastSps.isEmpty()) analyzeSpsPps(m_lastSps, m_lastPps);
+                } else if (nalu.type == nccs::NALUType::IDR) {
+                    qint64 now = QDateTime::currentMSecsSinceEpoch();
+                    if (m_lastIFrameTime > 0) {
+                        m_maxGopMs = qMax(m_maxGopMs, static_cast<double>(now - m_lastIFrameTime));
+                    }
+                    m_lastIFrameTime = now;
+                }
+            }
+        }
+    } else if (packet.protocol.contains("RTSP", Qt::CaseInsensitive)) {
+        if (packet.info.contains("401 Unauthorized")) {
+            m_activeAnomalies.append({"Error", "认证失败", 
+                "服务器返回 401 Unauthorized，鉴权令牌无效或已过期。", 
+                "建议：检查 RTSP URL 中的用户名密码，或确认服务器支持的鉴权方式（Digest/Basic）。"});
+        } else if (packet.info.contains("200 OK") && packet.info.contains("PLAY")) {
+            m_playReceived = true;
+            m_lastPlayTime = QDateTime::currentMSecsSinceEpoch();
+        }
+        checkMulticastAnomaly(packet.info);
+    }
+
+    m_recentPackets.append(packet);
+    if (m_recentPackets.size() > 15) m_recentPackets.removeFirst();
+}
+
+void CaptureContext::analyzeSpsPps(const QByteArray& sps, const QByteArray& pps) {
+    if (sps.isEmpty()) return;
+    const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+    if (!codec) return;
+    AVCodecContext* ctx = avcodec_alloc_context3(codec);
+    if (!ctx) return;
+
+    QByteArray extradata;
+    const char startCode[] = {0, 0, 0, 1};
+    extradata.append(startCode, 4);
+    extradata.append(sps);
+    if (!pps.isEmpty()) {
+        extradata.append(startCode, 4);
+        extradata.append(pps);
+    }
+
+    ctx->extradata = (uint8_t*)av_mallocz(extradata.size() + AV_INPUT_BUFFER_PADDING_SIZE);
+    memcpy(ctx->extradata, extradata.constData(), extradata.size());
+    ctx->extradata_size = extradata.size();
+
+    if (avcodec_open2(ctx, codec, nullptr) >= 0) {
+        qInfo() << "[FFmpeg] [" << m_url << "] Profile:" << ctx->profile 
+                << "Resolution:" << ctx->width << "x" << ctx->height;
+    }
+    avcodec_free_context(&ctx);
+}
+
+void CaptureContext::checkMulticastAnomaly(const QString& info) {
+    if (info.contains("SETUP", Qt::CaseInsensitive) && info.contains("multicast", Qt::CaseInsensitive)) {
+        m_activeAnomalies.append({"Warning", "检测到多播协商", 
+            "RTSP 客户端或服务器正在尝试通过多播 (Multicast) 传输流。", 
+            "建议：若当前网络环境（如公网或未配置 IGMP 的局域网）不支持多播，请在客户端强制选择单播 (Unicast) 模式。"});
+    }
+}
+
+} // namespace probe
