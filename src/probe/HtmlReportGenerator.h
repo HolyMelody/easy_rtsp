@@ -158,9 +158,9 @@ public:
             if (!data) return;
             document.getElementById('sysMetrics').innerText = `CPU: ${data.cpu.toFixed(1)}% | MEM: ${(data.mem / 1024 / 1024).toFixed(1)} MB`;
             document.getElementById('lastUpdate').innerText = `LAST UPDATE: ${data.timestamp}`;
+            const grid = document.getElementById('taskGrid');
             
             if (!data.tasks || data.tasks.length === 0) {
-                const grid = document.getElementById('taskGrid');
                 // Avoid re-rendering if empty state is already correctly shown
                 if (grid.querySelector('.empty-state')) return;
 

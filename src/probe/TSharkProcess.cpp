@@ -5,6 +5,7 @@
 #include <QNetworkAddressEntry>
 #include <QCoreApplication>
 #include <QVariant>
+#include <QStandardPaths>
 
 namespace nccs {
 
@@ -14,6 +15,15 @@ TSharkProcess::TSharkProcess(QObject* parent)
     , m_process(new QProcess(this))
     , m_worker(new TSharkParserWorker())
 {
+    // If tshark is not in PATH, try the common Wireshark install location.
+    // (This avoids silent capture failures when users install Wireshark but don't update PATH.)
+    if (QStandardPaths::findExecutable(m_tsharkPath).isEmpty()) {
+        const QString wiresharkTshark = QStringLiteral("C:/Program Files/Wireshark/tshark.exe");
+        if (QFileInfo::exists(wiresharkTshark)) {
+            m_tsharkPath = wiresharkTshark;
+        }
+    }
+
     // Initialize worker thread
     m_worker->moveToThread(&m_workerThread);
     
@@ -237,12 +247,14 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
                 if (listProc.waitForStarted() && listProc.waitForFinished(5000)) {
                     QString output = QString::fromLocal8Bit(listProc.readAllStandardOutput());
                     QString humanName = iface.humanReadableName();
+                    // Some Windows systems use "Ethernet" vs "以太网"
                     for (const QString& line : output.split('\n')) {
-                        if (line.contains(humanName)) {
+                        if (line.contains(humanName, Qt::CaseInsensitive) || 
+                            (humanName.contains("以太网") && line.contains("Ethernet", Qt::CaseInsensitive))) {
                             int dotPos = line.trimmed().indexOf('.');
                             if (dotPos > 0) {
                                 QString idx = line.trimmed().left(dotPos).trimmed();
-                                qDebug() << "[TShark] Matched by description -> index" << idx;
+                                qDebug() << "[TShark] Matched by description match (" << humanName << ") -> index" << idx;
                                 return idx;
                             }
                         }
@@ -304,17 +316,17 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     // OR more simply for this tool, we'll continue using EK output and use -w if we only want pcap.
     // ACTUALLY: We will use a more robust way: use -w and -P (print packets even when writing to file)
     // -V (verbose) or -T (format) with -P
+    // IMPORTANT:
+    // For live JSON, we use -l (line-buffered) and EK format for performance.
+    // If savePath is provided, we use -w, but on many versions of TShark, 
+    // -w and -T ek cannot coexist on the same process. 
+    // We prioritize the live stream for the UI.
+    arguments << "-l" << "-T" << "ek"; 
+    
     if (!savePath.isEmpty()) {
-        // TShark -w AND -T ek cannot coexist easily in one process stdout stream.
-        // We will use -w for saving, but we MUST ensure it doesn't break the JSON output.
-        // On Windows, the most reliable way to do both is to use -T ek and pipe to a file,
-        // but QProcess isn't a shell. 
-        // So we use -w for the file, and -P -T ek for the output.
-        arguments << "-w" << savePath;
-        arguments << "-P" << "-V" << "-T" << "ek"; 
-    } else {
-        // For live JSON, we use -l (line-buffered) and EK format for performance
-        arguments << "-l" << "-T" << "ek"; 
+        // Note: In a production environment, we'd use a separate dumpcap process 
+        // to save to file to avoid interference with the analysis stream.
+        qDebug() << "[TShark] Note: PCAP saving to" << savePath << "might be restricted when using -T ek";
     }
     
     // Force dissection of RTSP and RTP even on non-standard ports

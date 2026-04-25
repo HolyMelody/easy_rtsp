@@ -23,7 +23,8 @@ enum class MessageType : uint32_t {
     PACKET_INDEX = 101,   // Lightweight packet summary for virtual list
     PACKET_DETAIL = 102,  // Full JSON content for a specific frame
     ADAPTER_LIST = 103,   // List of available network interfaces
-    ANOMALY_EVENT = 104   // Protocol errors, jitter spikes, etc.
+    ANOMALY_EVENT = 104,  // Protocol errors, jitter spikes, etc.
+    MEDIA_INFO = 110      // FFmpeg parsed SPS/PPS details
 };
 
 #pragma pack(push, 1)
@@ -45,10 +46,19 @@ struct ProbeSummary {
 
 // Example Payload: PACKET_INDEX
 struct PacketIndex {
-    uint32_t frame_number;
+    uint64_t frame_id;
     double timestamp;
     char protocol[16];
     char info[128];
+};
+
+struct MediaInfo {
+    int width;
+    int height;
+    int profile;
+    int level;
+    int ref_frames;
+    char codec_name[32];
 };
 #pragma pack(pop)
 

@@ -8,9 +8,13 @@
 #include <QMap>
 #include "common/Protocol.h"
 #include "common/Types.h"
-#include "CaptureContext.h"
+#include "TSharkProcess.h"
+#include "HtmlReportGenerator.h"
 
 namespace probe {
+
+class CaptureContext;
+class ProbeTcpServer;
 
 class ProbeControlCenter : public QObject {
     Q_OBJECT
@@ -22,6 +26,7 @@ public:
     // Data distribution methods
     void broadcastSummary(const protocol::ProbeSummary& summary);
     void broadcastPacketIndex(const protocol::PacketIndex& index);
+    void pushMediaInfo(CaptureContext* ctx, const QByteArray& sps, const QByteArray& pps);
 
     void analyzeSpsPps(const QByteArray& sps, const QByteArray& pps);
 
@@ -52,6 +57,11 @@ private:
     QTimer* m_summaryTimer;
     QTimer* m_healthTimer;
     QMap<QTcpSocket*, qint64> m_lastHeartbeat;
+    
+    // Phase 3 Enhancement
+    ProbeTcpServer* m_tcpServer;
+
+    void updateLoadFactor();
     
     // System metrics
     double m_currentCpu = 0.0;

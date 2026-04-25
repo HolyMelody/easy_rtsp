@@ -36,6 +36,8 @@ set(PROBE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/HttpReportServer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/TSharkProcess.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/TSharkParserWorker.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/PacketIndexer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/ProbeTcpServer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/engine/SDPParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/engine/RTPParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/engine/RTCPParser.cpp

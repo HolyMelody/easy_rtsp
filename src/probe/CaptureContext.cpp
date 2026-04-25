@@ -1,4 +1,5 @@
 #include "CaptureContext.h"
+#include "ProbeControlCenter.h"
 #include <QDir>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -21,18 +22,29 @@ CaptureContext::~CaptureContext() {
     stop();
 }
 
-bool CaptureContext::start(const QString& interface) {
-    QString savePath = QDir(QCoreApplication::applicationDirPath()).filePath(
-        QString("capture_%1.pcap").arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss_zzz")));
-    return m_tshark->startLiveCapture(interface, "", savePath);
+bool CaptureContext::start(const QString& interfaceName) {
+    QString timestamp = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss_zzz");
+    m_baseFilePath = QDir(QCoreApplication::applicationDirPath()).filePath(QString("capture_%1").arg(timestamp));
+    
+    // 初始化索引器
+    if (!m_indexer.open(m_baseFilePath)) {
+        qWarning() << "Failed to open PacketIndexer at" << m_baseFilePath;
+    }
+
+    return m_tshark->startLiveCapture(interfaceName, "", m_baseFilePath + ".pcap");
+}
+
+void CaptureContext::setPushLoadFactor(int factor) {
+    m_pushLoadFactor = factor;
 }
 
 void CaptureContext::stop() {
     m_tshark->stopCapture();
+    m_indexer.close();
 }
 
-QString CaptureContext::getPacketDetail(int frameNumber) {
-    return m_tshark->getPacketDetail(frameNumber);
+QByteArray CaptureContext::getPacketDetail(quint64 frameId) {
+    return m_indexer.getPacketDetail(frameId);
 }
 
 protocol::ProbeSummary CaptureContext::currentSummary() {
@@ -109,10 +121,18 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
                 nccs::NALUInfo nalu = m_naluParser.parseH264(reinterpret_cast<const uint8_t*>(rtpPayload.constData()), rtpPayload.size(), false, 0);
                 if (nalu.type == nccs::NALUType::SPS) {
                     m_lastSps = rtpPayload.mid(1);
-                    if (!m_lastPps.isEmpty()) analyzeSpsPps(m_lastSps, m_lastPps);
+                    if (!m_lastPps.isEmpty()) {
+                        analyzeSpsPps(m_lastSps, m_lastPps);
+                        ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
+                        if (center) center->pushMediaInfo(this, m_lastSps, m_lastPps);
+                    }
                 } else if (nalu.type == nccs::NALUType::PPS) {
                     m_lastPps = rtpPayload.mid(1);
-                    if (!m_lastSps.isEmpty()) analyzeSpsPps(m_lastSps, m_lastPps);
+                    if (!m_lastSps.isEmpty()) {
+                        analyzeSpsPps(m_lastSps, m_lastPps);
+                        ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
+                        if (center) center->pushMediaInfo(this, m_lastSps, m_lastPps);
+                    }
                 } else if (nalu.type == nccs::NALUType::IDR) {
                     qint64 now = QDateTime::currentMSecsSinceEpoch();
                     if (m_lastIFrameTime > 0) {
@@ -136,6 +156,59 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
 
     m_recentPackets.append(packet);
     if (m_recentPackets.size() > 15) m_recentPackets.removeFirst();
+
+    // 存储报文详情到高性能磁盘系统
+    QJsonDocument doc(packet.rawDetails);
+    m_indexer.appendPacket(static_cast<quint64>(packet.frameNumber), doc.toJson(QJsonDocument::Compact));
+
+    // Phase 3: 背压控制与动态采样
+    m_skipCounter++;
+    
+    // 获取当前负载状态 (通过 parent Center 统计或本地队列深度)
+    // 简化实现：根据负载因子切换模式
+    if (m_pushLoadFactor > 90) {
+        m_currentMode = PushMode::SummaryOnly;
+    } else if (m_pushLoadFactor > 70) {
+        m_currentMode = PushMode::Sampling;
+    } else {
+        m_currentMode = PushMode::Full;
+    }
+
+    // 执行采样
+    bool shouldPush = true;
+    if (m_currentMode == PushMode::SummaryOnly) {
+        shouldPush = false;
+    } else if (m_currentMode == PushMode::Sampling) {
+        // 采样模式：每 10 个包推 1 个，除非是关键包 (RTSP/RTCP/I帧)
+        bool isCritical = packet.protocol.contains("RTSP", Qt::CaseInsensitive) || 
+                          packet.protocol.contains("RTCP", Qt::CaseInsensitive);
+        if (!isCritical && (m_skipCounter % 10 != 0)) {
+            shouldPush = false;
+        }
+    }
+
+    if (!shouldPush) return;
+
+    // 构造并推送实时 PacketIndex
+    protocol::PacketIndex idx;
+    idx.frame_id = static_cast<uint64_t>(packet.frameNumber);
+    idx.timestamp = packet.relativeTime;
+    
+    // 安全拷贝 protocol 字段
+    QByteArray protoData = packet.protocol.toUtf8();
+    memset(idx.protocol, 0, sizeof(idx.protocol));
+    memcpy(idx.protocol, protoData.constData(), qMin(protoData.size(), static_cast<qsizetype>(sizeof(idx.protocol) - 1)));
+
+    // 安全拷贝 info 字段
+    QByteArray infoData = packet.info.toUtf8();
+    memset(idx.info, 0, sizeof(idx.info));
+    memcpy(idx.info, infoData.constData(), qMin(infoData.size(), static_cast<qsizetype>(sizeof(idx.info) - 1)));
+
+    // 通知 ControlCenter 广播给所有 Hub 客户端
+    ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
+    if (center) {
+        center->broadcastPacketIndex(idx);
+    }
 }
 
 void CaptureContext::analyzeSpsPps(const QByteArray& sps, const QByteArray& pps) {

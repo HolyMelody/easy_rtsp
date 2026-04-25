@@ -6,6 +6,7 @@
 #include <QMap>
 #include <QDateTime>
 #include "TSharkProcess.h"
+#include "PacketIndexer.h"
 #include "engine/RTCPParser.h"
 #include "engine/JitterCalculator.h"
 #include "engine/NALUParser.h"
@@ -20,12 +21,14 @@ public:
     explicit CaptureContext(const QString& url, QObject* parent = nullptr);
     ~CaptureContext();
 
-    bool start(const QString& interface);
+    bool start(const QString& interfaceName);
     void stop();
     
     QString url() const { return m_url; }
     nccs::TSharkProcess* tshark() { return m_tshark; }
     
+    void setPushLoadFactor(int factor);
+
     // Stats & QoS
     protocol::ProbeSummary currentSummary();
     QVector<nccs::TSharkPacket> recentPackets() const { return m_recentPackets; }
@@ -33,7 +36,7 @@ public:
     QVector<int> latencyDistribution() const { return m_latencyBuckets; }
     
     // Packet Detail
-    QString getPacketDetail(int frameNumber);
+    QByteArray getPacketDetail(quint64 frameId);
 
 private slots:
     void onPacketReceived(const nccs::TSharkPacket& packet);
@@ -75,6 +78,21 @@ private:
     
     QVector<nccs::TSharkPacket> m_recentPackets;
     QVector<nccs::ExpertAnomaly> m_activeAnomalies;
+    
+    // Phase 1: High-performance Storage
+    PacketIndexer m_indexer;
+    QString m_baseFilePath;
+
+    // Phase 3: Flow Control & Backpressure
+    int m_pushLoadFactor = 0; // 0-100
+    uint32_t m_skipCounter = 0;
+    
+    enum class PushMode {
+        Full = 0,    // 100%
+        Sampling,    // 10%
+        SummaryOnly  // 0% for Type 101
+    };
+    PushMode m_currentMode = PushMode::Full;
 };
 
 } // namespace probe

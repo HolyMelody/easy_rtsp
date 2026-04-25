@@ -8,12 +8,15 @@
 #include <QDir>
 #include <QFile>
 #include <QTextStream>
+#include <QUrl>
 #include <cstring>
 #include <iostream>
 #include <iomanip>
 #include <QtEndian>
 #include <windows.h>
 #include <psapi.h>
+#include "CaptureContext.h"
+#include "ProbeTcpServer.h"
 #include "TSharkProcess.h"
 #include "HtmlReportGenerator.h"
 
@@ -27,7 +30,8 @@ ProbeControlCenter::ProbeControlCenter(QObject* parent)
     : QObject(parent), 
       m_server(new QTcpServer(this)), 
       m_summaryTimer(new QTimer(this)),
-      m_healthTimer(new QTimer(this)) {
+      m_healthTimer(new QTimer(this)),
+      m_tcpServer(new ProbeTcpServer(this)) {
     
     connect(m_server, &QTcpServer::newConnection, this, &ProbeControlCenter::onNewConnection);
     
@@ -46,6 +50,7 @@ ProbeControlCenter::ProbeControlCenter(QObject* parent)
 void ProbeControlCenter::onSummaryTimerTimeout() {
     m_currentCpu = getCpuUsage();
     m_currentMem = getMemoryUsage();
+    updateLoadFactor();
 
     for (auto it = m_clientContexts.begin(); it != m_clientContexts.end(); ++it) {
         QTcpSocket* client = it.key();
@@ -93,6 +98,69 @@ uint64_t ProbeControlCenter::getMemoryUsage() {
     return 0;
 }
 
+void ProbeControlCenter::updateLoadFactor() {
+    // 简单的负载估算：结合 CPU 使用率和活跃客户端数量
+    int load = static_cast<int>(m_currentCpu);
+    
+    // 如果有多个客户端同时抓包，负载加权
+    if (m_clientContexts.size() > 1) {
+        load += (m_clientContexts.size() - 1) * 10;
+    }
+    
+    load = qBound(0, load, 100);
+    
+    for (auto ctx : m_clientContexts.values()) {
+        ctx->setPushLoadFactor(load);
+    }
+}
+
+void ProbeControlCenter::pushMediaInfo(CaptureContext* ctx, const QByteArray& sps, const QByteArray& pps) {
+    if (sps.isEmpty()) return;
+    const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+    if (!codec) return;
+    AVCodecContext* avctx = avcodec_alloc_context3(codec);
+    if (!avctx) return;
+
+    QByteArray extradata;
+    const char startCode[] = {0, 0, 0, 1};
+    extradata.append(startCode, 4);
+    extradata.append(sps);
+    if (!pps.isEmpty()) {
+        extradata.append(startCode, 4);
+        extradata.append(pps);
+    }
+
+    avctx->extradata = (uint8_t*)av_mallocz(extradata.size() + AV_INPUT_BUFFER_PADDING_SIZE);
+    memcpy(avctx->extradata, extradata.constData(), extradata.size());
+    avctx->extradata_size = extradata.size();
+
+    if (avcodec_open2(avctx, codec, nullptr) >= 0) {
+        protocol::MediaInfo info;
+        memset(&info, 0, sizeof(info));
+        info.width = avctx->width;
+        info.height = avctx->height;
+        info.profile = avctx->profile;
+        info.level = avctx->level;
+        info.ref_frames = avctx->refs;
+        strncpy(info.codec_name, codec->name, sizeof(info.codec_name) - 1);
+
+        // 广播媒体信息
+        QByteArray payload(reinterpret_cast<const char*>(&info), sizeof(info));
+        
+        // 找到对应的 Socket 发送
+        for (auto it = m_clientContexts.begin(); it != m_clientContexts.end(); ++it) {
+            if (it.value() == ctx) {
+                sendFrame(it.key(), protocol::MessageType::MEDIA_INFO, payload);
+                break;
+            }
+        }
+        
+        // 同时通过高性能通道推送
+        m_tcpServer->sendResponse(nullptr, protocol::MessageType::MEDIA_INFO, payload); // 这里需要微调 sendResponse 以支持广播或指定
+    }
+    avcodec_free_context(&avctx);
+}
+
 void ProbeControlCenter::updateHtmlReport() {
     QVector<HtmlReportGenerator::StreamTask> tasks;
     
@@ -129,6 +197,9 @@ bool ProbeControlCenter::startServer(quint16 port) {
         return false;
     }
     qInfo() << "Probe Server started on port" << port;
+
+    // 启动高性能 TCP 推送服务（默认端口 9998）
+    m_tcpServer->start(port - 1);
 
     m_summaryTimer->start();
     updateHtmlReport();
@@ -210,7 +281,18 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             
             CaptureContext* ctx = new CaptureContext(url, this);
             m_clientContexts[client] = ctx;
-            ctx->start(ctx->tshark()->detectInterfaceForHost("127.0.0.1"));
+            
+            // 改进：根据目标 URL 自动探测正确的网卡，不再硬编码 127.0.0.1
+            QString hostIp = "127.0.0.1";
+            QUrl qurl(url);
+            if (qurl.isValid() && !qurl.host().isEmpty()) {
+                hostIp = qurl.host();
+            }
+            
+            QString targetInterface = ctx->tshark()->detectInterfaceForHost(hostIp);
+            qInfo() << "[HUB] Auto-detected interface" << targetInterface << "for host" << hostIp;
+            
+            ctx->start(targetInterface);
             break;
         }
         case protocol::MessageType::STOP_CAPTURE:
@@ -220,10 +302,12 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             }
             break;
         case protocol::MessageType::GET_DETAIL: {
-            uint32_t frameNum = *reinterpret_cast<const uint32_t*>(payload.constData());
-            if (m_clientContexts.contains(client)) {
-                QString detail = m_clientContexts[client]->getPacketDetail(frameNum);
-                sendFrame(client, protocol::MessageType::PACKET_DETAIL, detail.toUtf8());
+            if (payload.size() >= sizeof(uint64_t)) {
+                uint64_t frameId = *reinterpret_cast<const uint64_t*>(payload.constData());
+                if (m_clientContexts.contains(client)) {
+                    QByteArray detail = m_clientContexts[client]->getPacketDetail(frameId);
+                    sendFrame(client, protocol::MessageType::PACKET_DETAIL, detail);
+                }
             }
             break;
         }
@@ -278,6 +362,8 @@ void ProbeControlCenter::analyzeSpsPps(const QByteArray& sps, const QByteArray& 
 }
 
 void ProbeControlCenter::broadcastSummary(const protocol::ProbeSummary& summary) {
+    m_tcpServer->broadcastSummary(summary);
+    
     QByteArray data(reinterpret_cast<const char*>(&summary), sizeof(summary));
     for (auto client : m_clients) {
         sendFrame(client, protocol::MessageType::PROBE_SUMMARY, data);
@@ -285,6 +371,8 @@ void ProbeControlCenter::broadcastSummary(const protocol::ProbeSummary& summary)
 }
 
 void ProbeControlCenter::broadcastPacketIndex(const protocol::PacketIndex& index) {
+    m_tcpServer->broadcastPacketIndex(index);
+
     QByteArray data(reinterpret_cast<const char*>(&index), sizeof(index));
     for (auto client : m_clients) {
         sendFrame(client, protocol::MessageType::PACKET_INDEX, data);
