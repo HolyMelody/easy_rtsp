@@ -94,9 +94,7 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
 
     // Draw center circle (donut effect)
     painter.setBrush(QColor("#FFFFFF"));
-    painter.drawEllipse(cx, cy, radius / 2, radius / 2);
-    // Wrong: should be centered
-    int innerR = radius * 0.45;
+    int innerR = static_cast<int>(radius * 0.45);
     painter.drawEllipse(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
 
     // Draw total count in center
@@ -106,11 +104,11 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
                      Qt::AlignCenter, QString::number(m_total));
 
     // Draw legend below pie
-    int legendY = cy + radius + 8;
-    int legendX = 10;
+    int legendY = cy + radius + 10;
+    int legendX = 15;
     painter.setFont(QFont("Segoe UI", 9));
     for (const auto& slice : m_slices) {
-        if (legendY > h - 5) break;
+        if (legendY > h - 15) break;
 
         // Color dot
         painter.setPen(Qt::NoPen);
@@ -118,16 +116,14 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
         painter.drawEllipse(legendX, legendY + 2, 8, 8);
 
         // Label + percentage
-        qreal pct = (slice.count * 100.0) / m_total;
+        qreal pct = (m_total > 0) ? (slice.count * 100.0) / m_total : 0;
         painter.setPen(QColor("#333333"));
-        painter.drawText(legendX + 12, legendY + 10,
-                         QString("%1: %2 (%3%)").arg(slice.label)
-                                                 .arg(slice.count)
-                                                 .arg(pct, 0, 'f', 1));
+        QString text = QString("%1: %2 (%3%)").arg(slice.label).arg(slice.count).arg(pct, 0, 'f', 1);
+        painter.drawText(legendX + 12, legendY + 10, text);
 
-        legendX += 90;
-        if (legendX > w - 80) {
-            legendX = 10;
+        legendX += 85;
+        if (legendX > w - 70) {
+            legendX = 15;
             legendY += 16;
         }
     }

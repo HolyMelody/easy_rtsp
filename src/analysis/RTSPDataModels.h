@@ -236,6 +236,16 @@ struct ProbeSummary {
     bool hasHighLatency = false;
 };
 
+// DataStream operators for Probe communication
+inline QDataStream& operator<<(QDataStream& out, const ProbeSummary& s) {
+    out << s.timestampMs << s.pps << s.bitrateKbps << s.packetLossRate << s.jitterMs << s.protocolDistribution << s.hasSignalingError << s.hasHighLatency;
+    return out;
+}
+inline QDataStream& operator>>(QDataStream& in, ProbeSummary& s) {
+    in >> s.timestampMs >> s.pps >> s.bitrateKbps >> s.packetLossRate >> s.jitterMs >> s.protocolDistribution >> s.hasSignalingError >> s.hasHighLatency;
+    return in;
+}
+
 // Lightweight packet summary for virtualization (Phase 4)
 struct PacketSummary {
     uint64_t frameNumber = 0;
@@ -246,6 +256,15 @@ struct PacketSummary {
     uint32_t length = 0;
     QString info;
 };
+
+inline QDataStream& operator<<(QDataStream& out, const PacketSummary& s) {
+    out << s.frameNumber << s.timestamp << s.srcIp << s.dstIp << s.protocol << s.length << s.info;
+    return out;
+}
+inline QDataStream& operator>>(QDataStream& in, PacketSummary& s) {
+    in >> s.frameNumber >> s.timestamp >> s.srcIp >> s.dstIp >> s.protocol >> s.length >> s.info;
+    return in;
+}
 
 } // namespace nccs
 

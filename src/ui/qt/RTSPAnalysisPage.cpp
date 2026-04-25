@@ -319,6 +319,14 @@ void RTSPAnalysisPage::onPlayClicked()
     qDebug() << "[RTSPAnalysisPage] Calling m_analyzer->startAnalysis";
     m_analyzer->startAnalysis(url);
 
+    // Auto-linkage with Probe if enabled
+    if (m_probeClient && m_probeClient->isConnected() && m_probeLinkageToggle && m_probeLinkageToggle->isChecked()) {
+        m_probeClient->sendStartCapture(url);
+        if (m_probeLogView) {
+            m_probeLogView->append(QString("[AUTO] 触发探针联动抓包: %1").arg(url));
+        }
+    }
+
     // Start video playback
     qDebug() << "[RTSPAnalysisPage] Starting video playback";
     m_videoWidget->play(url);
@@ -335,10 +343,21 @@ void RTSPAnalysisPage::onPauseClicked()
     }
 
     m_analyzer->stopAnalysis();
+    m_videoWidget->stop();
+
+    // Auto-stop Probe capture if enabled
+    if (m_probeClient && m_probeClient->isConnected() && m_probeLinkageToggle && m_probeLinkageToggle->isChecked()) {
+        m_probeClient->sendStopCapture();
+        if (m_probeLogView) {
+            m_probeLogView->append("[AUTO] 停止探针联动抓包");
+        }
+    }
+
     m_playButton->setEnabled(true);
     m_isAnalyzing = false;
     m_statusLabel->setText("已暂停");
 }
+
 void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 {
     addSignalingToTable(record);
@@ -1764,52 +1783,51 @@ void RTSPAnalysisPage::setupProbeManagementArea()
     mainLayout->setSpacing(10);
 
     // --- Header: Connection Status + Toggle (two rows to avoid overlap) ---
-    auto* headerLayout = new QVBoxLayout();
+    auto* headerLayout = new QVBoxLayout(); // Use Vertical for header to avoid overlap in rows
     headerLayout->setSpacing(6);
 
-    // Row 1: Title + Connection status
     auto* titleRow = new QHBoxLayout();
     titleRow->setSpacing(12);
 
     auto* titleLabel = new QLabel("🔬 探针联动控制台", m_probeManagementWidget);
-    titleLabel->setStyleSheet("font-size: 15px; font-weight: bold; color: #1D1D1F;");
+    titleLabel->setStyleSheet("font-size: 16px; font-weight: bold; color: #1D1D1F;");
     titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     titleRow->addWidget(titleLabel);
 
     titleRow->addStretch();
 
     m_probeConnectionStatus = new QLabel("● 未连接", m_probeManagementWidget);
-    m_probeConnectionStatus->setStyleSheet("font-size: 12px; color: #86868B; font-weight: 500;");
-    m_probeConnectionStatus->setFixedWidth(80);
+    m_probeConnectionStatus->setStyleSheet("font-size: 13px; color: #86868B; font-weight: 500;");
+    m_probeConnectionStatus->setFixedWidth(100);
+    m_probeConnectionStatus->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     titleRow->addWidget(m_probeConnectionStatus);
 
     headerLayout->addLayout(titleRow);
 
-    // Row 2: Buttons
     auto* btnRow = new QHBoxLayout();
     btnRow->setSpacing(10);
 
     m_probeLinkageToggle = new QPushButton("启用联动", m_probeManagementWidget);
     m_probeLinkageToggle->setCheckable(true);
-    m_probeLinkageToggle->setFixedWidth(100);
+    m_probeLinkageToggle->setFixedWidth(110);
     m_probeLinkageToggle->setStyleSheet(R"(
         QPushButton {
-            padding: 6px 12px; border-radius: 6px; font-weight: 600; font-size: 12px;
+            padding: 8px 16px; border-radius: 8px; font-weight: 600; font-size: 13px;
             background-color: #F5F5F7; color: #1D1D1F; border: 1px solid #D1D5DB;
         }
         QPushButton:checked {
-            background-color: #007AFF; color: white; border: none;
+            background-color: #0078D4; color: #FFFFFF; border: none;
         }
         QPushButton:hover:!checked { background-color: #E8E8ED; }
     )");
     connect(m_probeLinkageToggle, &QPushButton::toggled, this, &RTSPAnalysisPage::onToggleProbeLinkage);
     btnRow->addWidget(m_probeLinkageToggle);
 
-    m_probeRefreshBtn = new QPushButton("🔄 刷新", m_probeManagementWidget);
-    m_probeRefreshBtn->setFixedWidth(80);
+    m_probeRefreshBtn = new QPushButton("🔄 刷新环境", m_probeManagementWidget);
+    m_probeRefreshBtn->setFixedWidth(110);
     m_probeRefreshBtn->setStyleSheet(R"(
         QPushButton {
-            padding: 6px 12px; border-radius: 6px; font-size: 12px;
+            padding: 8px 16px; border-radius: 8px; font-size: 13px;
             background-color: #FFFFFF; color: #0078D4; border: 1px solid #0078D4;
         }
         QPushButton:hover { background-color: #F0F7FF; }
@@ -1837,23 +1855,19 @@ void RTSPAnalysisPage::setupProbeManagementArea()
     auto* summaryLayout = new QGridLayout(summaryGroup);
     summaryLayout->setSpacing(8);
 
-    auto makeCard = [&](const QString& title, const QString& color) -> QLabel* {
-        auto* label = new QLabel(title, summaryGroup);
-        label->setAlignment(Qt::AlignCenter);
-        label->setStyleSheet(QString("font-size: 10px; color: #86868B; font-weight: 500;"));
+    auto makeCard = [&](const QString& color) -> QLabel* {
         auto* card = new QLabel("--", summaryGroup);
         card->setAlignment(Qt::AlignCenter);
-        card->setObjectName(title.split(' ').first());
         card->setStyleSheet(QString(
             "font-size: 20px; font-weight: bold; color: %1; background: #F8F9FA; "
             "border-radius: 6px; padding: 8px 4px; min-width: 70px;").arg(color));
         return card;
     };
 
-    auto* ppsCard = makeCard("PPS", "#007AFF");
-    auto* bitrateCard = makeCard("Kbps", "#107C10");
-    auto* lossCard = makeCard("Loss%", "#D13438");
-    auto* jitterCard = makeCard("Jitter", "#D97706");
+    auto* ppsCard = makeCard("#007AFF");
+    auto* bitrateCard = makeCard("#107C10");
+    auto* lossCard = makeCard("#D13438");
+    auto* jitterCard = makeCard("#D97706");
 
     ppsCard->setObjectName("probePps");
     bitrateCard->setObjectName("probeBitrate");
@@ -1907,11 +1921,12 @@ void RTSPAnalysisPage::setupProbeManagementArea()
     // --- Log View ---
     m_probeLogView = new QTextEdit(m_probeManagementWidget);
     m_probeLogView->setReadOnly(true);
-    m_probeLogView->setMaximumHeight(120);
+    m_probeLogView->setMaximumHeight(150);
+    m_probeLogView->document()->setMaximumBlockCount(500); // Prevent memory leak from logs
     m_probeLogView->setStyleSheet(R"(
         QTextEdit {
             background-color: #1E1E1E; color: #D4D4D4; border: 1px solid #333;
-            border-radius: 6px; padding: 6px; font-family: Consolas; font-size: 10px;
+            border-radius: 6px; padding: 6px; font-family: Consolas, 'Courier New', monospace; font-size: 11px;
         }
     )");
     mainLayout->addWidget(m_probeLogView);
@@ -1964,6 +1979,8 @@ void RTSPAnalysisPage::onProbeSummaryReceived(const nccs::ProbeSummary& summary)
     // Update protocol pie chart
     if (m_protocolPieWidget) {
         m_protocolPieWidget->setData(summary.protocolDistribution);
+    } else {
+        qDebug() << "[RTSPAnalysisPage] Protocol pie widget is null, cannot update";
     }
 
     // Update anomaly flags
