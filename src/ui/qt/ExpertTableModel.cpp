@@ -1,6 +1,7 @@
 #include "ExpertTableModel.h"
 #include <QColor>
 #include <QBrush>
+#include <QThread>
 
 namespace nccs {
 
@@ -10,7 +11,7 @@ ExpertTableModel::ExpertTableModel(QObject* parent)
 {
     m_headers << "No." << "Time" << "Source" << "Destination" << "Protocol" << "Length" << "Info";
     
-    m_batchTimer->setInterval(33); // ~30Hz
+    m_batchTimer->setInterval(200); // 5Hz - avoid starving paint events
     connect(m_batchTimer, &QTimer::timeout, this, &ExpertTableModel::processBatchUpdates);
     m_batchTimer->start();
 }
@@ -25,18 +26,34 @@ void ExpertTableModel::setManager(PacketIndexManager* manager)
         disconnect(m_manager, nullptr, this, nullptr);
     }
     m_manager = manager;
+    m_lastOffset = 0;
+    m_lastVisibleCount = 0;
     if (m_manager) {
-        connect(m_manager, &PacketIndexManager::packetAdded, this, &ExpertTableModel::onPacketAdded);
-        connect(m_manager, &PacketIndexManager::bufferCleared, this, &ExpertTableModel::onBufferCleared);
+        connect(m_manager, &PacketIndexManager::packetAdded,
+                this, &ExpertTableModel::onPacketAdded,
+                Qt::QueuedConnection);
+        connect(m_manager, &PacketIndexManager::bufferCleared,
+                this, &ExpertTableModel::onBufferCleared,
+                Qt::QueuedConnection);
     }
     beginResetModel();
     endResetModel();
 }
 
+int ExpertTableModel::visibleOffset() const
+{
+    if (!m_manager) return 0;
+    size_t total = m_manager->count();
+    if (total <= MAX_VISIBLE_ROWS) return 0;
+    return static_cast<int>(total - MAX_VISIBLE_ROWS);
+}
+
 int ExpertTableModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid()) return 0;
-    return m_manager ? static_cast<int>(m_manager->count()) : 0;
+    if (!m_manager) return 0;
+    size_t total = m_manager->count();
+    return static_cast<int>(qMin(total, static_cast<size_t>(MAX_VISIBLE_ROWS)));
 }
 
 int ExpertTableModel::columnCount(const QModelIndex& parent) const
@@ -47,10 +64,36 @@ int ExpertTableModel::columnCount(const QModelIndex& parent) const
 
 QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
 {
-    if (!index.isValid() || !m_manager || index.row() >= static_cast<int>(m_manager->count()))
-        return QVariant();
+    if (!index.isValid() || !m_manager) return QVariant();
 
-    PacketSummary pkt = m_manager->getAt(index.row());
+    // rowCount() returns min(total, 5000). index.row() is within this range.
+    int rowCountInView = rowCount();
+    if (index.row() >= rowCountInView) return QVariant();
+
+    int actualRow = visibleOffset() + index.row();
+    if (actualRow >= static_cast<int>(m_manager->count())) return QVariant();
+
+    PacketSummary pkt = m_manager->getAt(actualRow);
+
+    static bool loggedOnce = false;
+    if (!loggedOnce && role == Qt::DisplayRole) {
+        loggedOnce = true;
+        qDebug() << "[DeepDiagnosis][DBG] data() called, row=" << index.row()
+                 << "col=" << index.column()
+                 << "actualRow=" << actualRow
+                 << "frame=" << (qulonglong)pkt.frameNumber;
+    }
+
+    if (role == Qt::BackgroundRole) return QVariant(); 
+    if (role == Qt::ForegroundRole) {
+        if (index.column() == 4) { // Protocol coloring
+            if (pkt.protocol == "RTSP") return QBrush(QColor("#0078D4"));
+            if (pkt.protocol == "RTP") return QBrush(QColor("#107C10"));
+            if (pkt.protocol == "RTCP") return QBrush(QColor("#D13438"));
+            if (pkt.protocol == "SDP") return QBrush(QColor("#68217A"));
+        }
+        return QVariant();
+    }
 
     if (role == Qt::DisplayRole) {
         switch (index.column()) {
@@ -59,18 +102,12 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
             case 2: return pkt.srcIp;
             case 3: return pkt.dstIp;
             case 4: return pkt.protocol;
-            case 5: return pkt.length;
+            case 5: return (qulonglong)pkt.length;
             case 6: return pkt.info;
         }
     } else if (role == Qt::TextAlignmentRole) {
         if (index.column() == 5) return (int)(Qt::AlignRight | Qt::AlignVCenter);
         return (int)(Qt::AlignLeft | Qt::AlignVCenter);
-    } else if (role == Qt::ForegroundRole) {
-        // Color coding based on protocol
-        if (pkt.protocol == "RTSP") return QColor("#0078D4"); // Blue
-        if (pkt.protocol == "RTCP") return QColor("#D13438"); // Red
-        if (pkt.protocol == "RTP") return QColor("#107C10");  // Green
-        if (pkt.protocol == "SDP") return QColor("#68217A");  // Purple
     }
 
     return QVariant();
@@ -87,6 +124,12 @@ QVariant ExpertTableModel::headerData(int section, Qt::Orientation orientation, 
 
 void ExpertTableModel::onPacketAdded(const PacketSummary& packet)
 {
+    static bool loggedOnce = false;
+    if (!loggedOnce) {
+        loggedOnce = true;
+        qDebug() << "[DeepDiagnosis][DBG] onPacketAdded called, firstFrame=" << packet.frameNumber
+                 << "thread=" << QThread::currentThread();
+    }
     std::lock_guard<std::mutex> lock(m_pendingMutex);
     m_pendingPackets.push_back(packet);
 }
@@ -97,46 +140,39 @@ void ExpertTableModel::onBufferCleared()
         std::lock_guard<std::mutex> lock(m_pendingMutex);
         m_pendingPackets.clear();
     }
+    m_lastOffset = 0;
+    m_lastVisibleCount = 0;
+    beginResetModel();
+    endResetModel();
+}
+
+void ExpertTableModel::forceRefresh()
+{
     beginResetModel();
     endResetModel();
 }
 
 void ExpertTableModel::processBatchUpdates()
 {
-    std::vector<PacketSummary> batch;
-    {
-        std::lock_guard<std::mutex> lock(m_pendingMutex);
-        if (m_pendingPackets.empty()) return;
-        batch.swap(m_pendingPackets);
-    }
+    std::lock_guard<std::mutex> lock(m_pendingMutex);
+    if (m_pendingPackets.empty()) return;
 
-    if (!m_manager) return;
-
-    // For large updates, or if we overflowed, just reset the model
-    // Otherwise, use beginInsertRows for smoother UI
-    if (batch.size() > 100) {
-        beginResetModel();
-        endResetModel();
-    } else {
-        int currentCount = static_cast<int>(m_manager->count());
-        int startRow = currentCount - static_cast<int>(batch.size());
-        int endRow = currentCount - 1;
-        
-        if (startRow >= 0 && endRow >= startRow) {
-            beginInsertRows(QModelIndex(), startRow, endRow);
-            endInsertRows();
-        } else {
-            beginResetModel();
-            endResetModel();
-        }
-    }
+    // 使用 layoutChanged 这种更轻量但更强制的方式通知 View
+    // 它会强制 View 重新调用 rowCount() 和 data()
+    emit layoutAboutToBeChanged();
+    m_pendingPackets.clear(); 
+    emit layoutChanged();
+    
+    qDebug() << "[ExpertTableModel] Layout changed. Total rows in manager:" << (m_manager ? m_manager->count() : 0);
+    emit packetsUpdated();
 }
 
 PacketSummary ExpertTableModel::getPacket(int row) const
 {
-    if (!m_manager || row < 0 || row >= static_cast<int>(m_manager->count()))
-        return PacketSummary();
-    return m_manager->getAt(row);
+    if (!m_manager || row < 0) return PacketSummary();
+    int actualRow = visibleOffset() + row;
+    if (actualRow >= static_cast<int>(m_manager->count())) return PacketSummary();
+    return m_manager->getAt(actualRow);
 }
 
 } // namespace nccs

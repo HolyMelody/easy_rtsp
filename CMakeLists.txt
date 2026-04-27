@@ -145,4 +145,13 @@ if(WIN32)
         $<TARGET_FILE_DIR:RTSPAnalyzer>
         COMMENT "Copying FFmpeg DLLs to output directory"
     )
+
+    # Deploy Qt runtime DLLs so the executable can run from Explorer/terminal
+    set(_qt_windeployqt "${CMAKE_PREFIX_PATH}/bin/windeployqt.exe")
+    if(EXISTS "${_qt_windeployqt}")
+        add_custom_command(TARGET RTSPAnalyzer POST_BUILD
+            COMMAND "${_qt_windeployqt}" --no-translations --no-system-d3d-compiler "$<TARGET_FILE:RTSPAnalyzer>"
+            COMMENT "Deploying Qt runtime (windeployqt) for RTSPAnalyzer"
+        )
+    endif()
 endif()

@@ -278,6 +278,8 @@ private:
     QTreeView* m_protocolTreeView = nullptr;
     QStandardItemModel* m_protocolTreeModel = nullptr;
     QTextEdit* m_hexViewContainer = nullptr;
+    QTableView* m_packetTableView = nullptr;
+    QLabel* m_packetCountLabel = nullptr;
 
     // Session state
     bool m_isAnalyzing;

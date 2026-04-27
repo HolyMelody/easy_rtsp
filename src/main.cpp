@@ -87,6 +87,8 @@ int main(int argc, char* argv[])
     qRegisterMetaType<nccs::SignalingRecord>("nccs::SignalingRecord");
     qRegisterMetaType<nccs::TSharkPacket>("nccs::TSharkPacket");
     qRegisterMetaType<QVector<nccs::TSharkPacket>>("QVector<nccs::TSharkPacket>");
+    qRegisterMetaType<nccs::PacketSummary>("nccs::PacketSummary");
+    qRegisterMetaType<QVector<nccs::PacketSummary>>("QVector<nccs::PacketSummary>");
 
     QCommandLineParser parser;
     parser.setApplicationDescription("RTSP Protocol Analyzer");

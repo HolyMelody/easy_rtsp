@@ -110,6 +110,23 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     m_expertModel = new ExpertTableModel(this);
     m_expertModel->setManager(m_packetManager);
 
+    // 关键修复：setupUi() 阶段 setupDeepDiagnosisArea() 可能已创建 m_packetTableView，
+    // 但当时 m_expertModel 尚未 new，导致 View 绑定了空 model。这里必须重绑一次。
+    if (m_packetTableView) {
+        m_packetTableView->setModel(m_expertModel);
+
+        // Selection -> request detail (reconnect after model is set)
+        if (m_packetTableView->selectionModel()) {
+            connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
+                    this, [this](const QModelIndex& current, const QModelIndex&) {
+                if (current.isValid() && m_expertModel && m_probeClient) {
+                    auto pkt = m_expertModel->getPacket(current.row());
+                    m_probeClient->requestPacketDetail(pkt.frameNumber);
+                }
+            });
+        }
+    }
+
     m_tshark = new TSharkProcess(this);
     connect(m_tshark, &TSharkProcess::errorOccurred, this, [this](const QString& error) {
         ModernMessageDialog::showError(this, "TShark 分析错误", error);
@@ -127,6 +144,26 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](const nccs::PacketSummary& pkt) {
         if (m_packetManager) {
             m_packetManager->addPacket(pkt);
+            
+            // Debug logging
+            static int logCounter = 0;
+            if (++logCounter % 100 == 0) {
+                qDebug() << "[UI-DEBUG] Packet added to manager. Total:" << m_packetManager->count()
+                         << "Model managerCount:" << (m_expertModel ? m_expertModel->managerCount() : -1)
+                         << "Model rowCount:" << (m_expertModel ? m_expertModel->rowCount() : -1);
+            }
+
+            if (m_packetCountLabel && m_packetManager->count() % 50 == 0) {
+                int modelRows = m_expertModel ? m_expertModel->rowCount() : -1;
+                QString sample;
+                if (m_packetManager->count() > 0) {
+                    auto last = m_packetManager->getAt(m_packetManager->count() - 1);
+                    sample = QString(" | LastPkt: %1 %2 %3->%4")
+                        .arg(last.frameNumber).arg(last.protocol, last.srcIp, last.dstIp);
+                }
+                m_packetCountLabel->setText(QString("Packets: %1 | Rows: %2%3")
+                    .arg(m_packetManager->count()).arg(modelRows).arg(sample));
+            }
         }
     });
 
@@ -341,7 +378,10 @@ void RTSPAnalysisPage::onPlayClicked()
     m_analyzer->startAnalysis(url);
 
     // Auto-linkage with Probe if enabled
-    if (m_probeClient && m_probeClient->isConnected() && m_probeLinkageToggle && m_probeLinkageToggle->isChecked()) {
+    bool probeConnected = m_probeClient && m_probeClient->isConnected();
+    bool linkageChecked = m_probeLinkageToggle && m_probeLinkageToggle->isChecked();
+    qDebug() << "[RTSPAnalysisPage] Probe linkage check: connected=" << probeConnected << "checked=" << linkageChecked;
+    if (probeConnected && linkageChecked) {
         m_probeClient->sendStartCapture(url);
         if (m_probeLogView) {
             m_probeLogView->append(QString("[AUTO] 触发探针联动抓包: %1").arg(url));
@@ -952,6 +992,16 @@ void RTSPAnalysisPage::setupAnalysisArea()
     m_analysisTabs->addTab(m_probeManagementWidget, "探针联动");
     m_analysisTabs->addTab(m_qosChartsWidget, "QoS图表");
     m_analysisTabs->addTab(m_scoreDashboardWidget, "评估仪表盘");
+
+    // Force table refresh when deep diagnosis tab becomes visible
+    connect(m_analysisTabs, &QTabWidget::currentChanged, this, [this](int index) {
+        if (!m_analysisTabs) return;
+        if (m_analysisTabs->tabText(index) != "深度诊断") return;
+        if (!m_packetTableView || !m_expertModel) return;
+        m_expertModel->forceRefresh();
+        m_packetTableView->reset();
+        m_packetTableView->viewport()->update();
+    });
 
     qDebug() << "[RTSPAnalysisPage] Added all tabs, tab count:" << m_analysisTabs->count();
 }
@@ -1603,145 +1653,106 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
 void RTSPAnalysisPage::setupDeepDiagnosisArea()
 {
     m_deepDiagnosisWidget = new QWidget(this);
-    m_deepDiagnosisWidget->setStyleSheet("background-color: #F8F9FA;");
     auto* mainLayout = new QVBoxLayout(m_deepDiagnosisWidget);
-    mainLayout->setContentsMargins(12, 12, 12, 12);
-    mainLayout->setSpacing(12);
+    mainLayout->setContentsMargins(4, 4, 4, 4);
 
-    // Top: Packet List (Modern Styling)
-    auto* topGroup = new QGroupBox("实时报文流 (L1 Packet Index)", m_deepDiagnosisWidget);
-    topGroup->setStyleSheet(R"(
-        QGroupBox { font-weight: 600; border: 1px solid #E0E0E0; border-radius: 8px; margin-top: 10px; padding-top: 15px; background: white; }
-        QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0 10px; color: #1D1D1F; }
-    )");
-    auto* topLayout = new QVBoxLayout(topGroup);
+    // Use QSplitter to ensure space is shared and visible
+    auto* mainSplitter = new QSplitter(Qt::Vertical, m_deepDiagnosisWidget);
     
-    auto* tableView = new QTableView(topGroup);
-    tableView->setModel(m_expertModel);
-    tableView->horizontalHeader()->setStretchLastSection(true);
-    tableView->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    tableView->verticalHeader()->setDefaultSectionSize(28);
-    tableView->setSelectionBehavior(QAbstractItemView::SelectRows);
-    tableView->setSelectionMode(QAbstractItemView::SingleSelection);
-    tableView->setAlternatingRowColors(true);
-    tableView->verticalHeader()->setVisible(false);
-    tableView->setShowGrid(false);
-    tableView->setFrameShape(QFrame::NoFrame);
-    tableView->setStyleSheet(R"(
-        QTableView { background: white; alternate-background-color: #F9FAFB; selection-background-color: #E3F2FD; selection-color: #0D47A1; outline: none; }
-        QHeaderView::section { background-color: #F8F9FA; padding: 8px; border: none; border-bottom: 1px solid #EEE; font-weight: bold; color: #444; }
-    )");
+    // Top: Packet Table
+    auto* tableContainer = new QWidget(mainSplitter);
+    auto* tableLayout = new QVBoxLayout(tableContainer);
+    tableLayout->setContentsMargins(0, 0, 0, 0);
+
+    m_packetTableView = new QTableView(tableContainer);
+    m_packetTableView->setModel(m_expertModel);
+    m_packetTableView->setShowGrid(true);
+    m_packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_packetTableView->verticalHeader()->setVisible(false);
+    m_packetTableView->horizontalHeader()->setStretchLastSection(true);
+    tableLayout->addWidget(m_packetTableView);
+
+    m_packetCountLabel = new QLabel("Waiting for data...", tableContainer);
+    m_packetCountLabel->setStyleSheet("font-weight: bold; color: #0078D4; padding: 2px;");
+    tableLayout->addWidget(m_packetCountLabel);
+
+    // Bottom: Details Splitter
+    auto* detailSplitter = new QSplitter(Qt::Horizontal, mainSplitter);
     
-    topLayout->addWidget(tableView);
-    
-    // Bottom: Splitter for Detail Tree and Hex View
-    auto* bottomSplitter = new QSplitter(Qt::Horizontal, m_deepDiagnosisWidget);
-    bottomSplitter->setHandleWidth(2);
-    bottomSplitter->setStyleSheet("QSplitter::handle { background: #EEE; }");
-    
-    // Left: Protocol Tree
-    auto* treeGroup = new QGroupBox("协议解包详情 (L2-L4)", bottomSplitter);
-    treeGroup->setStyleSheet(topGroup->styleSheet());
-    auto* treeLayout = new QVBoxLayout(treeGroup);
-    m_protocolTreeView = new QTreeView(treeGroup);
+    m_protocolTreeView = new QTreeView(detailSplitter);
     m_protocolTreeModel = new QStandardItemModel(m_protocolTreeView);
-    m_protocolTreeModel->setHorizontalHeaderLabels({"字段名称", "解析值"});
+    m_protocolTreeModel->setHorizontalHeaderLabels({"字段", "值"});
     m_protocolTreeView->setModel(m_protocolTreeModel);
-    m_protocolTreeView->setAlternatingRowColors(true);
-    m_protocolTreeView->setFrameShape(QFrame::NoFrame);
-    m_protocolTreeView->setIndentation(15);
-    m_protocolTreeView->setAnimated(true);
-    m_protocolTreeView->setStyleSheet(R"(
-        QTreeView { background: white; border: none; }
-        QTreeView::item { padding: 4px; }
-        QTreeView::item:selected { background: #E3F2FD; color: #0D47A1; }
-        QHeaderView::section { background-color: #F8F9FA; padding: 4px; border: none; border-bottom: 1px solid #EEE; }
-    )");
-    m_protocolTreeView->header()->setStretchLastSection(true);
-    treeLayout->addWidget(m_protocolTreeView);
     
-    // Right: Hex View
-    auto* hexGroup = new QGroupBox("原始载荷 (Raw Hex)", bottomSplitter);
-    hexGroup->setStyleSheet(topGroup->styleSheet());
-    auto* hexLayout = new QVBoxLayout(hexGroup);
-    m_hexViewContainer = new QTextEdit(hexGroup);
+    m_hexViewContainer = new QTextEdit(detailSplitter);
     m_hexViewContainer->setReadOnly(true);
-    m_hexViewContainer->setFrameShape(QFrame::NoFrame);
-    // Use a proper fixed-width font for hex
-    QFont monoFont("Consolas", 10);
-    if (!monoFont.exactMatch()) monoFont.setFamily("Courier New");
-    m_hexViewContainer->setFont(monoFont);
-    m_hexViewContainer->setStyleSheet("QTextEdit { background: #FDFDFD; color: #2C3E50; border: none; padding: 8px; }");
-    m_hexViewContainer->setLineWrapMode(QTextEdit::NoWrap);
-    hexLayout->addWidget(m_hexViewContainer);
     
-    bottomSplitter->addWidget(treeGroup);
-    bottomSplitter->addWidget(hexGroup);
-    bottomSplitter->setStretchFactor(0, 1);
-    bottomSplitter->setStretchFactor(1, 1);
+    detailSplitter->addWidget(m_protocolTreeView);
+    detailSplitter->addWidget(m_hexViewContainer);
+    detailSplitter->setStretchFactor(0, 1);
+    detailSplitter->setStretchFactor(1, 1);
 
-    auto* verticalSplitter = new QSplitter(Qt::Vertical, m_deepDiagnosisWidget);
-    verticalSplitter->setHandleWidth(2);
-    verticalSplitter->setStyleSheet("QSplitter::handle { background: #EEE; }");
-    verticalSplitter->addWidget(topGroup);
-    verticalSplitter->addWidget(bottomSplitter);
-    verticalSplitter->setStretchFactor(0, 2);
-    verticalSplitter->setStretchFactor(1, 3);
-    
-    mainLayout->addWidget(verticalSplitter);
+    mainSplitter->addWidget(tableContainer);
+    mainSplitter->addWidget(detailSplitter);
+    mainSplitter->setStretchFactor(0, 3); // Table gets more space
+    mainSplitter->setStretchFactor(1, 2);
 
-    // Connect Selection Signal
-    connect(tableView->selectionModel(), &QItemSelectionModel::currentRowChanged, 
-            this, [this](const QModelIndex& current, const QModelIndex& previous) {
-        Q_UNUSED(previous);
-        if (current.isValid()) {
-            auto pkt = m_expertModel->getPacket(current.row());
-            if (m_probeClient) {
-                m_probeClient->requestPacketDetail(pkt.frameNumber);
+    mainLayout->addWidget(mainSplitter);
+
+    // Pull-based refresh timer (500ms) - Solid and Smooth
+    auto* refreshTimer = new QTimer(this);
+    connect(refreshTimer, &QTimer::timeout, this, [this]() {
+        if (!m_deepDiagnosisWidget->isVisible()) return;
+        if (m_expertModel && m_packetTableView && m_packetManager) {
+            if (m_packetManager->count() > 0) {
+                m_expertModel->forceRefresh(); // Reset the model
+                m_packetTableView->scrollToBottom();
+                
+                // Update status label
+                auto last = m_packetManager->getAt(m_packetManager->count() - 1);
+                m_packetCountLabel->setText(QString("Packets: %1 | Rows: %2 | LastPkt: %3")
+                    .arg(m_packetManager->count())
+                    .arg(m_expertModel->rowCount())
+                    .arg(last.frameNumber));
             }
         }
     });
+    refreshTimer->start(500);
 
-    // Handle Detail Received
-    connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t frameNumber, const QString& json) {
-        // Clear old data
+    // Selection -> request detail
+    connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
+            this, [this](const QModelIndex& current, const QModelIndex&) {
+        if (current.isValid() && m_expertModel && m_probeClient) {
+            auto pkt = m_expertModel->getPacket(current.row());
+            m_probeClient->requestPacketDetail(pkt.frameNumber);
+        }
+    });
+
+    // Detail received
+    connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t, const QString& json) {
+        if (!m_protocolTreeModel || !m_hexViewContainer) return;
         m_protocolTreeModel->removeRows(0, m_protocolTreeModel->rowCount());
         m_hexViewContainer->clear();
-
-        // Parse JSON
         QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
         if (!doc.isNull() && doc.isObject()) {
             QJsonObject root = doc.object();
-            
-            // Populate Tree (Simplified)
-            auto populateItem = [&](QStandardItem* parent, const QJsonObject& obj) {
-                for (auto it = obj.begin(); it != obj.end(); ++it) {
-                    auto* keyItem = new QStandardItem(it.key());
-                    QStandardItem* valItem = nullptr;
-                    if (it.value().isObject()) {
-                        valItem = new QStandardItem("{...}");
-                        // Recursive if needed... (Phase 4.2)
-                    } else {
-                        valItem = new QStandardItem(it.value().toVariant().toString());
-                    }
-                    parent->appendRow({keyItem, valItem});
-                }
-            };
-            populateItem(m_protocolTreeModel->invisibleRootItem(), root);
-            m_protocolTreeView->expandAll();
-
-            // Populate Hex (Simplified)
-            if (root.contains("hex")) {
-                m_hexViewContainer->setPlainText(root.value("hex").toString());
+            for (auto it = root.begin(); it != root.end(); ++it) {
+                auto* keyItem = new QStandardItem(it.key());
+                auto* valItem = new QStandardItem(it.value().isObject() ? QString("{...}") : it.value().toVariant().toString());
+                m_protocolTreeModel->invisibleRootItem()->appendRow({keyItem, valItem});
             }
+            m_protocolTreeView->expandAll();
+            if (root.contains("hex"))
+                m_hexViewContainer->setPlainText(root.value("hex").toString());
         }
     });
 }
 
 void RTSPAnalysisPage::updateGopBar()
 {
-    if (!m_gopBarWidget || m_gopHistory.isEmpty()) return;
-    m_gopBarWidget->updateData(m_gopHistory);
+    if (m_gopBarWidget) {
+        m_gopBarWidget->updateData(m_gopHistory);
+    }
 }
 
 void RTSPAnalysisPage::setupControlBar()
@@ -2153,6 +2164,13 @@ void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
         
         if (m_probeClient) {
             m_probeClient->sendSubscribeDiagnosis();
+            
+            // If already analyzing, auto-trigger START_CAPTURE so probe begins capturing
+            if (m_isAnalyzing && m_urlInput && !m_urlInput->text().isEmpty()) {
+                QString url = m_urlInput->text();
+                m_probeClient->sendStartCapture(url);
+                m_probeLogView->append(QString("[AUTO] 已自动触发探针抓包: %1").arg(url));
+            }
         }
     } else {
         m_probeConnectionStatus->setText("连接中断 (自动重连中)");

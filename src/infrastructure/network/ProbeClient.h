@@ -53,6 +53,8 @@ private:
     QTimer* m_reconnectTimer;
     QString m_host;
     quint16 m_port;
+
+    quint32 m_nextBlockSize = 0;
 };
 
 } // namespace nccs

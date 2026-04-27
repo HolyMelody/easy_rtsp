@@ -60,6 +60,7 @@ void ProbeClient::disconnectFromProbe()
     m_socket->disconnectFromHost();
     m_heartbeatTimer->stop();
     m_reconnectTimer->stop();
+    m_nextBlockSize = 0;
 }
 
 bool ProbeClient::isConnected() const
@@ -69,7 +70,10 @@ bool ProbeClient::isConnected() const
 
 void ProbeClient::sendStartCapture(const QString& url)
 {
-    if (!isConnected()) return;
+    if (!isConnected()) {
+        qDebug() << "[ProbeClient] sendStartCapture SKIPPED - not connected!";
+        return;
+    }
 
     QByteArray block;
     QDataStream out(&block, QIODevice::WriteOnly);
@@ -84,6 +88,7 @@ void ProbeClient::sendStartCapture(const QString& url)
     out << (quint32)(block.size() - sizeof(quint32));
 
     m_socket->write(block);
+    qDebug() << "[ProbeClient] SENT START_CAPTURE for" << url << "blockSize:" << block.size();
     emit logMessage(QString("Sent START_CAPTURE for %1").arg(url), "CMD");
 }
 
@@ -131,34 +136,44 @@ void ProbeClient::onDisconnected()
     emit logMessage("Disconnected from probe. Retrying...", "WARN");
     m_heartbeatTimer->stop();
     m_reconnectTimer->start();
+    m_nextBlockSize = 0;
 }
 
 void ProbeClient::onReadyRead()
 {
-    static quint32 nextBlockSize = 0;
     QDataStream in(m_socket);
     in.setVersion(QDataStream::Qt_6_0);
 
     while (m_socket->bytesAvailable() > 0) {
-        if (nextBlockSize == 0) {
+        if (m_nextBlockSize == 0) {
             if (m_socket->bytesAvailable() < sizeof(quint32)) return;
-            in >> nextBlockSize;
+            in >> m_nextBlockSize;
         }
 
-        if (m_socket->bytesAvailable() < nextBlockSize) return;
+        if (m_socket->bytesAvailable() < m_nextBlockSize) return;
 
         quint32 type;
         in >> type;
+
+        qDebug() << "[ProbeClient] Received msg type:" << type << "size:" << m_nextBlockSize << "bytesAvail:" << m_socket->bytesAvailable();
 
         switch (static_cast<ProbeMessageType>(type)) {
             case ProbeMessageType::HEARTBEAT_ACK: { // Heartbeat Ack
                 // emit logMessage("Heartbeat ACK received", "DEBUG");
                 break;
             }
+            case ProbeMessageType::PROBE_SUMMARY: { // ProbeSummary
+                ProbeSummary summary;
+                in >> summary;
+                qDebug() << "[ProbeClient] PROBE_SUMMARY pps:" << summary.pps << "bps:" << summary.bitrateKbps;
+                emit summaryReceived(summary);
+                break;
+            }
             case ProbeMessageType::PACKET_INDEX: { // PacketSummary
                 PacketSummary pkt;
                 in >> pkt.frameNumber >> pkt.timestamp >> pkt.srcIp >> pkt.dstIp 
                    >> pkt.protocol >> pkt.length >> pkt.info;
+                qDebug() << "[ProbeClient] PACKET_INDEX frame:" << pkt.frameNumber << "proto:" << pkt.protocol << "src:" << pkt.srcIp;
                 emit packetSummaryReceived(pkt);
                 break;
             }
@@ -178,10 +193,14 @@ void ProbeClient::onReadyRead()
             }
             default:
                 emit logMessage(QString("Unknown message type: %1").arg(type), "WARN");
+                // Consume remaining bytes to avoid stream corruption
+                if (m_nextBlockSize > sizeof(quint32)) {
+                    in.skipRawData(m_nextBlockSize - sizeof(quint32));
+                }
                 break;
         }
 
-        nextBlockSize = 0;
+        m_nextBlockSize = 0;
     }
 }
 

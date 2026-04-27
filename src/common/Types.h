@@ -42,6 +42,7 @@ enum class ProbeMessageType : uint32_t {
     GET_DETAIL = 3,
     SUBSCRIBE_DIAGNOSIS = 10,
     
+    PROBE_SUMMARY = 100,
     PACKET_INDEX = 101,
     PACKET_DETAIL = 102,
     MEDIA_INFO = 110,
