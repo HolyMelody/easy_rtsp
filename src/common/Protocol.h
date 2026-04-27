@@ -2,40 +2,40 @@
 #define PROBE_HUB_PROTOCOL_H
 
 #include <cstdint>
+#include <QByteArray>
+#include <QDataStream>
+#include <QString>
+#include <QMap>
 
 namespace protocol {
 
-// Magic Number for frame validation
+// Magic Number for frame validation (Optional, used for raw sync)
 const uint32_t MAGIC_NUM = 0x52545350; // "RTSP" in HEX
 
-// Message Types
+// Message Types - Unified with Hub's ProbeMessageType
 enum class MessageType : uint32_t {
-    // Hub -> Probe
     HEARTBEAT = 0,
     START_CAPTURE = 1,
     STOP_CAPTURE = 2,
     GET_DETAIL = 3,
-    GET_ADAPTERS = 4,
-
-    // Probe -> Hub
-    HEARTBEAT_ACK = 10,
-    PROBE_SUMMARY = 100,  // Real-time QoS: PPS, BPS, Jitter, etc.
-    PACKET_INDEX = 101,   // Lightweight packet summary for virtual list
-    PACKET_DETAIL = 102,  // Full JSON content for a specific frame
-    ADAPTER_LIST = 103,   // List of available network interfaces
-    ANOMALY_EVENT = 104,  // Protocol errors, jitter spikes, etc.
-    MEDIA_INFO = 110      // FFmpeg parsed SPS/PPS details
+    SUBSCRIBE_DIAGNOSIS = 10,
+    
+    // Response
+    HEARTBEAT_ACK = 999, // Match Hub's 999
+    PROBE_SUMMARY = 100,
+    PACKET_INDEX = 101,
+    PACKET_DETAIL = 102,
+    MEDIA_INFO = 110
 };
 
+// Structures for binary layout (used by sendFrame/onReadyRead)
 #pragma pack(push, 1)
-// Frame Header
 struct FrameHeader {
     uint32_t magic;      // MAGIC_NUM
     uint32_t length;     // Total frame length (including header)
     uint32_t type;       // MessageType
 };
 
-// Example Payload: PROBE_SUMMARY
 struct ProbeSummary {
     double pps;
     double bps;
@@ -44,12 +44,11 @@ struct ProbeSummary {
     uint32_t rtt_ms;
 };
 
-// Example Payload: PACKET_INDEX
 struct PacketIndex {
     uint64_t frame_id;
     double timestamp;
-    char protocol[16];
-    char info[128];
+    char protocol[64];
+    char info[256];
 };
 
 struct MediaInfo {

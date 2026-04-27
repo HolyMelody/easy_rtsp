@@ -50,26 +50,47 @@ void ProbeTcpServer::onReadyRead() {
     QTcpSocket* socket = qobject_cast<QTcpSocket*>(sender());
     if (!socket) return;
 
-    while (socket->bytesAvailable() >= sizeof(protocol::FrameHeader)) {
-        // 预览 Header
-        protocol::FrameHeader header;
-        if (socket->peek(reinterpret_cast<char*>(&header), sizeof(protocol::FrameHeader)) != sizeof(protocol::FrameHeader)) {
-            break;
-        }
+    while (socket->bytesAvailable() > 0) {
+        if (socket->bytesAvailable() < 4) break;
+        
+        uint32_t firstWord;
+        socket->peek(reinterpret_cast<char*>(&firstWord), 4);
+        firstWord = qFromBigEndian(firstWord);
 
-        if (header.magic != protocol::MAGIC_NUM) {
-            socket->read(1); // 错位搜索
+        // 1. Check for Binary Frame
+        if (firstWord == protocol::MAGIC_NUM) {
+            if (socket->bytesAvailable() < sizeof(protocol::FrameHeader)) break;
+            protocol::FrameHeader header;
+            socket->peek(reinterpret_cast<char*>(&header), sizeof(protocol::FrameHeader));
+            if (socket->bytesAvailable() < header.length) break;
+            
+            QByteArray buffer = socket->read(header.length);
+            QByteArray payload = buffer.mid(sizeof(protocol::FrameHeader));
+            handleMessage(socket, header, payload);
             continue;
         }
 
-        if (socket->bytesAvailable() < header.length) {
-            break; // 数据包不完整
-        }
+        // 2. Check for Hub QDataStream
+        uint32_t totalSize = firstWord;
+        if (socket->bytesAvailable() < totalSize + 4) break;
 
-        // 读取完整包
-        QByteArray buffer = socket->read(header.length);
-        QByteArray payload = buffer.mid(sizeof(protocol::FrameHeader));
-        handleMessage(socket, header, payload);
+        socket->read(4);
+        QDataStream in(socket);
+        in.setVersion(QDataStream::Qt_6_0);
+        
+        uint32_t type;
+        in >> type;
+        
+        QByteArray payload;
+        if (totalSize > 4) {
+            payload = socket->read(totalSize - 4);
+        }
+        
+        protocol::FrameHeader virtualHeader;
+        virtualHeader.magic = 0;
+        virtualHeader.type = type;
+        virtualHeader.length = totalSize + 4;
+        handleMessage(socket, virtualHeader, payload);
     }
 }
 
@@ -97,25 +118,27 @@ void ProbeTcpServer::handleMessage(QTcpSocket* socket, const protocol::FrameHead
 }
 
 void ProbeTcpServer::sendResponse(QTcpSocket* socket, protocol::MessageType type, const QByteArray& payload) {
-    protocol::FrameHeader header;
-    header.magic = protocol::MAGIC_NUM;
-    header.type = static_cast<uint32_t>(type);
-    header.length = sizeof(protocol::FrameHeader) + payload.size();
+    QByteArray block;
+    QDataStream out(&block, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_0);
+
+    uint32_t payloadSize = 4 + payload.size();
+    out << payloadSize;
+    out << static_cast<uint32_t>(type);
+
+    auto sendToSocket = [&](QTcpSocket* s) {
+        s->write(block);
+        if (!payload.isEmpty()) {
+            s->write(payload);
+        }
+        s->flush();
+    };
 
     if (socket) {
-        socket->write(reinterpret_cast<const char*>(&header), sizeof(protocol::FrameHeader));
-        if (!payload.isEmpty()) {
-            socket->write(payload);
-        }
-        socket->flush();
+        sendToSocket(socket);
     } else {
-        // 广播给所有客户端
         for (auto client : m_clients) {
-            client->write(reinterpret_cast<const char*>(&header), sizeof(protocol::FrameHeader));
-            if (!payload.isEmpty()) {
-                client->write(payload);
-            }
-            client->flush();
+            sendToSocket(client);
         }
     }
 }

@@ -167,7 +167,7 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
     // 获取当前负载状态 (通过 parent Center 统计或本地队列深度)
     // 简化实现：根据负载因子切换模式
     if (m_pushLoadFactor > 90) {
-        m_currentMode = PushMode::SummaryOnly;
+        m_currentMode = PushMode::Sampling;  // Never fully suppress PACKET_INDEX
     } else if (m_pushLoadFactor > 70) {
         m_currentMode = PushMode::Sampling;
     } else {
@@ -176,13 +176,12 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
 
     // 执行采样
     bool shouldPush = true;
-    if (m_currentMode == PushMode::SummaryOnly) {
-        shouldPush = false;
-    } else if (m_currentMode == PushMode::Sampling) {
-        // 采样模式：每 10 个包推 1 个，除非是关键包 (RTSP/RTCP/I帧)
+    if (m_currentMode == PushMode::Sampling) {
+        // 采样模式：每 5 个包推 1 个，除非是关键包 (RTSP/RTCP/I帧)
         bool isCritical = packet.protocol.contains("RTSP", Qt::CaseInsensitive) || 
-                          packet.protocol.contains("RTCP", Qt::CaseInsensitive);
-        if (!isCritical && (m_skipCounter % 10 != 0)) {
+                          packet.protocol.contains("RTCP", Qt::CaseInsensitive) ||
+                          packet.protocol.contains("RTP", Qt::CaseInsensitive);
+        if (!isCritical && (m_skipCounter % 5 != 0)) {
             shouldPush = false;
         }
     }
@@ -207,7 +206,7 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
     // 通知 ControlCenter 广播给所有 Hub 客户端
     ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
     if (center) {
-        center->broadcastPacketIndex(idx);
+        center->broadcastPacketIndex(idx, packet.source, packet.destination, packet.length);
     }
 }
 

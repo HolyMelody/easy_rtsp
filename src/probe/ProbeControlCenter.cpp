@@ -59,9 +59,23 @@ void ProbeControlCenter::onSummaryTimerTimeout() {
         QTcpSocket* client = it.key();
         CaptureContext* ctx = it.value();
         
-        protocol::ProbeSummary summary = ctx->currentSummary();
-        cachedSummaries[client] = summary;
-        sendFrame(client, protocol::MessageType::PROBE_SUMMARY, QByteArray(reinterpret_cast<const char*>(&summary), sizeof(summary)));
+        protocol::ProbeSummary rawSummary = ctx->currentSummary();
+        cachedSummaries[client] = rawSummary;
+
+        // Serialize using QDataStream to match Hub's ProbeSummary operator>>
+        // Hub expects: timestampMs, pps, bitrateKbps, packetLossRate, jitterMs, protocolDistribution, hasSignalingError, hasHighLatency
+        QByteArray data;
+        QDataStream out(&data, QIODevice::WriteOnly);
+        out.setVersion(QDataStream::Qt_6_0);
+        out << (qint64)QDateTime::currentMSecsSinceEpoch()   // timestampMs
+            << rawSummary.pps                               // pps
+            << rawSummary.bps / 1000.0                      // bitrateKbps (convert from bps)
+            << rawSummary.loss_rate                         // packetLossRate
+            << rawSummary.jitter                            // jitterMs
+            << QMap<QString, double>()                      // protocolDistribution (placeholder)
+            << false                                         // hasSignalingError
+            << false;                                        // hasHighLatency
+        sendFrame(client, protocol::MessageType::PROBE_SUMMARY, data);
     }
     updateHtmlReport(cachedSummaries);
 }
@@ -139,28 +153,25 @@ void ProbeControlCenter::pushMediaInfo(CaptureContext* ctx, const QByteArray& sp
     avctx->extradata_size = extradata.size();
 
     if (avcodec_open2(avctx, codec, nullptr) >= 0) {
-        protocol::MediaInfo info;
-        memset(&info, 0, sizeof(info));
-        info.width = avctx->width;
-        info.height = avctx->height;
-        info.profile = avctx->profile;
-        info.level = avctx->level;
-        info.ref_frames = avctx->refs;
-        strncpy(info.codec_name, codec->name, sizeof(info.codec_name) - 1);
+        // Hub expects QDataStream: codec(QString) + width(int) + height(int) + fps(double) + profile(QString) + level(QString) + extra(QMap<QString,QString>)
+        QByteArray data;
+        QDataStream out(&data, QIODevice::WriteOnly);
+        out.setVersion(QDataStream::Qt_6_0);
+        out << QString(codec->name)               // codec
+            << avctx->width                       // width
+            << avctx->height                      // height
+            << 0.0                                // fps (unknown from SPS alone)
+            << QString::number(avctx->profile)    // profile
+            << QString::number(avctx->level)      // level
+            << QMap<QString, QString>();           // extra (placeholder)
 
-        // 广播媒体信息
-        QByteArray payload(reinterpret_cast<const char*>(&info), sizeof(info));
-        
         // 找到对应的 Socket 发送
         for (auto it = m_clientContexts.begin(); it != m_clientContexts.end(); ++it) {
             if (it.value() == ctx) {
-                sendFrame(it.key(), protocol::MessageType::MEDIA_INFO, payload);
+                sendFrame(it.key(), protocol::MessageType::MEDIA_INFO, data);
                 break;
             }
         }
-        
-        // 同时通过高性能通道推送
-        m_tcpServer->sendResponse(nullptr, protocol::MessageType::MEDIA_INFO, payload); // 这里需要微调 sendResponse 以支持广播或指定
     }
     avcodec_free_context(&avctx);
 }
@@ -245,43 +256,98 @@ void ProbeControlCenter::onReadyRead() {
     QTcpSocket* client = qobject_cast<QTcpSocket*>(sender());
     if (!client) return;
 
-    while (client->bytesAvailable() >= sizeof(protocol::FrameHeader)) {
-        // Look for RTSP-Analyzer Frame Header or RTSP Interleaved '$'
-        char firstByte;
-        if (client->peek(&firstByte, 1) != 1) break;
+    // Support both Binary Frame and QDataStream (Hub uses QDataStream)
+    while (client->bytesAvailable() > 0) {
+        if (client->bytesAvailable() < 4) break;
+        
+        uint32_t firstWord;
+        client->peek(reinterpret_cast<char*>(&firstWord), 4);
+        firstWord = qFromBigEndian(firstWord); // QDataStream uses BigEndian for size
 
-        if (firstByte == '$') {
-            // RTSP Interleaved RTP/RTCP packet
-            QByteArray data = client->readAll(); 
-            handleInterleavedData(client, data);
-            break;
-        }
+        // 1. Check if it's our Binary Frame (MAGIC_NUM)
+        if (firstWord == protocol::MAGIC_NUM) {
+            if (client->bytesAvailable() < sizeof(protocol::FrameHeader)) break;
+            
+            protocol::FrameHeader header;
+            client->peek(reinterpret_cast<char*>(&header), sizeof(header));
+            if (client->bytesAvailable() < header.length) break;
 
-        QByteArray headerData = client->peek(sizeof(protocol::FrameHeader));
-        const protocol::FrameHeader* header = reinterpret_cast<const protocol::FrameHeader*>(headerData.constData());
-
-        if (header->magic != protocol::MAGIC_NUM) {
-            client->read(1); 
+            QByteArray frame = client->read(header.length);
+            QByteArray payload = frame.mid(sizeof(protocol::FrameHeader));
+            handleMessage(client, static_cast<protocol::MessageType>(header.type), payload);
             continue;
         }
 
-        if (client->bytesAvailable() < header->length) break;
+        // 2. Check if it's Hub's QDataStream (Size + Type + Payload)
+        // Hub's ProbeClient.cpp: out << (quint32)size << (quint32)type;
+        // The size in Hub is (block.size() - sizeof(quint32)), which means payload + type size
+        uint32_t totalSize = firstWord; 
+        if (client->bytesAvailable() < totalSize + 4) break;
 
-        QByteArray frame = client->read(header->length);
-        QByteArray payload = frame.mid(sizeof(protocol::FrameHeader));
-        handleMessage(client, static_cast<protocol::MessageType>(header->type), payload);
+        // Use QDataStream consistently - do NOT mix with client->read()
+        QDataStream in(client);
+        in.setVersion(QDataStream::Qt_6_0);
+        
+        quint32 size;
+        in >> size;  // consume size (same as firstWord)
+        
+        quint32 type;
+        in >> type;
+        
+        QByteArray payload;
+        if (totalSize > 4) {
+            // Read remaining payload via QDataStream to avoid buffer desync
+            int payloadSize = totalSize - 4;
+            payload.resize(payloadSize);
+            if (in.readRawData(payload.data(), payloadSize) != payloadSize) {
+                qWarning() << "[PROBE] Failed to read payload of size" << payloadSize;
+                break;
+            }
+        }
+        
+        handleMessage(client, static_cast<protocol::MessageType>(type), payload);
     }
 }
 
 void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType type, const QByteArray& payload) {
+    qInfo() << "[PROBE] handleMessage type:" << static_cast<uint32_t>(type) << "payloadSize:" << payload.size();
     switch (type) {
         case protocol::MessageType::HEARTBEAT:
             m_lastHeartbeat[client] = QDateTime::currentMSecsSinceEpoch();
             sendFrame(client, protocol::MessageType::HEARTBEAT_ACK, QByteArray());
             break;
+        case protocol::MessageType::SUBSCRIBE_DIAGNOSIS: {
+            qInfo() << "Hub subscribed to diagnosis";
+            m_lastHeartbeat[client] = QDateTime::currentMSecsSinceEpoch();
+            
+            // If there are already active capture contexts, push current indices to new subscriber
+            for (auto ctx : m_clientContexts.values()) {
+                // Send some recent packets to the new subscriber
+                for (const auto& pkt : ctx->recentPackets()) {
+                    QByteArray data;
+                    QDataStream out(&data, QIODevice::WriteOnly);
+                    out.setVersion(QDataStream::Qt_6_0);
+                    
+                    out << (quint64)pkt.frameNumber;
+                    out << (double)pkt.relativeTime;
+                    out << pkt.source;
+                    out << pkt.destination;
+                    out << pkt.protocol;
+                    out << pkt.length;
+                    out << pkt.info;
+                    
+                    sendFrame(client, protocol::MessageType::PACKET_INDEX, data);
+                }
+            }
+            break;
+        }
         case protocol::MessageType::START_CAPTURE: {
-            QString url = QString::fromUtf8(payload);
-            qInfo() << "Received START_CAPTURE for URL:" << url;
+            // Hub sends URL via QDataStream in payload
+            QDataStream payloadIn(payload);
+            payloadIn.setVersion(QDataStream::Qt_6_0);
+            QString url;
+            payloadIn >> url;
+            qInfo() << "[PROBE] Received START_CAPTURE for URL:" << url << "payloadSize:" << payload.size();
             
             if (m_clientContexts.contains(client)) {
                 m_clientContexts[client]->stop();
@@ -311,12 +377,20 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             }
             break;
         case protocol::MessageType::GET_DETAIL: {
-            if (payload.size() >= sizeof(uint64_t)) {
-                uint64_t frameId = *reinterpret_cast<const uint64_t*>(payload.constData());
-                if (m_clientContexts.contains(client)) {
-                    QByteArray detail = m_clientContexts[client]->getPacketDetail(frameId);
-                    sendFrame(client, protocol::MessageType::PACKET_DETAIL, detail);
-                }
+            // Hub sends frameId via QDataStream, must parse the same way
+            QDataStream payloadIn(payload);
+            payloadIn.setVersion(QDataStream::Qt_6_0);
+            quint64 frameId = 0;
+            payloadIn >> frameId;
+            if (frameId > 0 && m_clientContexts.contains(client)) {
+                QByteArray rawDetail = m_clientContexts[client]->getPacketDetail(frameId);
+                // Hub expects QDataStream: frameNum(quint64) + json(QString)
+                QByteArray data;
+                QDataStream out(&data, QIODevice::WriteOnly);
+                out.setVersion(QDataStream::Qt_6_0);
+                out << frameId;
+                out << QString::fromUtf8(rawDetail);
+                sendFrame(client, protocol::MessageType::PACKET_DETAIL, data);
             }
             break;
         }
@@ -326,12 +400,18 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
 }
 
 void ProbeControlCenter::sendFrame(QTcpSocket* client, protocol::MessageType type, const QByteArray& payload) {
-    protocol::FrameHeader header;
-    header.magic = protocol::MAGIC_NUM;
-    header.type = static_cast<uint32_t>(type);
-    header.length = sizeof(protocol::FrameHeader) + payload.size();
+    // Hub's ProbeClient expects QDataStream format: [Size(4)][Type(4)][Payload]
+    // where Size = 4 + payload.size()
+    
+    QByteArray block;
+    QDataStream out(&block, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_0);
 
-    client->write(reinterpret_cast<const char*>(&header), sizeof(header));
+    uint32_t payloadSize = 4 + payload.size();
+    out << payloadSize;
+    out << static_cast<uint32_t>(type);
+    
+    client->write(block);
     if (!payload.isEmpty()) {
         client->write(payload);
     }
@@ -349,8 +429,21 @@ void ProbeControlCenter::checkClientHealth() {
     }
     
     for (auto client : toRemove) {
+        if (!client) continue;
+
+        client->disconnect(this);
         client->disconnectFromHost();
-        onClientDisconnected(); // Ensure cleanup
+
+        m_clients.removeAll(client);
+        if (m_clientContexts.contains(client)) {
+            CaptureContext* ctx = m_clientContexts.take(client);
+            ctx->stop();
+            ctx->deleteLater();
+        }
+        m_interleavedBuffers.remove(client);
+        m_lastHeartbeat.remove(client);
+        client->deleteLater();
+        qInfo() << "Hub disconnected";
     }
 }
 
@@ -373,16 +466,47 @@ void ProbeControlCenter::analyzeSpsPps(const QByteArray& sps, const QByteArray& 
 void ProbeControlCenter::broadcastSummary(const protocol::ProbeSummary& summary) {
     m_tcpServer->broadcastSummary(summary);
     
-    QByteArray data(reinterpret_cast<const char*>(&summary), sizeof(summary));
+    // Serialize using QDataStream to match Hub's ProbeSummary operator>>
+    QByteArray data;
+    QDataStream out(&data, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_0);
+    out << (qint64)QDateTime::currentMSecsSinceEpoch()   // timestampMs
+        << summary.pps                                   // pps
+        << summary.bps / 1000.0                          // bitrateKbps
+        << summary.loss_rate                             // packetLossRate
+        << summary.jitter                                // jitterMs
+        << QMap<QString, double>()                        // protocolDistribution
+        << false                                          // hasSignalingError
+        << false;                                         // hasHighLatency
     for (auto client : m_clients) {
         sendFrame(client, protocol::MessageType::PROBE_SUMMARY, data);
     }
 }
 
-void ProbeControlCenter::broadcastPacketIndex(const protocol::PacketIndex& index) {
+void ProbeControlCenter::broadcastPacketIndex(const protocol::PacketIndex& index,
+    const QString& srcIp, const QString& dstIp, quint32 length) {
     m_tcpServer->broadcastPacketIndex(index);
 
-    QByteArray data(reinterpret_cast<const char*>(&index), sizeof(index));
+    static int packetIndexCount = 0;
+    if (++packetIndexCount % 100 == 0) {
+        qInfo() << "[PROBE] broadcastPacketIndex #" << packetIndexCount
+                << "frame:" << index.frame_id << "proto:" << index.protocol
+                << "clients:" << m_clients.size();
+    }
+
+    QByteArray data;
+    QDataStream out(&data, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_0);
+    
+    // Hub's ProbeClient.cpp: in >> pkt.frameNumber >> pkt.timestamp >> pkt.srcIp >> pkt.dstIp >> pkt.protocol >> pkt.length >> pkt.info;
+    out << (quint64)index.frame_id;
+    out << (double)index.timestamp;
+    out << srcIp;
+    out << dstIp;
+    out << QString(index.protocol);
+    out << length;
+    out << QString(index.info);
+
     for (auto client : m_clients) {
         sendFrame(client, protocol::MessageType::PACKET_INDEX, data);
     }

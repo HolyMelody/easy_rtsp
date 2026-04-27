@@ -25,7 +25,8 @@ public:
 
     // Data distribution methods
     void broadcastSummary(const protocol::ProbeSummary& summary);
-    void broadcastPacketIndex(const protocol::PacketIndex& index);
+    void broadcastPacketIndex(const protocol::PacketIndex& index,
+        const QString& srcIp = QString(), const QString& dstIp = QString(), quint32 length = 0);
     void pushMediaInfo(CaptureContext* ctx, const QByteArray& sps, const QByteArray& pps);
 
     void analyzeSpsPps(const QByteArray& sps, const QByteArray& pps);

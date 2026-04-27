@@ -202,6 +202,9 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
         return QString();
     }
 
+    // Ensure interface list is cached before detection
+    cacheInterfaceList();
+
     // Step 1: Find which local interface is on the same subnet as hostIp
     for (const QNetworkInterface& iface : QNetworkInterface::allInterfaces()) {
         if (iface.flags() & QNetworkInterface::IsLoopBack) continue;
@@ -247,10 +250,12 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
                 if (listProc.waitForStarted() && listProc.waitForFinished(5000)) {
                     QString output = QString::fromLocal8Bit(listProc.readAllStandardOutput());
                     QString humanName = iface.humanReadableName();
-                    // Some Windows systems use "Ethernet" vs "以太网"
+                    // Some Windows systems use "Ethernet" vs "以太网", "WLAN" vs "无线网络" etc.
                     for (const QString& line : output.split('\n')) {
                         if (line.contains(humanName, Qt::CaseInsensitive) || 
-                            (humanName.contains("以太网") && line.contains("Ethernet", Qt::CaseInsensitive))) {
+                            (humanName.contains("以太网") && line.contains("Ethernet", Qt::CaseInsensitive)) ||
+                            (humanName.contains("WLAN") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive) || line.contains("无线", Qt::CaseInsensitive))) ||
+                            (humanName.contains("无线") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive)))) {
                             int dotPos = line.trimmed().indexOf('.');
                             if (dotPos > 0) {
                                 QString idx = line.trimmed().left(dotPos).trimmed();
@@ -323,26 +328,9 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     // We prioritize the live stream for the UI.
     arguments << "-l" << "-T" << "ek"; 
     
-    if (!savePath.isEmpty()) {
-        // Note: In a production environment, we'd use a separate dumpcap process 
-        // to save to file to avoid interference with the analysis stream.
-        qDebug() << "[TShark] Note: PCAP saving to" << savePath << "might be restricted when using -T ek";
-    }
-    
-    // Force dissection of RTSP and RTP even on non-standard ports
-    arguments << "-d" << "tcp.port==554,rtsp"
-              << "-d" << "udp.port==1000-65535,rtp";
-
-    arguments << "-e" << "frame.number"
-              << "-e" << "frame.time_relative"
-              << "-e" << "frame.protocols"
-              << "-e" << "ip.src"
-              << "-e" << "ip.dst"
-              << "-e" << "_ws.col.Info"
-              << "-e" << "rtp.seq"
-              << "-e" << "rtp.ssrc"
-              << "-e" << "rtp.timestamp"
-              << "-e" << "rtp.payload";
+    // Note: TShark 4.x EK format uses double-prefixed keys like "frame_frame_number", "ip_ip_src".
+    // Do NOT use -e fields — they cause "Some fields aren't valid" errors with EK format.
+    // Without -e, TShark outputs all decoded fields, which the parser handles.
 
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
     m_process->start(m_tsharkPath, arguments);
@@ -404,6 +392,10 @@ void TSharkProcess::onReadyReadStandardOutput()
 {
     if (m_isLiveCapture) {
         QByteArray newData = m_process->readAllStandardOutput();
+        // Debug: output raw data snippet
+        if (!newData.isEmpty()) {
+            qDebug() << "[TShark] Raw data received, size:" << newData.size() << "snippet:" << newData.left(100);
+        }
         emit dataReceivedForWorker(newData);
     } else {
         m_outputBuffer.append(m_process->readAllStandardOutput());
@@ -522,15 +514,15 @@ QVector<TSharkPacket> TSharkProcess::parseJsonArray(const QByteArray& data)
             return val.toString();
         };
 
-        TSharkPacket pkt;
-        pkt.frameNumber = getFirst(layers.value("frame.number")).toInt();
-        pkt.relativeTime = getFirst(layers.value("frame.time_relative")).toDouble();
-        pkt.protocol = getFirst(layers.value("frame.protocols"));
-        pkt.source = getFirst(layers.value("ip.src"));
-        pkt.destination = getFirst(layers.value("ip.dst"));
-        pkt.info = getFirst(layers.value("_ws.col.Info"));
-        pkt.rawDetails = layers;
-        result.append(pkt);
+        TSharkPacket p;
+        p.frameNumber = getFirst(layers.value("frame.number")).toInt();
+        p.relativeTime = getFirst(layers.value("frame.time_relative")).toDouble();
+        p.protocol = getFirst(layers.value("frame.protocols"));
+        p.source = getFirst(layers.value("ip.src"));
+        p.destination = getFirst(layers.value("ip.dst"));
+        p.info = getFirst(layers.value("_ws.col.Info"));
+        p.rawDetails = layers;
+        result.append(p);
     }
 
     return result;

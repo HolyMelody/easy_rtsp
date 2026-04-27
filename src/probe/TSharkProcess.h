@@ -23,6 +23,7 @@ struct TSharkPacket {
     QString source;
     QString destination;
     QString info;
+    quint32 length = 0;
     QJsonObject rawDetails;
     
     // RTP specific metadata (Phase 3)

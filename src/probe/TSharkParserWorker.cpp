@@ -51,25 +51,70 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
         return val.toString();
     };
 
-    pkt.frameNumber = getFirst(layers.value("frame_number")).toInt();
-    pkt.relativeTime = getFirst(layers.value("frame_time_relative")).toDouble();
-    pkt.protocol = getFirst(layers.value("frame_protocols"));
-    pkt.source = getFirst(layers.value("ip_src"));
-    pkt.destination = getFirst(layers.value("ip_dst"));
+    // TShark 4.x EK format: fields are nested under protocol objects
+    // e.g. layers = { "frame": { "frame_frame_number": "1", ... }, "ip": { "ip_ip_src": "192.168.2.241", ... }, ... }
+    // We need to look inside each protocol sub-object for the double-prefixed keys.
+
+    // Helper: find a field value by searching all protocol sub-objects
+    // Tries double-prefixed key first, then single-prefix as fallback
+    auto findField = [&](const QString& protocolKey, const QString& doubleKey, const QString& singleKey) -> QString {
+        // Try nested: layers.protocolKey.doubleKey
+        if (layers.contains(protocolKey)) {
+            QJsonObject protoObj = layers.value(protocolKey).toObject();
+            if (protoObj.contains(doubleKey)) return getFirst(protoObj.value(doubleKey));
+            if (protoObj.contains(singleKey)) return getFirst(protoObj.value(singleKey));
+        }
+        // Try flat: layers.doubleKey or layers.singleKey (older TShark versions)
+        if (layers.contains(doubleKey)) return getFirst(layers.value(doubleKey));
+        if (layers.contains(singleKey)) return getFirst(layers.value(singleKey));
+        return QString();
+    };
+
+    // Frame fields
+    pkt.frameNumber = findField("frame", "frame_frame_number", "frame_number").toInt();
+    pkt.relativeTime = findField("frame", "frame_frame_time_relative", "frame_time_relative").toDouble();
     
+    // Protocol: extract highest-level protocol from the colon-separated stack
+    // e.g. "eth:ethertype:ip:tcp:rtp" → "RTP", "eth:ethertype:ip:tcp:rtsp" → "RTSP"
+    QString protoStack = findField("frame", "frame_frame_protocols", "frame_protocols");
+    if (!protoStack.isEmpty()) {
+        QStringList parts = protoStack.split(":");
+        QString topProto = parts.last().toLower();
+        // Normalize common protocol names to user-friendly display
+        if (topProto == "rtp") pkt.protocol = "RTP";
+        else if (topProto == "rtcp") pkt.protocol = "RTCP";
+        else if (topProto == "rtsp") pkt.protocol = "RTSP";
+        else if (topProto == "tcp") pkt.protocol = "TCP";
+        else if (topProto == "udp") pkt.protocol = "UDP";
+        else if (topProto == "ip") pkt.protocol = "IP";
+        else if (topProto == "icmp") pkt.protocol = "ICMP";
+        else if (topProto == "dns") pkt.protocol = "DNS";
+        else if (topProto == "http") pkt.protocol = "HTTP";
+        else if (topProto == "sdp") pkt.protocol = "SDP";
+        else if (topProto == "h264" || topProto == "h265") pkt.protocol = topProto.toUpper();
+        else pkt.protocol = topProto.toUpper();
+    }
+
+    // IP fields
+    pkt.source = findField("ip", "ip_ip_src", "ip_src");
+    pkt.destination = findField("ip", "ip_ip_dst", "ip_dst");
+
+    // Frame length
+    pkt.length = findField("frame", "frame_frame_len", "frame_len").toUInt();
+
     // RTP handling
-    if (layers.contains("rtp_seq") || layers.contains("rtp_ssrc") || layers.contains("rtp_timestamp")) {
+    if (layers.contains("rtp") || layers.contains("rtp_seq") || layers.contains("rtp_ssrc") || layers.contains("rtp_timestamp")) {
         pkt.hasRtp = true;
-        pkt.rtpSeq = (uint32_t)getFirst(layers.value("rtp_seq")).toULong();
-        pkt.rtpSsrc = (uint32_t)getFirst(layers.value("rtp_ssrc")).toULong();
-        pkt.rtpTimestamp = (uint32_t)getFirst(layers.value("rtp_timestamp")).toULong();
-        
+        pkt.rtpSeq = (uint32_t)findField("rtp", "rtp_rtp_seq", "rtp_seq").toULong();
+        pkt.rtpSsrc = (uint32_t)findField("rtp", "rtp_rtp_ssrc", "rtp_ssrc").toULong();
+        pkt.rtpTimestamp = (uint32_t)findField("rtp", "rtp_rtp_timestamp", "rtp_timestamp").toULong();
+
         if (pkt.rtpSsrc != 0) {
             auto& state = m_rtpStates[pkt.rtpSsrc];
             if (state.initialized) {
                 uint16_t expected = (uint16_t)(state.lastSeq + 1);
                 uint16_t actual = (uint16_t)pkt.rtpSeq;
-                
+
                 if (actual != expected) {
                     int16_t diff = (int16_t)(actual - expected);
                     if (diff < 0 && diff > -100) {
@@ -84,17 +129,41 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
         }
     }
 
-    if (layers.contains("_ws_col_Info")) {
-        pkt.info = getFirst(layers.value("_ws_col_Info"));
-    } else if (layers.contains("_ws_col_info")) {
-        pkt.info = getFirst(layers.value("_ws_col_info"));
+    // Info column: TShark 4.x EK may not include _ws_col_Info without -e flag.
+    // Try multiple key variants, then fall back to protocol-specific info.
+    QString infoCol = findField("_ws", "_ws_col_Info", "_ws_col_info");
+    if (!infoCol.isEmpty()) {
+        pkt.info = infoCol;
     } else {
-        for (const QString& key : layers.keys()) {
-            if (key.contains("info", Qt::CaseInsensitive)) {
-                pkt.info = getFirst(layers.value(key));
-                break;
-            }
+        // Build info from protocol-specific fields
+        QStringList infoParts;
+        if (layers.contains("rtsp")) {
+            QJsonObject rtspObj = layers.value("rtsp").toObject();
+            QString method = getFirst(rtspObj.value("rtsp_rtsp_method"));
+            QString uri = getFirst(rtspObj.value("rtsp_rtsp_request_uri"));
+            QString code = getFirst(rtspObj.value("rtsp_rtsp_status_code"));
+            QString cseq = getFirst(rtspObj.value("rtsp_rtsp_cseq"));
+            if (!method.isEmpty()) infoParts << method;
+            if (!uri.isEmpty()) infoParts << uri;
+            if (!code.isEmpty()) infoParts << code;
+            if (!cseq.isEmpty()) infoParts << ("CSeq:" + cseq);
         }
+        if (layers.contains("tcp")) {
+            QJsonObject tcpObj = layers.value("tcp").toObject();
+            QString srcPort = getFirst(tcpObj.value("tcp_tcp_srcport"));
+            QString dstPort = getFirst(tcpObj.value("tcp_tcp_dstport"));
+            QString flags = getFirst(tcpObj.value("tcp_tcp_flags_str"));
+            QString seq = getFirst(tcpObj.value("tcp_tcp_seq"));
+            if (!srcPort.isEmpty() && !dstPort.isEmpty()) {
+                infoParts << QString("%1 → %2").arg(srcPort, dstPort);
+            }
+            if (!flags.isEmpty()) infoParts << flags;
+            if (infoParts.isEmpty() && !seq.isEmpty()) infoParts << ("Seq=" + seq);
+        }
+        if (pkt.hasRtp) {
+            infoParts << QString("Seq=%1 SSRC=%2").arg(pkt.rtpSeq).arg(pkt.rtpSsrc, 0, 16);
+        }
+        pkt.info = infoParts.join(" ");
     }
     
     pkt.rawDetails = layers;
