@@ -14,9 +14,9 @@ TSharkProcess::TSharkProcess(QObject* parent)
     , m_tsharkPath("tshark") // Default to PATH
     , m_process(new QProcess(this))
     , m_worker(new TSharkParserWorker())
+    , m_workerThread(new QThread(this))
 {
     // If tshark is not in PATH, try the common Wireshark install location.
-    // (This avoids silent capture failures when users install Wireshark but don't update PATH.)
     if (QStandardPaths::findExecutable(m_tsharkPath).isEmpty()) {
         const QString wiresharkTshark = QStringLiteral("C:/Program Files/Wireshark/tshark.exe");
         if (QFileInfo::exists(wiresharkTshark)) {
@@ -25,9 +25,9 @@ TSharkProcess::TSharkProcess(QObject* parent)
     }
 
     // Initialize worker thread
-    m_worker->moveToThread(&m_workerThread);
+    m_worker->moveToThread(m_workerThread);
     
-    connect(&m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
+    connect(m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
     connect(this, &TSharkProcess::dataReceivedForWorker, m_worker, &TSharkParserWorker::processData);
     connect(this, &TSharkProcess::resetWorker, m_worker, &TSharkParserWorker::reset);
     
@@ -45,7 +45,7 @@ TSharkProcess::TSharkProcess(QObject* parent)
         }
     });
 
-    m_workerThread.start();
+    m_workerThread->start();
 
     connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, &TSharkProcess::onProcessFinished);
@@ -342,10 +342,7 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
               << "-e" << "rtp.seq"
               << "-e" << "rtp.ssrc"
               << "-e" << "rtp.timestamp"
-              << "-e" << "rtp.payload"
-              << "-e" << "rtcp.ssrc.fraction"
-              << "-e" << "rtcp.ssrc.cumulative_lost"
-              << "-e" << "rtcp.ssrc.jitter";
+              << "-e" << "rtp.payload";
 
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
     m_process->start(m_tsharkPath, arguments);
@@ -375,17 +372,26 @@ QString TSharkProcess::getPacketDetail(int frameNumber) {
     return QString::fromUtf8(proc.readAllStandardOutput());
 }
 
+TSharkProcess::~TSharkProcess()
+{
+    stopCapture();
+    m_batchTimer.stop();
+
+    // Properly shut down worker thread
+    m_workerThread->quit();
+    m_workerThread->wait(3000); // Wait up to 3s for thread to finish
+}
+
 void TSharkProcess::stopCapture()
 {
     if (m_process->state() != QProcess::NotRunning) {
         m_userStopped = true; 
-        
-        // ASYNC STOP: Don't wait in UI thread.
-        // TShark will flush and exit on its own.
         m_process->terminate();
-        
-        // We set a shorter timeout or just let it run until it finishes.
-        // If it still hasn't finished after a while, the next startLiveCapture will kill it.
+        // Synchronous wait: must ensure tshark exits before we proceed
+        if (!m_process->waitForFinished(3000)) {
+            m_process->kill();
+            m_process->waitForFinished(1000);
+        }
     }
 }
 

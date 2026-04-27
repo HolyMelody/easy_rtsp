@@ -52,14 +52,18 @@ void ProbeControlCenter::onSummaryTimerTimeout() {
     m_currentMem = getMemoryUsage();
     updateLoadFactor();
 
+    // Cache summaries to avoid double-reset of packet counters
+    QMap<QTcpSocket*, protocol::ProbeSummary> cachedSummaries;
+
     for (auto it = m_clientContexts.begin(); it != m_clientContexts.end(); ++it) {
         QTcpSocket* client = it.key();
         CaptureContext* ctx = it.value();
         
         protocol::ProbeSummary summary = ctx->currentSummary();
+        cachedSummaries[client] = summary;
         sendFrame(client, protocol::MessageType::PROBE_SUMMARY, QByteArray(reinterpret_cast<const char*>(&summary), sizeof(summary)));
     }
-    updateHtmlReport();
+    updateHtmlReport(cachedSummaries);
 }
 
 double ProbeControlCenter::getCpuUsage() {
@@ -161,13 +165,15 @@ void ProbeControlCenter::pushMediaInfo(CaptureContext* ctx, const QByteArray& sp
     avcodec_free_context(&avctx);
 }
 
-void ProbeControlCenter::updateHtmlReport() {
+void ProbeControlCenter::updateHtmlReport(const QMap<QTcpSocket*, protocol::ProbeSummary>& cachedSummaries) {
     QVector<HtmlReportGenerator::StreamTask> tasks;
     
-    for (auto ctx : m_clientContexts.values()) {
+    for (auto it = m_clientContexts.begin(); it != m_clientContexts.end(); ++it) {
+        CaptureContext* ctx = it.value();
         HtmlReportGenerator::StreamTask task;
         task.url = ctx->url();
-        task.summary = ctx->currentSummary();
+        // Use cached summary if available, otherwise compute fresh
+        task.summary = cachedSummaries.contains(it.key()) ? cachedSummaries[it.key()] : ctx->currentSummary();
         task.recentPackets = ctx->recentPackets();
         task.anomalies = ctx->activeAnomalies();
         task.latencyDistribution = ctx->latencyDistribution();
@@ -223,6 +229,9 @@ void ProbeControlCenter::onClientDisconnected() {
         m_clients.removeAll(client);
         if (m_clientContexts.contains(client)) {
             CaptureContext* ctx = m_clientContexts.take(client);
+            // Must stop synchronously to ensure TShark thread cleanup
+            // before deleteLater destroys the object
+            ctx->stop();
             ctx->deleteLater();
         }
         m_interleavedBuffers.remove(client);

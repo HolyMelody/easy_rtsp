@@ -95,7 +95,7 @@ protocol::ProbeSummary CaptureContext::currentSummary() {
 
 void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
     m_packetCount++;
-    m_byteCount += 1000; 
+    m_byteCount += packet.rawDetails.size(); // approximate byte count from raw details
 
     if (packet.protocol.contains("RTP", Qt::CaseInsensitive)) {
         m_lastRtpTime = QDateTime::currentMSecsSinceEpoch();

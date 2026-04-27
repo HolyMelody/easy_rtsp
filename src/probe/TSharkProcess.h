@@ -41,6 +41,7 @@ class TSharkProcess : public QObject {
 
 public:
     explicit TSharkProcess(QObject* parent = nullptr);
+    ~TSharkProcess();
     
     // Set custom tshark path (from EnvironmentChecker)
     void setTSharkPath(const QString& path);
@@ -107,7 +108,7 @@ private:
     quint64 m_dropCount = 0;
 
     TSharkParserWorker* m_worker;
-    QThread m_workerThread;
+    QThread* m_workerThread;
     
     int m_tsharkBufferSize = 2; // Default 2MB for tshark internal buffer (-B)
     int m_maxPendingPackets = 20000;

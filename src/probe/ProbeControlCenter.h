@@ -69,7 +69,7 @@ private:
     qint64 m_lastCpuTime = 0;
     qint64 m_lastProcessCpuTime = 0;
 
-    void updateHtmlReport();
+    void updateHtmlReport(const QMap<QTcpSocket*, protocol::ProbeSummary>& cachedSummaries = {});
 };
 
 } // namespace probe
