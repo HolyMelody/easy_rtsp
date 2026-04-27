@@ -113,6 +113,7 @@ private slots:
     void onProbeSummaryReceived(const nccs::ProbeSummary& summary);
     void onProbeConnectionChanged(bool connected);
     void onProbeLogMessage(const QString& msg, const QString& type);
+    void onAutoReconnectTick();
 
 private:
     void setupUi();
@@ -266,6 +267,10 @@ private:
     int m_countRtsp = 0;
     int m_countRtcp = 0;
     int m_countOther = 0;
+
+    // Reconnection logic
+    QTimer* m_probeReconnectTimer = nullptr;
+    bool m_shouldBeConnected = false;
 
     // Deep Diagnosis Center components
     ExpertTableModel* m_expertModel = nullptr;

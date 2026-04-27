@@ -117,6 +117,10 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 
     // Probe/Linkage client
     m_probeClient = new ProbeClient(this);
+    m_probeReconnectTimer = new QTimer(this);
+    m_probeReconnectTimer->setInterval(3000); // Try every 3s
+    connect(m_probeReconnectTimer, &QTimer::timeout, this, &RTSPAnalysisPage::onAutoReconnectTick);
+
     connect(m_probeClient, &ProbeClient::connectionStatusChanged, this, &RTSPAnalysisPage::onProbeConnectionChanged);
     connect(m_probeClient, &ProbeClient::summaryReceived, this, &RTSPAnalysisPage::onProbeSummaryReceived);
     connect(m_probeClient, &ProbeClient::logMessage, this, &RTSPAnalysisPage::onProbeLogMessage);
@@ -1967,7 +1971,7 @@ void RTSPAnalysisPage::setupProbeManagementArea()
             background-color: #0071E3; color: white; border: none;
         }
         QPushButton:hover { background-color: #0077ED; }
-        QPushButton:checked { background-color: #32D74B; }
+        QPushButton:checked { background-color: #FF3B30; }
     )");
     connect(m_probeLinkageToggle, &QPushButton::toggled, this, &RTSPAnalysisPage::onToggleProbeLinkage);
     headerLayout->addWidget(m_probeLinkageToggle);
@@ -1979,6 +1983,7 @@ void RTSPAnalysisPage::setupProbeManagementArea()
             background-color: white; color: #0071E3; border: 1px solid #0071E3;
         }
         QPushButton:hover { background-color: #F5F5F7; }
+        QPushButton:pressed { background-color: #E5E5E7; border-color: #0056B3; color: #0056B3; }
     )");
     connect(m_probeRefreshBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onRefreshEnvironment);
     headerLayout->addWidget(m_probeRefreshBtn);
@@ -2055,14 +2060,28 @@ void RTSPAnalysisPage::setupProbeManagementArea()
 
 void RTSPAnalysisPage::onToggleProbeLinkage(bool enabled)
 {
+    m_shouldBeConnected = enabled;
     if (enabled) {
         m_probeLinkageToggle->setText("断开联动");
-        m_probeClient->connectToProbe();
         m_probeLogView->append("[CMD] 正在连接 Probe (127.0.0.1:9999)...");
+        m_probeClient->connectToProbe();
+        m_probeReconnectTimer->start();
     } else {
-        m_probeLinkageToggle->setText("启用联动");
+        m_probeLinkageToggle->setText("开启联动");
+        m_probeReconnectTimer->stop();
         m_probeClient->disconnectFromProbe();
-        m_probeLogView->append("[CMD] 已断开 Probe 连接");
+        m_probeLogView->append("[CMD] 已主动断开 Probe 连接");
+        
+        m_probeConnectionStatus->setText("未连接");
+        m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #86868B;");
+    }
+}
+
+void RTSPAnalysisPage::onAutoReconnectTick()
+{
+    if (m_shouldBeConnected && m_probeClient && !m_probeClient->isConnected()) {
+        m_probeLogView->append("[SYS] 自动重连中...");
+        m_probeClient->connectToProbe();
     }
 }
 
@@ -2128,19 +2147,21 @@ void RTSPAnalysisPage::onProbeSummaryReceived(const nccs::ProbeSummary& summary)
 void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
 {
     if (connected) {
-        m_probeConnectionStatus->setText("● 已连接");
-        m_probeConnectionStatus->setStyleSheet("font-size: 13px; color: #107C10; font-weight: 600;");
+        m_probeConnectionStatus->setText("已连接");
+        m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #32D74B;");
         m_probeLogView->append("[SYS] Probe 连接成功，正在订阅深度诊断...");
         
-        // Auto-subscribe to diagnosis when connected
         if (m_probeClient) {
             m_probeClient->sendSubscribeDiagnosis();
         }
     } else {
-        m_probeConnectionStatus->setText("● 未连接");
-        m_probeConnectionStatus->setStyleSheet("font-size: 13px; color: #86868B; font-weight: 500;");
-        m_probeLinkageToggle->setChecked(false);
-        m_probeLogView->append("[SYS] Probe 连接断开");
+        m_probeConnectionStatus->setText("连接中断 (自动重连中)");
+        m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #FF9500;");
+        
+        if (!m_shouldBeConnected) {
+            m_probeConnectionStatus->setText("未连接");
+            m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #86868B;");
+        }
     }
 }
 
