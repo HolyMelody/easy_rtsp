@@ -58,6 +58,8 @@ void ProtocolPieWidget::clear()
 void ProtocolPieWidget::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event);
+    if (width() < 50 || height() < 50) return; // 防御超小尺寸
+
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
@@ -71,7 +73,7 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
     // Draw background
     painter.fillRect(rect(), QColor("#FFFFFF"));
 
-    if (m_total == 0 || m_slices.isEmpty()) {
+    if (m_total <= 0 || m_slices.isEmpty()) {
         // Empty state
         painter.setPen(QColor("#86868B"));
         painter.setFont(QFont("Segoe UI", 10));
@@ -82,7 +84,8 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
     // Draw pie slices
     qreal startAngle = 0.0;
     for (const auto& slice : m_slices) {
-        qreal spanAngle = (slice.count * 360.0) / m_total * 16.0;
+        if (m_total <= 0) break;
+        qreal spanAngle = (static_cast<qreal>(slice.count) * 360.0) / m_total * 16.0;
 
         painter.setPen(Qt::NoPen);
         painter.setBrush(slice.color);

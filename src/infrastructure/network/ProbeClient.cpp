@@ -38,6 +38,12 @@ void ProbeClient::connectToProbe(const QString& host, quint16 port)
 {
     m_host = host;
     m_port = port;
+    auto st = m_socket->state();
+    if (st != QAbstractSocket::UnconnectedState) {
+        emit logMessage(QString("Connect skipped: socket state=%1 (already connecting/connected)").arg((int)st), "DEBUG");
+        return;
+    }
+
     emit logMessage(QString("Connecting to probe at %1:%2...").arg(host).arg(port), "DEBUG");
     m_socket->connectToHost(host, port);
 }
@@ -68,6 +74,12 @@ bool ProbeClient::isConnected() const
     return m_socket->state() == QAbstractSocket::ConnectedState;
 }
 
+bool ProbeClient::isConnecting() const
+{
+    return m_socket->state() == QAbstractSocket::ConnectingState
+        || m_socket->state() == QAbstractSocket::HostLookupState;
+}
+
 void ProbeClient::sendStartCapture(const QString& url)
 {
     if (!isConnected()) {
@@ -79,13 +91,16 @@ void ProbeClient::sendStartCapture(const QString& url)
     QDataStream out(&block, QIODevice::WriteOnly);
     out.setVersion(QDataStream::Qt_6_0);
 
-    // Header placeholder
-    out << (quint32)0 << (quint32)ProbeMessageType::START_CAPTURE;
-    out << url;
+    // 后端期待的是 UTF-8 编码的原始字节流，而非 QDataStream 序列化后的 QString (带长度前缀和UTF-16)
+    QByteArray urlBytes = url.toUtf8();
+    
+    // 协议头: [TotalSize(4B)] [MsgType(4B)] [UrlLen(4B)] [UrlBytes...]
+    quint32 msgType = (quint32)ProbeMessageType::START_CAPTURE;
+    quint32 urlLen = (quint32)urlBytes.size();
+    quint32 totalSize = sizeof(quint32) + sizeof(quint32) + urlLen;
 
-    // Update size
-    out.device()->seek(0);
-    out << (quint32)(block.size() - sizeof(quint32));
+    out << totalSize << msgType << urlLen;
+    out.writeRawData(urlBytes.constData(), urlLen);
 
     m_socket->write(block);
     qDebug() << "[ProbeClient] SENT START_CAPTURE for" << url << "blockSize:" << block.size();

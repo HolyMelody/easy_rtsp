@@ -1,54 +1,104 @@
-# 深度诊断模块修复过程极致详尽报告 (2026-04-27)
+# 深度诊断模块修复过程极致详尽报告 (用于下一轮对话衔接)
+
+
 
 ## 1. 核心技术栈背景
-- **UI 组件**: `QTableView` 绑定 `ExpertTableModel` (继承自 `QAbstractTableModel`)。
-- **数据源**: 底层探针线程解析包 -> `ProbeClient` -> `PacketIndexManager` (作为内存数据仓库)。
-- **同步机制**: 跨线程信号槽 (`PacketIndexManager::packetAdded` -> `ExpertTableModel::onPacketAdded`)。
+
+- **UI 组件**: QTableView 绑定 ExpertTableModel (继承自 QAbstractTableModel)。
+
+- **数据源**: 底层网络线程解析包 -> ProbeClient -> PacketIndexManager (作为数据仓库)。
+
+- **同步机制**: 跨线程信号槽 (PacketIndexManager::packetAdded -> ExpertTableModel::onPacketAdded)。
+
+
 
 ---
 
-## 2. 深度故障分析与修复尝试历程
 
-### A. 第一次尝试：补齐 Model 刷新逻辑
-- **现象**: 信号已到达 Model，但 `QTableView` 纹丝不动。
-- **动作**: 修复了 `ExpertTableModel::processBatchUpdates`，引入 `beginResetModel()` 和 `endResetModel()`。
-- **结论**: 失败。Model 逻辑虽通，但 View 依然不刷新。
 
-### B. 第二次尝试：样式干扰与暴力重置（严重偏差）
-- **现象**: 怀疑颜色导致文字不可见，且尝试更高频的重置。
-- **错误**: 错误地引入了“暗黑 QSS”，严重偏离用户审美要求。
-- **结论**: 彻底失败且遭到用户强烈投诉。经验：**严禁在未授权情况下修改 UI 调色盘**。
+## 2. 深度故障分析与已修复点
 
-### C. 第三次尝试：轻量化通知与默认风格恢复
-- **现象**: 移除 QSS，将 `beginResetModel` 改为 `layoutAboutToBeChanged / layoutChanged`。
-- **动作**: 恢复 Windows 原生风格，降低通知开销。
-- **结论**: 失败。日志显示 Model 已有 4000+ 数据，但 View 依然是空白。
+
+
+### A. 跨线程信号静默丢失 (根因: 元对象系统)
+
+- **发现细节**: 
+
+  - 通过在 PacketIndexManager 的 addPacket 中添加日志，确认信号发射频率正常。
+
+  - 通过在 ExpertTableModel 的 onPacketAdded 槽函数中添加日志，发现**槽函数从未进入**。
+
+  - QObject::connect 返回 true，但实际无触发。
+
+- **根因**: 数据参数 nccs::PacketSummary 结构体未在 main.cpp 中通过 qRegisterMetaType 注册。
+
+- **Qt 内部机制**: 当信号跨线程投递时，Qt 必须将参数“拷贝”到队列中。若类型未注册，Qt 无法识别其拷贝构造函数，会导致该信号在投递阶段被引擎直接丢弃，且不报运行时错误。
+
+- **修复**: 在 main.cpp 中强制补齐元类型注册，并在 connect 时显式声明 Qt::QueuedConnection。
+
+
+
+### B. UI 渲染饥饿与卡顿 (根因: Paint Event 淹没)
+
+- **发现细节**: 
+
+  - 信号打通后，界面出现 100% CPU 占用，鼠标点击无响应。
+
+  - 由于抓包频率极高（每秒 500+ 数据包），导致 beginResetModel() 或 beginInsertRows() 的频率远超显示器刷新率 (60Hz)。
+
+- **根因**: Qt 的 beginResetModel 会触发全量重绘请求。极高频重绘请求堆积在事件队列中，导致主线程（UI线程）忙于处理 Model 变更通知，无法处理实际的绘制 (Paint) 和输入事件。
+
+- **修复方案演进**:
+
+  1. 尝试 200ms Batch Timer 增量更新 -> 信号风暴依然存在。
+
+  2. **最终稳定版**: 改为 **“拉模式 (Pull-based Sync)”**。将 Model 设为哑巴，由 UI 线程的 500ms 定时器主动拉取计数器并触发一次 forceRefresh()。
+
+  3. **效果**: 无论包速率多快，UI 刷新率固定为 2Hz (500ms/次)，彻底解决卡顿。
+
+
+
+### C. 视图可见性与布局几何 (根因: Layout 权重竞争)
+
+- **发现细节**: 
+
+  - 之前观察到“只有紫粉色边框（Parent 背景色）而无表格内容”。
+
+  - m_packetTableView->size() 结果显示高度接近 0。
+
+- **根因**: QVBoxLayout 下多个控件竞争空间，QTableView 在未设置 stretchFactor 的情况下，被具有更强膨胀意愿或固定高度的下方控件挤压。
+
+- **修复**: 引入 QSplitter (Vertical) 强制分配空间。设置 Stretch Factor 为 3:2，确保表格占据主导地位，并允许用户手动上下调整。
+
+
 
 ---
 
-## 3. 最终成功修复点：解决“View 绑定空指针”根因
 
-### 根因分析：
-1. **构造抢跑**: `RTSPAnalysisPage` 的 `setupUi()` 在构造函数开头执行，其中 `setupDeepDiagnosisArea()` 立即创建了 `m_packetTableView`。
-2. **Model 滞后**: `m_expertModel` 是在 `setupUi()` **之后**才执行 `new ExpertTableModel()`。
-3. **静默失败**: 虽然在 `setupDeepDiagnosisArea()` 内部写了 `m_packetTableView->setModel(m_expertModel)`，但此时 `m_expertModel` 还是 `nullptr`。Qt 的 `setModel(nullptr)` 不会报错，导致 View 绑定了一个虚无的地址。
 
-### 绝杀修复：
-1. **Model 重绑补丁**: 在 `m_expertModel` 真正实例化后，显式检查 `m_packetTableView` 是否存在，若存在则**强制执行第二次 `setModel`**。
-2. **信号补偿**: 由于 `setModel` 会重置 View 的内部状态，必须重新连接 `selectionModel` 的 `currentRowChanged` 信号，确保点击行后能查询包详情。
-3. **数据流打通**: 修复了“开启联动”点击后程序退出的潜在空指针访问，确保后端 Probe 数据能顺畅流入 `PacketIndexManager`。
+## 3. 待解决的遗留现象
 
----
+尽管数据已证实进入 Model (processBatchUpdates got batchSize > 0)，且不卡顿，但你反馈仍无核心数据：
 
-## 4. 当前成果总结
-- [x] **数据可见性**: 解决数据包在表格中不显示的顽疾，确认支持 5000+ 行实时滚动不卡顿。
-- [x] **交互稳定性**: 点击表格行可触发后端详情拉取。
-- [x] **风格一致性**: 彻底回归 Windows 原生风格，移除所有自定义 QSS 干扰。
-- [x] **性能优化**: 采用“拉模式”+“Layout变更通知”机制，UI 响应极快。
+1. **数据行不可见**: 侧边行号依然不显示。
+
+2. **样式干扰怀疑**: 
+
+   - 仍怀疑某些全局 QSS 设置了 QHeaderView::section { height: 0; } 或 QTableView::item { color: transparent; }。
+
+   - 需要核实 PacketIndexManager 是否在运行中被重置（指针漂移），导致 Model 虽然在刷新，但刷的是一个旧的数据仓库。
+
+
 
 ---
 
-## 5. 下一阶段：极度可视化
-1. **GOP 瀑布图**: 实现基于帧类型和大小的可视化轨道。
-2. **评分雷达**: 实现 RTSP/H.26x 专业合规性与传输质量评分展示。
-3. **专业报告**: 实现一键生成并导出分析结果给设备端。
+
+
+## 4. 下一轮对话的核心切入点
+
+1. **核实数据仓库指针**: 确保 ExpertTableModel 里的 m_manager 和 RTSPAnalysisPage 里的 m_packetManager 指向同一个内存地址。
+
+2. **强刷 View 属性**: 检查 rowHeight 设置，以及 verticalHeader 的 defaultSectionSize 是否被异常篡改。
+
+3. **Model 映射验证**: 检查 visibleOffset() 在窗口滑动时的计算逻辑，确保没有返回越界的 index。
+

@@ -1647,110 +1647,187 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
             updateSequenceDiagram();
         }
     });
-    m_periodicUpdateTimer->start();
-}
-
-void RTSPAnalysisPage::setupDeepDiagnosisArea()
-{
     m_deepDiagnosisWidget = new QWidget(this);
-    auto* mainLayout = new QVBoxLayout(m_deepDiagnosisWidget);
-    mainLayout->setContentsMargins(4, 4, 4, 4);
+    QVBoxLayout* mainLayout = new QVBoxLayout(m_deepDiagnosisWidget);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+    mainLayout->setSpacing(0);
 
-    // Use QSplitter to ensure space is shared and visible
-    auto* mainSplitter = new QSplitter(Qt::Vertical, m_deepDiagnosisWidget);
-    
-    // Top: Packet Table
-    auto* tableContainer = new QWidget(mainSplitter);
-    auto* tableLayout = new QVBoxLayout(tableContainer);
-    tableLayout->setContentsMargins(0, 0, 0, 0);
+    // --- 1. 顶部控制栏 (Wireshark 风格) ---
+    QWidget* toolBar = new QWidget(this);
+    toolBar->setFixedHeight(45);
+    toolBar->setStyleSheet("background: #f8f9fa; border-bottom: 1px solid #dee2e6;");
+    QHBoxLayout* toolLayout = new QHBoxLayout(toolBar);
+    toolLayout->setContentsMargins(15, 0, 15, 0);
 
-    m_packetTableView = new QTableView(tableContainer);
-    m_packetTableView->setModel(m_expertModel);
-    m_packetTableView->setShowGrid(true);
+    m_freezeBtn = new QPushButton("冻结视图", this);
+    m_freezeBtn->setCheckable(true);
+    m_freezeBtn->setFixedWidth(110);
+    m_freezeBtn->setStyleSheet(R"(
+        QPushButton { border: 1px solid #ccc; padding: 6px; border-radius: 4px; background: #fff; font-family: 'Microsoft YaHei'; font-weight: bold; }
+        QPushButton:checked { background: #0078d4; color: white; border-color: #005a9e; }
+    )");
+
+    m_autoScrollBtn = new QPushButton("自动滚动", this);
+    m_autoScrollBtn->setCheckable(true);
+    m_autoScrollBtn->setChecked(true);
+    m_autoScrollBtn->setFixedWidth(110);
+    m_autoScrollBtn->setStyleSheet(m_freezeBtn->styleSheet());
+
+    m_packetCountLabel = new QLabel("报文总数: 0", this);
+    m_packetCountLabel->setStyleSheet("font-weight: bold; color: #444; font-family: 'Microsoft YaHei'; font-size: 13px;");
+
+    QPushButton* exportCsvBtn = new QPushButton("导出 CSV", this);
+    exportCsvBtn->setStyleSheet("QPushButton { background: #28a745; color: white; border: none; padding: 6px 15px; border-radius: 4px; font-weight: bold; }");
+    connect(exportCsvBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
+
+    QPushButton* exportPcapBtn = new QPushButton("导出 Pcap", this);
+    exportPcapBtn->setStyleSheet("QPushButton { background: #28a745; color: white; border: none; padding: 6px 15px; border-radius: 4px; font-weight: bold; }");
+    connect(exportPcapBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
+
+    toolLayout->addWidget(m_freezeBtn);
+    toolLayout->addWidget(m_autoScrollBtn);
+    toolLayout->addSpacing(20);
+    toolLayout->addWidget(m_packetCountLabel);
+    toolLayout->addStretch();
+    toolLayout->addWidget(exportCsvBtn);
+    toolLayout->addWidget(exportPcapBtn);
+    mainLayout->addWidget(toolBar);
+
+    // --- 2. 主体布局：左右分栏 (Splitter) ---
+    QSplitter* hSplitter = new QSplitter(Qt::Horizontal, this);
+    hSplitter->setHandleWidth(4);
+    hSplitter->setStyleSheet("QSplitter::handle { background: #dee2e6; }");
+
+    // Left Section: Wireshark 三段式 (Table + Tree + Hex)
+    QWidget* leftWidget = new QWidget(this);
+    QVBoxLayout* leftLayout = new QVBoxLayout(leftWidget);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    QSplitter* vSplitter = new QSplitter(Qt::Vertical, leftWidget);
+    vSplitter->setHandleWidth(2);
+
+    m_packetTableView = new QTableView(this);
     m_packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_packetTableView->verticalHeader()->setVisible(false);
+    m_packetTableView->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_packetTableView->setAlternatingRowColors(true);
+    m_packetTableView->setShowGrid(false);
     m_packetTableView->horizontalHeader()->setStretchLastSection(true);
-    tableLayout->addWidget(m_packetTableView);
+    m_packetTableView->verticalHeader()->setVisible(false);
+    m_packetTableView->verticalHeader()->setDefaultSectionSize(26);
+    m_packetTableView->setStyleSheet(R"(
+        QTableView { border: none; background: white; alternate-background-color: #f6f8fa; font-size: 13px; }
+        QHeaderView::section { background-color: #3d4449; color: white; padding: 6px; border: 1px solid #2f353a; font-weight: bold; }
+    )");
 
-    m_packetCountLabel = new QLabel("Waiting for data...", tableContainer);
-    m_packetCountLabel->setStyleSheet("font-weight: bold; color: #0078D4; padding: 2px;");
-    tableLayout->addWidget(m_packetCountLabel);
+    m_protocolTree = new QTreeWidget(this);
+    m_protocolTree->setHeaderLabel("协议层级解析 (Protocol Details)");
+    m_protocolTree->setIndentation(15);
+    m_protocolTree->setStyleSheet("QTreeWidget { border: none; background: white; font-family: 'Consolas', 'Microsoft YaHei'; }");
 
-    // Bottom: Details Splitter
-    auto* detailSplitter = new QSplitter(Qt::Horizontal, mainSplitter);
-    
-    m_protocolTreeView = new QTreeView(detailSplitter);
-    m_protocolTreeModel = new QStandardItemModel(m_protocolTreeView);
-    m_protocolTreeModel->setHorizontalHeaderLabels({"字段", "值"});
-    m_protocolTreeView->setModel(m_protocolTreeModel);
-    
-    m_hexViewContainer = new QTextEdit(detailSplitter);
-    m_hexViewContainer->setReadOnly(true);
-    
-    detailSplitter->addWidget(m_protocolTreeView);
-    detailSplitter->addWidget(m_hexViewContainer);
-    detailSplitter->setStretchFactor(0, 1);
-    detailSplitter->setStretchFactor(1, 1);
+    m_hexView = new QTextEdit(this);
+    m_hexView->setReadOnly(true);
+    m_hexView->setFont(QFont("Consolas", 10));
+    m_hexView->setStyleSheet("QTextEdit { border: none; background: #fdfdfd; border-top: 1px solid #dee2e6; }");
 
-    mainSplitter->addWidget(tableContainer);
-    mainSplitter->addWidget(detailSplitter);
-    mainSplitter->setStretchFactor(0, 3); // Table gets more space
-    mainSplitter->setStretchFactor(1, 2);
+    vSplitter->addWidget(m_packetTableView);
+    vSplitter->addWidget(m_protocolTree);
+    vSplitter->addWidget(m_hexView);
+    vSplitter->setStretchFactor(0, 4);
+    vSplitter->setStretchFactor(1, 3);
+    vSplitter->setStretchFactor(2, 2);
+    leftLayout->addWidget(vSplitter);
 
-    mainLayout->addWidget(mainSplitter);
+    // Right Section: Stats Sidebar
+    QWidget* rightWidget = new QWidget(this);
+    rightWidget->setFixedWidth(260);
+    rightWidget->setStyleSheet("background: #fdfdfd; border-left: 1px solid #dee2e6;");
+    QVBoxLayout* rightLayout = new QVBoxLayout(rightWidget);
+    rightLayout->setContentsMargins(10, 15, 10, 10);
+    rightLayout->setSpacing(15);
 
-    // Pull-based refresh timer (500ms) - Solid and Smooth
-    auto* refreshTimer = new QTimer(this);
-    connect(refreshTimer, &QTimer::timeout, this, [this]() {
-        if (!m_deepDiagnosisWidget->isVisible()) return;
-        if (m_expertModel && m_packetTableView && m_packetManager) {
-            if (m_packetManager->count() > 0) {
-                m_expertModel->forceRefresh(); // Reset the model
-                m_packetTableView->scrollToBottom();
-                
-                // Update status label
-                auto last = m_packetManager->getAt(m_packetManager->count() - 1);
-                m_packetCountLabel->setText(QString("Packets: %1 | Rows: %2 | LastPkt: %3")
-                    .arg(m_packetManager->count())
-                    .arg(m_expertModel->rowCount())
-                    .arg(last.frameNumber));
+    QLabel* pieTitle = new QLabel("实时协议分布统计", rightWidget);
+    pieTitle->setStyleSheet("font-weight: bold; color: #333; font-size: 14px; font-family: 'Microsoft YaHei';");
+    rightLayout->addWidget(pieTitle);
+
+    m_protocolPieWidget = new ProtocolPieWidget(rightWidget);
+    m_protocolPieWidget->setFixedSize(240, 220);
+    rightLayout->addWidget(m_protocolPieWidget);
+
+    auto createCard = [&](const QString& title, const QString& objName) {
+        QFrame* card = new QFrame(rightWidget);
+        card->setStyleSheet("QFrame { background: white; border: 1px solid #e0e0e0; border-radius: 8px; }");
+        QVBoxLayout* l = new QVBoxLayout(card);
+        l->setContentsMargins(12, 8, 12, 8);
+        QLabel* t = new QLabel(title, card);
+        t->setStyleSheet("color: #666; font-size: 11px;");
+        QLabel* v = new QLabel("0.0", card);
+        v->setObjectName(objName);
+        v->setStyleSheet("color: #007aff; font-size: 22px; font-weight: bold; font-family: 'Segoe UI';");
+        l->addWidget(t);
+        l->addWidget(v);
+        return card;
+    };
+
+    rightLayout->addWidget(createCard("吞吐量 (PPS)", "probePps"));
+    rightLayout->addWidget(createCard("实时码率 (Kbps)", "probeBitrate"));
+    rightLayout->addWidget(createCard("网络丢包占比 (%)", "probeLoss"));
+    rightLayout->addWidget(createCard("平均网络抖动 (ms)", "probeJitter"));
+    rightLayout->addStretch();
+
+    hSplitter->addWidget(leftWidget);
+    hSplitter->addWidget(rightWidget);
+    hSplitter->setStretchFactor(0, 1);
+    mainLayout->addWidget(hSplitter);
+
+    // --- 3. 逻辑连接 ---
+    if (m_expertModel) {
+        m_packetTableView->setModel(m_expertModel);
+        if (m_packetTableView->selectionModel()) {
+            connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
+                    this, [this](const QModelIndex& current, const QModelIndex&) {
+                if (current.isValid() && m_expertModel && m_probeClient && (!m_freezeBtn || !m_freezeBtn->isChecked())) {
+                    auto pkt = m_expertModel->getPacket(current.row());
+                    m_probeClient->requestPacketDetail(pkt.frameNumber);
+                }
+            });
+        }
+        connect(m_expertModel, &ExpertTableModel::packetsUpdated, this, [this]() {
+            if (m_freezeBtn && m_freezeBtn->isChecked()) return;
+            if (m_autoScrollBtn && m_autoScrollBtn->isChecked()) m_packetTableView->scrollToBottom();
+            if (m_packetManager) m_packetCountLabel->setText(QString("报文总数: %1").arg(m_packetManager->count()));
+        });
+    }
+
+    if (m_probeClient) {
+        connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t, const QString& json) {
+            if (!m_protocolTree || !m_hexView) return;
+            m_protocolTree->clear();
+            m_hexView->clear();
+
+            QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+            if (doc.isNull() || !doc.isObject()) {
+                m_hexView->setPlainText(json);
+                return;
             }
-        }
-    });
-    refreshTimer->start(500);
-
-    // Selection -> request detail
-    connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
-            this, [this](const QModelIndex& current, const QModelIndex&) {
-        if (current.isValid() && m_expertModel && m_probeClient) {
-            auto pkt = m_expertModel->getPacket(current.row());
-            m_probeClient->requestPacketDetail(pkt.frameNumber);
-        }
-    });
-
-    // Detail received
-    connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t, const QString& json) {
-        if (!m_protocolTreeModel || !m_hexViewContainer) return;
-        m_protocolTreeModel->removeRows(0, m_protocolTreeModel->rowCount());
-        m_hexViewContainer->clear();
-        QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-        if (!doc.isNull() && doc.isObject()) {
             QJsonObject root = doc.object();
-            for (auto it = root.begin(); it != root.end(); ++it) {
-                auto* keyItem = new QStandardItem(it.key());
-                auto* valItem = new QStandardItem(it.value().isObject() ? QString("{...}") : it.value().toVariant().toString());
-                m_protocolTreeModel->invisibleRootItem()->appendRow({keyItem, valItem});
-            }
-            m_protocolTreeView->expandAll();
-            if (root.contains("hex"))
-                m_hexViewContainer->setPlainText(root.value("hex").toString());
-        }
-    });
-}
 
-void RTSPAnalysisPage::updateGopBar()
-{
-    if (m_gopBarWidget) {
+            std::function<void(QTreeWidgetItem*, const QJsonObject&)> parseJson =
+                [&](QTreeWidgetItem* parent, const QJsonObject& obj) {
+                for (auto it = obj.begin(); it != obj.end(); ++it) {
+                    if (it.key() == "hex" || it.key() == "frame_number") continue;
+                    QTreeWidgetItem* item = new QTreeWidgetItem(parent);
+                    if (it.value().isObject()) {
+                        item->setText(0, it.key());
+                        item->setForeground(0, QColor("#005a9e"));
+                        parseJson(item, it.value().toObject());
+                    } else {
+                        item->setText(0, QString("%1: %2").arg(it.key()).arg(it.value().toVariant().toString()));
+                    }
+                }
+            };
+            parseJson(m_protocolTree->invisibleRootItem(), root);
+            m_protocolTree->expandAll();
+            if (root.contains("hex")) m_hexView->setPlainText(root.value("hex").toString());
+        });
         m_gopBarWidget->updateData(m_gopHistory);
     }
 }
@@ -1949,142 +2026,24 @@ void RTSPAnalysisPage::updateEnvironmentStatus()
     }
 }
 
-void RTSPAnalysisPage::setupProbeManagementArea()
-{
-    m_probeManagementWidget = new QWidget(this);
-    m_probeManagementWidget->setStyleSheet("background-color: #F5F5F7;");
-    auto* mainLayout = new QVBoxLayout(m_probeManagementWidget);
-    mainLayout->setContentsMargins(20, 20, 20, 20);
-    mainLayout->setSpacing(20);
-
-    // --- Header Section: Status & Controls ---
-    auto* headerLayout = new QHBoxLayout();
-    
-    auto* statusCard = new QFrame(m_probeManagementWidget);
-    statusCard->setStyleSheet("background: white; border-radius: 12px; border: 1px solid #E5E5E5;");
-    auto* statusLayout = new QHBoxLayout(statusCard);
-    statusLayout->setContentsMargins(15, 10, 15, 10);
-
-    auto* statusDot = new QLabel("●", statusCard);
-    m_probeConnectionStatus = new QLabel("未连接", statusCard);
-    m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #86868B;");
-    statusLayout->addWidget(statusDot);
-    statusLayout->addWidget(m_probeConnectionStatus);
-    headerLayout->addWidget(statusCard);
-
-    headerLayout->addStretch();
-
-    m_probeLinkageToggle = new QPushButton("开启联动", m_probeManagementWidget);
-    m_probeLinkageToggle->setCheckable(true);
-    m_probeLinkageToggle->setStyleSheet(R"(
-        QPushButton {
-            padding: 10px 24px; border-radius: 20px; font-weight: 600; font-size: 14px;
-            background-color: #0071E3; color: white; border: none;
-        }
-        QPushButton:hover { background-color: #0077ED; }
-        QPushButton:checked { background-color: #FF3B30; }
-    )");
-    connect(m_probeLinkageToggle, &QPushButton::toggled, this, &RTSPAnalysisPage::onToggleProbeLinkage);
-    headerLayout->addWidget(m_probeLinkageToggle);
-
-    m_probeRefreshBtn = new QPushButton("🔄 刷新环境", m_probeManagementWidget);
-    m_probeRefreshBtn->setStyleSheet(R"(
-        QPushButton {
-            padding: 10px 20px; border-radius: 20px; font-size: 14px; font-weight: 500;
-            background-color: white; color: #0071E3; border: 1px solid #0071E3;
-        }
-        QPushButton:hover { background-color: #F5F5F7; }
-        QPushButton:pressed { background-color: #E5E5E7; border-color: #0056B3; color: #0056B3; }
-    )");
-    connect(m_probeRefreshBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onRefreshEnvironment);
-    headerLayout->addWidget(m_probeRefreshBtn);
-    
-    mainLayout->addLayout(headerLayout);
-
-    // --- Data Grid: L1 Summary Cards ---
-    auto* gridLayout = new QGridLayout();
-    gridLayout->setSpacing(15);
-
-    auto createModernCard = [&](const QString& title, const QString& name, const QString& color) {
-        auto* card = new QFrame(m_probeManagementWidget);
-        card->setStyleSheet(QString("background: white; border-radius: 16px; border: 1px solid #E5E5E5;"));
-        auto* l = new QVBoxLayout(card);
-        l->setContentsMargins(20, 20, 20, 20);
-        
-        auto* t = new QLabel(title, card);
-        t->setStyleSheet("color: #86868B; font-size: 13px; font-weight: 500;");
-        
-        auto* v = new QLabel("--", card);
-        v->setObjectName(name);
-        v->setStyleSheet(QString("color: %1; font-size: 32px; font-weight: 700; margin-top: 5px;").arg(color));
-        
-        l->addWidget(t);
-        l->addWidget(v);
-        return card;
-    };
-
-    gridLayout->addWidget(createModernCard("PPS (包/秒)", "probePps", "#0071E3"), 0, 0);
-    gridLayout->addWidget(createModernCard("码率 (Kbps)", "probeBitrate", "#32D74B"), 0, 1);
-    gridLayout->addWidget(createModernCard("丢包率 (%)", "probeLoss", "#FF3B30"), 0, 2);
-    gridLayout->addWidget(createModernCard("抖动 (ms)", "probeJitter", "#FF9500"), 0, 3);
-
-    mainLayout->addLayout(gridLayout);
-
-    // --- Bottom Section: Distribution & Logs ---
-    auto* bottomSplitter = new QSplitter(Qt::Horizontal, m_probeManagementWidget);
-    bottomSplitter->setHandleWidth(1);
-    bottomSplitter->setStyleSheet("QSplitter::handle { background: transparent; }");
-
-    // Protocol Pie
-    auto* pieCard = new QFrame(bottomSplitter);
-    pieCard->setStyleSheet("background: white; border-radius: 16px; border: 1px solid #E5E5E5;");
-    auto* pieLayout = new QVBoxLayout(pieCard);
-    auto* pieTitle = new QLabel("协议分布统计", pieCard);
-    pieTitle->setStyleSheet("font-weight: 600; color: #1D1D1F; font-size: 15px; margin-bottom: 10px;");
-    pieLayout->addWidget(pieTitle);
-    
-    m_protocolPieWidget = new ProtocolPieWidget(pieCard);
-    pieLayout->addWidget(m_protocolPieWidget);
-    bottomSplitter->addWidget(pieCard);
-
-    // Logs view
-    auto* logCard = new QFrame(bottomSplitter);
-    logCard->setStyleSheet("background: white; border-radius: 16px; border: 1px solid #E5E5E5;");
-    auto* logLayout = new QVBoxLayout(logCard);
-    auto* logTitle = new QLabel("探针通信日志", logCard);
-    logTitle->setStyleSheet("font-weight: 600; color: #1D1D1F; font-size: 15px; margin-bottom: 10px;");
-    logLayout->addWidget(logTitle);
-
-    m_probeLogView = new QTextEdit(logCard);
-    m_probeLogView->setReadOnly(true);
-    m_probeLogView->setFrameShape(QFrame::NoFrame);
-    m_probeLogView->setStyleSheet("background: #F5F5F7; border-radius: 8px; font-family: 'Consolas'; font-size: 12px; color: #424245;");
-    logLayout->addWidget(m_probeLogView);
-    bottomSplitter->addWidget(logCard);
-
-    bottomSplitter->setStretchFactor(0, 2);
-    bottomSplitter->setStretchFactor(1, 3);
-    mainLayout->addWidget(bottomSplitter);
-
-    m_probeLogView->append("[INFO] 探针联动模块已就绪，点击\"启用联动\"连接 Probe 进程");
-}
-
 void RTSPAnalysisPage::onToggleProbeLinkage(bool enabled)
 {
     m_shouldBeConnected = enabled;
     if (enabled) {
-        m_probeLinkageToggle->setText("断开联动");
-        m_probeLogView->append("[CMD] 正在连接 Probe (127.0.0.1:9999)...");
-        m_probeClient->connectToProbe();
-        m_probeReconnectTimer->start();
+        if (m_probeLinkageToggle) m_probeLinkageToggle->setText("断开联动");
+        if (m_probeLogView) m_probeLogView->append("[CMD] 正在连接 Probe (127.0.0.1:9999)...");
+        if (m_probeClient) m_probeClient->connectToProbe();
+        if (m_probeReconnectTimer) m_probeReconnectTimer->start();
     } else {
-        m_probeLinkageToggle->setText("开启联动");
-        m_probeReconnectTimer->stop();
-        m_probeClient->disconnectFromProbe();
-        m_probeLogView->append("[CMD] 已主动断开 Probe 连接");
-        
-        m_probeConnectionStatus->setText("未连接");
-        m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #86868B;");
+        if (m_probeLinkageToggle) m_probeLinkageToggle->setText("开启联动");
+        if (m_probeReconnectTimer) m_probeReconnectTimer->stop();
+        if (m_probeClient) m_probeClient->disconnectFromProbe();
+        if (m_probeLogView) m_probeLogView->append("[CMD] 已主动断开 Probe 连接");
+
+        if (m_probeConnectionStatus) {
+            m_probeConnectionStatus->setText("未连接");
+            m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #86868B;");
+        }
     }
 }
 
@@ -2113,45 +2072,201 @@ void RTSPAnalysisPage::onRefreshEnvironment()
     m_probeLogView->append("[CMD] 环境状态已刷新");
 }
 
+void RTSPAnalysisPage::updateGopBar()
+{
+    if (m_gopBarWidget) m_gopBarWidget->updateData(m_gopHistory);
+}
+
+void RTSPAnalysisPage::setupDeepDiagnosisArea()
+{
+    m_deepDiagnosisWidget = new QWidget(this);
+    QVBoxLayout* mainLayout = new QVBoxLayout(m_deepDiagnosisWidget);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+
+    // 1. 顶部专业工具栏
+    QWidget* toolBar = new QWidget(this);
+    toolBar->setFixedHeight(45);
+    toolBar->setStyleSheet("background: #f8f9fa; border-bottom: 1px solid #dee2e6;");
+    QHBoxLayout* toolLayout = new QHBoxLayout(toolBar);
+    toolLayout->setContentsMargins(15, 0, 15, 0);
+
+    m_freezeBtn = new QPushButton("❄️ 冻结视图", this);
+    m_freezeBtn->setCheckable(true);
+    m_freezeBtn->setFixedWidth(110);
+    m_freezeBtn->setStyleSheet(R"(
+        QPushButton { border: 1px solid #ccc; padding: 6px; border-radius: 4px; background: #fff; font-family: 'Microsoft YaHei'; font-weight: bold; }
+        QPushButton:checked { background: #0078d4; color: white; border-color: #005a9e; }
+    )");
+
+    m_autoScrollBtn = new QPushButton("⬇️ 自动滚动", this);
+    m_autoScrollBtn->setCheckable(true);
+    m_autoScrollBtn->setChecked(true);
+    m_autoScrollBtn->setFixedWidth(110);
+    m_autoScrollBtn->setStyleSheet(m_freezeBtn->styleSheet());
+
+    m_packetCountLabel = new QLabel("报文总数: 0", this);
+    m_packetCountLabel->setStyleSheet("font-weight: bold; color: #444; font-family: 'Microsoft YaHei'; font-size: 13px;");
+
+    QPushButton* exportBtn = new QPushButton("📂 导出 CSV", this);
+    exportBtn->setStyleSheet("background: #28a745; color: white; border: none; padding: 6px 15px; border-radius: 4px; font-weight: bold;");
+    connect(exportBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
+
+    toolLayout->addWidget(m_freezeBtn);
+    toolLayout->addWidget(m_autoScrollBtn);
+    toolLayout->addSpacing(20);
+    toolLayout->addWidget(m_packetCountLabel);
+    toolLayout->addStretch();
+    toolLayout->addWidget(exportBtn);
+    mainLayout->addWidget(toolBar);
+
+    // 2. Wireshark 风格左右 Splitter
+    QSplitter* hSplitter = new QSplitter(Qt::Horizontal, this);
+    hSplitter->setHandleWidth(4);
+
+    // --- 左侧：列表 + 树 + Hex ---
+    QWidget* leftWidget = new QWidget(this);
+    QVBoxLayout* leftLayout = new QVBoxLayout(leftWidget);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    QSplitter* vSplitter = new QSplitter(Qt::Vertical, leftWidget);
+
+    m_packetTableView = new QTableView(this);
+    m_packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_packetTableView->setAlternatingRowColors(true);
+    m_packetTableView->horizontalHeader()->setStretchLastSection(true);
+    m_packetTableView->verticalHeader()->setVisible(false);
+    m_packetTableView->verticalHeader()->setDefaultSectionSize(26);
+    m_packetTableView->setStyleSheet("QTableView { border: none; font-size: 13px; } QHeaderView::section { background-color: #3d4449; color: white; padding: 6px; font-weight: bold; }");
+
+    m_protocolTree = new QTreeWidget(this);
+    m_protocolTree->setHeaderLabel("协议层级详细解析 (Protocol Details)");
+    m_protocolTree->setStyleSheet("QTreeWidget { border: none; background: white; font-family: 'Consolas', 'Microsoft YaHei'; }");
+
+    m_hexView = new QTextEdit(this);
+    m_hexView->setReadOnly(true);
+    m_hexView->setFont(QFont("Consolas", 10));
+    m_hexView->setStyleSheet("QTextEdit { border: none; background: #fdfdfd; border-top: 1px solid #dee2e6; }");
+
+    vSplitter->addWidget(m_packetTableView);
+    vSplitter->addWidget(m_protocolTree);
+    vSplitter->addWidget(m_hexView);
+    vSplitter->setStretchFactor(0, 4);
+    vSplitter->setStretchFactor(1, 3);
+    vSplitter->setStretchFactor(2, 2);
+    leftLayout->addWidget(vSplitter);
+
+    // --- 右侧：实时面板 ---
+    QWidget* rightWidget = new QWidget(this);
+    rightWidget->setFixedWidth(260);
+    rightWidget->setStyleSheet("background: #fdfdfd; border-left: 1px solid #dee2e6;");
+    QVBoxLayout* rightLayout = new QVBoxLayout(rightWidget);
+    rightLayout->setContentsMargins(10, 15, 10, 10);
+    rightLayout->setSpacing(15);
+
+    QLabel* pieTitle = new QLabel("实时协议分布占比", rightWidget);
+    pieTitle->setStyleSheet("font-weight: bold; color: #333; font-size: 14px;");
+    rightLayout->addWidget(pieTitle);
+    
+    m_protocolPieWidget = new ProtocolPieWidget(rightWidget);
+    m_protocolPieWidget->setFixedSize(240, 220);
+    rightLayout->addWidget(m_protocolPieWidget);
+
+    auto createCard = [&](const QString& t, const QString& n) {
+        QFrame* c = new QFrame(rightWidget);
+        c->setStyleSheet("QFrame { background: white; border: 1px solid #e0e0e0; border-radius: 8px; }");
+        QVBoxLayout* cl = new QVBoxLayout(c);
+        QLabel* tl = new QLabel(t, c); tl->setStyleSheet("color: #666; font-size: 11px;");
+        QLabel* vl = new QLabel("0.0", c); vl->setObjectName(n); vl->setStyleSheet("color: #007aff; font-size: 22px; font-weight: bold;");
+        cl->addWidget(tl); cl->addWidget(vl);
+        return c;
+    };
+    rightLayout->addWidget(createCard("吞吐量 (PPS)", "probePps"));
+    rightLayout->addWidget(createCard("码率 (Kbps)", "probeBitrate"));
+    rightLayout->addWidget(createCard("丢包率 (%)", "probeLoss"));
+    rightLayout->addWidget(createCard("抖动 (ms)", "probeJitter"));
+    rightLayout->addStretch();
+
+    hSplitter->addWidget(leftWidget);
+    hSplitter->addWidget(rightWidget);
+    hSplitter->setStretchFactor(0, 1);
+    mainLayout->addWidget(hSplitter);
+
+    // 联动逻辑
+    if (m_expertModel) {
+        m_packetTableView->setModel(m_expertModel);
+        connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this](const QModelIndex& c, const QModelIndex&) {
+            if (c.isValid() && m_expertModel && m_probeClient && (!m_freezeBtn || !m_freezeBtn->isChecked())) {
+                m_probeClient->requestPacketDetail(m_expertModel->getPacket(c.row()).frameNumber);
+            }
+        });
+        connect(m_expertModel, &ExpertTableModel::packetsUpdated, this, [this]() {
+            if (m_freezeBtn && m_freezeBtn->isChecked()) return;
+            if (m_autoScrollBtn && m_autoScrollBtn->isChecked()) m_packetTableView->scrollToBottom();
+            if (m_packetManager) m_packetCountLabel->setText(QString("报文总数: %1").arg(m_packetManager->count()));
+        });
+    }
+
+    if (m_probeClient) {
+        connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t, const QString& json) {
+            if (!m_protocolTree || !m_hexView) return;
+            m_protocolTree->clear(); m_hexView->clear();
+            QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+            if (doc.isNull() || !doc.isObject()) { m_hexView->setPlainText(json); return; }
+            QJsonObject root = doc.object();
+            std::function<void(QTreeWidgetItem*, const QJsonObject&)> p = [&](QTreeWidgetItem* prnt, const QJsonObject& o) {
+                for (auto it = o.begin(); it != o.end(); ++it) {
+                    if (it.key() == "hex" || it.key() == "frame_number") continue;
+                    QTreeWidgetItem* i = new QTreeWidgetItem(prnt);
+                    if (it.value().isObject()) { i->setText(0, it.key()); i->setForeground(0, QColor("#005a9e")); p(i, it.value().toObject()); }
+                    else { i->setText(0, QString("%1: %2").arg(it.key()).arg(it.value().toVariant().toString())); }
+                }
+            };
+            p(m_protocolTree->invisibleRootItem(), root);
+            m_protocolTree->expandAll();
+            if (root.contains("hex")) m_hexView->setPlainText(root.value("hex").toString());
+        });
+    }
+}
+
+void RTSPAnalysisPage::setupProbeManagementArea()
+{
+    m_probeManagementWidget = new QWidget(this);
+    QVBoxLayout* mainLayout = new QVBoxLayout(m_probeManagementWidget);
+    mainLayout->setContentsMargins(20, 20, 20, 20);
+    mainLayout->setSpacing(20);
+
+    QWidget* header = new QWidget(this);
+    QHBoxLayout* hLayout = new QHBoxLayout(header);
+    m_probeConnectionStatus = new QLabel("🔗 探针连接状态: 未连接", this);
+    m_probeConnectionStatus->setStyleSheet("font-size: 16px; font-weight: bold; color: #888;");
+    m_probeLinkageToggle = new QPushButton("开启联动", this);
+    m_probeLinkageToggle->setCheckable(true);
+    m_probeLinkageToggle->setFixedWidth(130);
+    m_probeLinkageToggle->setStyleSheet("QPushButton { background: #007aff; color: white; border-radius: 8px; padding: 10px; font-weight: bold; } QPushButton:checked { background: #ff3b30; }");
+    connect(m_probeLinkageToggle, &QPushButton::toggled, this, &RTSPAnalysisPage::onToggleProbeLinkage);
+    hLayout->addWidget(m_probeConnectionStatus); hLayout->addStretch(); hLayout->addWidget(m_probeLinkageToggle);
+    mainLayout->addWidget(header);
+
+    m_probeLogView = new QTextEdit(this);
+    m_probeLogView->setReadOnly(true);
+    m_probeLogView->setStyleSheet("background: #1e1e1e; color: #00ff00; font-family: 'Consolas'; border-radius: 10px; padding: 10px;");
+    mainLayout->addWidget(new QLabel("联动实时日志 (Linkage Logs):"));
+    mainLayout->addWidget(m_probeLogView, 1);
+}
+
 void RTSPAnalysisPage::onProbeSummaryReceived(const nccs::ProbeSummary& summary)
 {
-    // Update L1 summary cards
     auto updateCard = [&](const QString& name, const QString& value) {
-        auto* card = m_probeManagementWidget->findChild<QLabel*>(name);
-        if (card) card->setText(value);
+        if (!m_deepDiagnosisWidget) return;
+        auto* cardVal = m_deepDiagnosisWidget->findChild<QLabel*>(name);
+        if (cardVal) cardVal->setText(value);
     };
     updateCard("probePps", QString::number(summary.pps, 'f', 0));
-    updateCard("probeBitrate", QString::number(summary.bitrateKbps, 'f', 0));
+    updateCard("probeBitrate", QString::number(summary.bitrateKbps, 'f', 1));
     updateCard("probeLoss", QString::number(summary.packetLossRate, 'f', 2));
-    updateCard("probeJitter", QString::number(summary.jitterMs, 'f', 1));
+    updateCard("probeJitter", QString::number(summary.jitterMs, 'f', 2));
 
-    // Update protocol pie chart
     if (m_protocolPieWidget) {
         m_protocolPieWidget->setData(summary.protocolDistribution);
-    } else {
-        qDebug() << "[RTSPAnalysisPage] Protocol pie widget is null, cannot update";
-    }
-
-    // Update anomaly flags
-    auto* sigFlag = m_probeManagementWidget->findChild<QLabel*>("flagSignaling");
-    auto* latFlag = m_probeManagementWidget->findChild<QLabel*>("flagLatency");
-    if (sigFlag) {
-        if (summary.hasSignalingError) {
-            sigFlag->setText("❌ 信令异常");
-            sigFlag->setStyleSheet("font-size: 12px; color: #D13438; padding: 4px 8px; background: #FFF4F4; border-radius: 4px; border: 1px solid #FFD8D8;");
-        } else {
-            sigFlag->setText("✅ 信令正常");
-            sigFlag->setStyleSheet("font-size: 12px; color: #107C10; padding: 4px 8px; background: #F0FFF0; border-radius: 4px; border: 1px solid #D0F0D0;");
-        }
-    }
-    if (latFlag) {
-        if (summary.hasHighLatency) {
-            latFlag->setText("⚠️ 延迟偏高");
-            latFlag->setStyleSheet("font-size: 12px; color: #D97706; padding: 4px 8px; background: #FFF9E6; border-radius: 4px; border: 1px solid #FFE0B2;");
-        } else {
-            latFlag->setText("✅ 延迟正常");
-            latFlag->setStyleSheet("font-size: 12px; color: #107C10; padding: 4px 8px; background: #F0FFF0; border-radius: 4px; border: 1px solid #D0F0D0;");
-        }
     }
 }
 

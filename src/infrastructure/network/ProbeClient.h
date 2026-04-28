@@ -24,6 +24,7 @@ public:
     void sendSubscribeDiagnosis();
     void disconnectFromProbe();
     bool isConnected() const;
+    bool isConnecting() const;
 
     // Outbound commands
     void sendStartCapture(const QString& url);

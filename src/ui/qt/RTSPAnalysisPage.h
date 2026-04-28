@@ -13,6 +13,7 @@
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QHeaderView>
+#include <QTreeWidget>
 #include <QTextEdit>
 #include <QScrollArea>
 #include <QTimer>
@@ -275,11 +276,12 @@ private:
     // Deep Diagnosis Center components
     ExpertTableModel* m_expertModel = nullptr;
     PacketIndexManager* m_packetManager = nullptr;
-    QTreeView* m_protocolTreeView = nullptr;
-    QStandardItemModel* m_protocolTreeModel = nullptr;
-    QTextEdit* m_hexViewContainer = nullptr;
     QTableView* m_packetTableView = nullptr;
+    QTreeWidget* m_protocolTree = nullptr;
+    QTextEdit* m_hexView = nullptr;
     QLabel* m_packetCountLabel = nullptr;
+    QPushButton* m_freezeBtn = nullptr;
+    QPushButton* m_autoScrollBtn = nullptr;
 
     // Session state
     bool m_isAnalyzing;
