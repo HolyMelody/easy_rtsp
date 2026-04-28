@@ -40,6 +40,7 @@ enum class ProbeMessageType : uint32_t {
     START_CAPTURE = 1,
     STOP_CAPTURE = 2,
     GET_DETAIL = 3,
+    RESET_CAPTURE = 4, // 强制重置指令，解决换流崩溃
     SUBSCRIBE_DIAGNOSIS = 10,
     
     PROBE_SUMMARY = 100,

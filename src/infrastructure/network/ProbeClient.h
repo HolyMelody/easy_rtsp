@@ -29,6 +29,7 @@ public:
     // Outbound commands
     void sendStartCapture(const QString& url);
     void sendStopCapture();
+    void sendResetCapture(); // 发送强制重置指令
     void requestPacketDetail(uint64_t frameNumber);
 
 signals:

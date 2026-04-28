@@ -120,6 +120,20 @@ void ProbeClient::sendStopCapture()
     emit logMessage("Sent STOP_CAPTURE", "CMD");
 }
 
+void ProbeClient::sendResetCapture()
+{
+    if (!isConnected()) return;
+
+    QByteArray block;
+    QDataStream out(&block, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_0);
+
+    out << (quint32)sizeof(quint32) << (quint32)ProbeMessageType::RESET_CAPTURE;
+    m_socket->write(block);
+    m_socket->flush(); // 强制刷新，确保重置指令第一时间到达
+    emit logMessage("Sent RESET_CAPTURE (Force Cleanup)", "CMD");
+}
+
 void ProbeClient::requestPacketDetail(uint64_t frameNumber)
 {
     if (!isConnected()) return;
@@ -174,7 +188,13 @@ void ProbeClient::onReadyRead()
 
         switch (static_cast<ProbeMessageType>(type)) {
             case ProbeMessageType::HEARTBEAT_ACK: { // Heartbeat Ack
-                // emit logMessage("Heartbeat ACK received", "DEBUG");
+                // Repurposed for simple text notifications from backend
+                if (m_nextBlockSize > sizeof(quint32)) {
+                    QByteArray logData = m_socket->read(m_nextBlockSize - sizeof(quint32));
+                    if (!logData.isEmpty()) {
+                        emit logMessage(QString::fromUtf8(logData), "SYS");
+                    }
+                }
                 break;
             }
             case ProbeMessageType::PROBE_SUMMARY: { // ProbeSummary

@@ -85,6 +85,9 @@ public:
 
     void startWithUrl(const QString& url);
 
+    void proceedWithPlay(const QString& url);
+    void reconnectProbeSignals();
+
 private slots:
     void onPlayClicked();
     void onPauseClicked();
