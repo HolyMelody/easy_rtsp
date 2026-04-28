@@ -375,8 +375,14 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             if (targetInterface.isEmpty()) {
                 targetInterface = "1"; // Fallback to first interface
                 qWarning() << "[HUB] Interface detection failed for" << hostIp << ", falling back to index 1";
+                // 通知前端网卡探测失败
+                sendFrame(client, protocol::MessageType::HEARTBEAT_ACK, 
+                    QString("Interface detection failed for %1, falling back to default").arg(hostIp).toUtf8());
             } else {
                 qInfo() << "[HUB] Auto-detected interface" << targetInterface << "for host" << hostIp;
+                // 通知前端网卡探测成功
+                sendFrame(client, protocol::MessageType::HEARTBEAT_ACK, 
+                    QString("Auto-detected interface %1 for host %2").arg(targetInterface).arg(hostIp).toUtf8());
             }
             
             ctx->start(targetInterface);
@@ -386,6 +392,16 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             qInfo() << "Received STOP_CAPTURE";
             if (m_clientContexts.contains(client)) {
                 m_clientContexts[client]->stop();
+            }
+            break;
+        case protocol::MessageType::RESET_CAPTURE:
+            qInfo() << "[PROBE] Received RESET_CAPTURE - performing emergency cleanup";
+            if (m_clientContexts.contains(client)) {
+                CaptureContext* ctx = m_clientContexts[client];
+                ctx->stop();
+                m_clientContexts.remove(client);
+                ctx->deleteLater();
+                qInfo() << "[PROBE] Old context destroyed for reset";
             }
             break;
         case protocol::MessageType::GET_DETAIL: {

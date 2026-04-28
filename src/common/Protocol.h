@@ -18,6 +18,7 @@ enum class MessageType : uint32_t {
     START_CAPTURE = 1,
     STOP_CAPTURE = 2,
     GET_DETAIL = 3,
+    RESET_CAPTURE = 4, // 
     SUBSCRIBE_DIAGNOSIS = 10,
     
     // Response
