@@ -158,10 +158,45 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
     if (m_recentPackets.size() > 15) m_recentPackets.removeFirst();
 
     // 存储报文详情到高性能磁盘系统
-    QJsonDocument doc(packet.rawDetails);
+    // 终极优化：不论字段名，强制裁剪所有超长 Value，确保 JSON 永远不会因为体积过大而截断
+    QJsonObject slimDetails = packet.rawDetails;
+    auto keys = slimDetails.keys();
+    for (const QString& key : keys) {
+        QJsonValue val = slimDetails.value(key);
+        if (val.isString()) {
+            QString str = val.toString();
+            if (str.length() > 512) {
+                // 暴力裁剪：保留前 32 字节并标注省略
+                QString slimStr = str.left(96) + "... [Omitted " + QString::number(str.length()) + " bytes for stability]";
+                slimDetails.insert(key, slimStr);
+            }
+        } else if (val.isObject()) {
+            // 递归处理嵌套对象 (如 data 节点下的字段)
+            QJsonObject subObj = val.toObject();
+            auto subKeys = subObj.keys();
+            bool modified = false;
+            for (const QString& sk : subKeys) {
+                if (subObj.value(sk).isString() && subObj.value(sk).toString().length() > 512) {
+                    QString s = subObj.value(sk).toString();
+                    subObj.insert(sk, s.left(96) + "... [Omitted " + QString::number(s.length()) + "]");
+                    modified = true;
+                }
+            }
+            if (modified) slimDetails.insert(key, subObj);
+        }
+    }
+
+    QJsonDocument doc(slimDetails);
     m_indexer.appendPacket(static_cast<quint64>(packet.frameNumber), doc.toJson(QJsonDocument::Compact));
 
-    // Phase 3: 背压控制与动态采样
+    // 核心优化：如果后端已经识别出详情（比如 RTP），在索引层也体现出来，避免前端盲推
+    if (packet.hasRtp && QString(idx.protocol) == "UDP") {
+        QByteArray rtpTag = "RTP";
+        memcpy(idx.protocol, rtpTag.constData(), 3);
+        idx.protocol[3] = 0;
+    }
+
+    // 通知 ControlCenter 广播给所有 Hub 客户端
     m_skipCounter++;
     
     // 获取当前负载状态 (通过 parent Center 统计或本地队列深度)
