@@ -27,6 +27,9 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QKeyEvent>
+#include <QMenu>
+#include <QAction>
+#include <QShortcut>
 #include "ui/qt/NativeFlowWidget.h"
 #include "infrastructure/network/ProbeClient.h"
 #include "ui/qt/ExpertTableModel.h"
@@ -44,6 +47,61 @@
 #include <memory>
 
 namespace nccs {
+
+static uint64_t s_lastSelectedFrameForInfo = 0;
+
+static QString extractSummaryFromJson(const QJsonObject& layers) {
+    auto getFirst = [](const QJsonValue& val) -> QString {
+        if (val.isArray()) return val.toArray().first().toString();
+        return val.toString();
+    };
+
+    // 1. 业务层结论优先 (RTSP/SDP)
+    if (layers.contains("rtsp")) {
+        QJsonObject o = layers.value("rtsp").toObject();
+        QString m = getFirst(o.value("rtsp_rtsp_method"));
+        QString c = getFirst(o.value("rtsp_rtsp_status_code"));
+        if (!m.isEmpty()) return m;
+        if (!c.isEmpty()) return "Reply: " + c;
+    }
+    if (layers.contains("sdp")) return "SDP Description";
+
+    // 2. 媒体流结论 (RTP/RTCP)
+    if (layers.contains("rtp")) {
+        QJsonObject o = layers.value("rtp").toObject();
+        return "RTP Seq=" + getFirst(o.value("rtp_rtp_seq"));
+    }
+    if (layers.contains("rtcp")) return "RTCP Report";
+
+    // 3. 异常监控 (哨兵模式)
+    if (layers.contains("tcp")) {
+        QJsonObject o = layers.value("tcp").toObject();
+        QString flags = getFirst(o.value("tcp_tcp_flags_str"));
+        if (flags.contains("RST", Qt::CaseInsensitive)) return "⚠️ TCP [RST]";
+        if (flags.contains("FIN", Qt::CaseInsensitive)) return "TCP [FIN]";
+    }
+
+    // 4. 特殊设备发现
+    if (layers.contains("eth")) {
+        QString srcResolved = getFirst(layers.value("eth").toObject().value("eth_eth_src_oui_resolved"));
+        if (srcResolved.contains("Tp-Link", Qt::CaseInsensitive)) return "[Tp-Link Device]";
+        if (srcResolved.contains("Tenda", Qt::CaseInsensitive)) return "[Tenda Device]";
+    }
+
+    // 5. 发现服务
+    if (layers.contains("data")) {
+        QString rawData = getFirst(layers.value("data").toObject().value("data_data_data"));
+        if (rawData.contains("http", Qt::CaseInsensitive)) return "Discovery (HTTP)";
+    }
+
+    // 兜底结论
+    if (layers.contains("tcp")) return "TCP Data";
+    if (layers.contains("udp")) return "UDP Payload";
+    return "Data Payload";
+}
+
+// 缓存最近 2000 个包的智能摘要，供列表模型跨文件使用
+QMap<uint64_t, QString> s_smartInfoCache;
 
 void RTSPAnalysisPage::startWithUrl(const QString& url)
 {
@@ -117,15 +175,22 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     if (m_packetTableView) {
         m_packetTableView->setModel(m_expertModel);
 
-        // 强制 Info 列宽 600px，取消省略号
-        m_packetTableView->horizontalHeader()->resizeSection(6, 600);
-
         // Selection -> request detail
         if (m_packetTableView->selectionModel()) {
             connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
                     this, [this](const QModelIndex& current, const QModelIndex&) {
-                if (current.isValid() && m_expertModel && m_probeClient) {
-                    m_probeClient->requestPacketDetail(m_expertModel->getPacket(current.row()).frameNumber);
+                if (current.isValid() && m_expertModel) {
+                    auto pkt = m_expertModel->getPacket(current.row());
+                    s_lastSelectedFrameForInfo = pkt.frameNumber;
+                    
+                    // 同步更新 Info 详情视图 (解决省略号问题)
+                    if (m_infoDetailView) {
+                        m_infoDetailView->setPlainText(pkt.info);
+                    }
+
+                    if (m_probeClient) {
+                        m_probeClient->requestPacketDetail(pkt.frameNumber);
+                    }
                 }
             });
         }
@@ -151,13 +216,50 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 
             // 前端协议统计
             QMap<QString, double> stats;
-            int start = qMax(0, total - 1000);
-            for (int i = start; i < total; ++i) {
+            int startIdx = qMax(0, total - 1000);
+            for (int i = startIdx; i < total; ++i) {
                 auto pkt = m_packetManager->getAt(i);
                 stats[pkt.protocol] = stats.value(pkt.protocol, 0.0) + 1.0;
             }
+            
+            // 补齐已经发现但当前 1000 个包中没有出现的协议，设为 0%
+            for (const QString& proto : m_discoveredProtocols) {
+                if (!stats.contains(proto)) {
+                    stats[proto] = 0.0;
+                }
+            }
+
             if (m_protocolPieWidget) m_protocolPieWidget->setData(stats);
         });
+
+        // 冻结按钮 -> 控制 Model 的 frozen 状态
+        if (m_freezeBtn) {
+            connect(m_freezeBtn, &QPushButton::toggled, this, [this](bool checked) {
+                if (m_expertModel) {
+                    m_expertModel->setFrozen(checked);
+                }
+                if (!checked) {
+                    // 解冻：强制刷新到最新数据 + 滚动到底部
+                    if (m_expertModel) {
+                        m_expertModel->forceRefresh();
+                    }
+                    if (m_packetTableView) {
+                        QMetaObject::invokeMethod(m_packetTableView, "scrollToBottom", Qt::QueuedConnection);
+                    }
+                    // 同时刷新饼图统计
+                    if (m_packetManager && m_protocolPieWidget) {
+                        int total = m_packetManager->count();
+                        QMap<QString, double> stats;
+                        int start = qMax(0, total - 1000);
+                        for (int i = start; i < total; ++i) {
+                            auto pkt = m_packetManager->getAt(i);
+                            stats[pkt.protocol] = stats.value(pkt.protocol, 0.0) + 1.0;
+                        }
+                        m_protocolPieWidget->setData(stats);
+                    }
+                }
+            });
+        }
     }
 
     m_tshark = new TSharkProcess(this);
@@ -176,37 +278,102 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     connect(m_probeClient, &ProbeClient::logMessage, this, &RTSPAnalysisPage::onProbeLogMessage);
 
     // packetDetailReceived -> 协议树 + Hex (必须在 m_probeClient 创建后连接)
-    connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t, const QString& json) {
+    connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t frameId, const QString& json) {
         if (!m_protocolTree || !m_hexView) return;
         m_protocolTree->clear(); m_hexView->clear();
+        
         QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-        if (doc.isNull() || !doc.isObject()) { m_hexView->setPlainText(json); return; }
+        if (doc.isNull() || !doc.isObject()) { 
+            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): [格式错误]").arg(frameId));
+            m_hexView->setPlainText(json); 
+            return; 
+        }
+        
         QJsonObject root = doc.object();
-        std::function<void(QTreeWidgetItem*, const QJsonObject&)> p = [&](QTreeWidgetItem* prnt, const QJsonObject& o) {
+        QJsonObject layers = root;
+        if (root.contains("layers")) layers = root.value("layers").toObject();
+
+        // 统一刷新：设置带有 Frame ID 的明确标题
+        QString summary = extractSummaryFromJson(layers);
+        m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): %2").arg(frameId).arg(summary));
+        
+        // 更新智能摘要缓存，供列表模型使用
+        s_smartInfoCache[frameId] = summary;
+        if (s_smartInfoCache.size() > 2000) s_smartInfoCache.erase(s_smartInfoCache.begin());
+
+        // 渲染协议树（全递归深度遍历，支持任意嵌套）
+        std::function<void(QTreeWidgetItem*, const QJsonObject&)> renderLevel = [&](QTreeWidgetItem* prnt, const QJsonObject& o) {
             for (auto it = o.begin(); it != o.end(); ++it) {
-                if (it.key() == "hex" || it.key() == "frame_number") continue;
-                QTreeWidgetItem* i = new QTreeWidgetItem(prnt);
-                if (it.value().isObject()) { i->setText(0, it.key()); i->setForeground(0, QColor("#005a9e")); p(i, it.value().toObject()); }
-                else { i->setText(0, QString("%1: %2").arg(it.key()).arg(it.value().toVariant().toString())); }
+                QString key = it.key();
+                if (key == "hex" || key == "frame_number") continue;
+
+                QTreeWidgetItem* item = new QTreeWidgetItem(prnt);
+                if (it.value().isObject()) {
+                    // 如果是对象，继续递归
+                    item->setText(0, key);
+                    item->setForeground(0, QColor("#005a9e"));
+                    renderLevel(item, it.value().toObject());
+                } else if (it.value().isArray()) {
+                    // 如果是数组，处理第一个元素（通常是描述）
+                    QJsonArray arr = it.value().toArray();
+                    item->setText(0, QString("%1: %2").arg(key).arg(arr.isEmpty() ? "" : arr.first().toVariant().toString()));
+                } else {
+                    // 如果是基本值，直接显示
+                    item->setText(0, QString("%1: %2").arg(key).arg(it.value().toVariant().toString()));
+                }
             }
         };
-        p(m_protocolTree->invisibleRootItem(), root);
+        renderLevel(m_protocolTree->invisibleRootItem(), layers);
         m_protocolTree->expandAll();
-        if (root.contains("hex")) m_hexView->setPlainText(root.value("hex").toString());
+
+        // 统一刷新 Hex 视图标题和内容
+        if (root.contains("hex")) {
+            m_hexView->setPlainText(root.value("hex").toString());
+        } else {
+            // 增强型递归兜底：查找所有可能的十六进制字段
+            QString hexPayload;
+            auto findHexRecursive = [&](auto&& self, const QJsonObject& o) -> void {
+                if (!hexPayload.isEmpty()) return;
+                for (auto it = o.begin(); it != o.end(); ++it) {
+                    QString key = it.key().toLower();
+                    if (key.endsWith("_payload") || key.endsWith("_data") || key == "data") {
+                        QString val = it.value().toString();
+                        if (val.contains(":") && val.length() > 5) { // 识别冒号分隔的 hex
+                            hexPayload = val;
+                            return;
+                        }
+                    }
+                    if (it.value().isObject()) self(self, it.value().toObject());
+                }
+            };
+            findHexRecursive(findHexRecursive, layers);
+
+            if (!hexPayload.isEmpty()) {
+                // 清洗冒号并格式化为标准 Hex 视图 (Wireshark 风格：每 16 字节换行，每字节加空格)
+                QString clean = hexPayload.replace(":", "");
+                QString formatted;
+                for (int i = 0; i < clean.length(); i += 2) {
+                    formatted += clean.mid(i, 2).toUpper() + " ";
+                    if (((i / 2) + 1) % 8 == 0) formatted += " "; // 每 8 字节额外空格
+                    if (((i / 2) + 1) % 16 == 0) formatted += "\n";
+                }
+                m_hexView->setPlainText(formatted.trimmed());
+            } else {
+                m_hexView->setPlainText("[No raw payload data found in this packet layers]");
+            }
+        }
+
+        // 核心修复：即刻刷新列表模型中的该行，确保 Info 栏变“人话”
+        if (m_expertModel) {
+            m_expertModel->updateRow(frameId);
+        }
     });
     connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](const nccs::PacketSummary& pkt) {
         if (m_packetManager) {
             m_packetManager->addPacket(pkt);
             
-            // Debug logging
-            static int logCounter = 0;
-            if (++logCounter % 100 == 0) {
-                qDebug() << "[UI-DEBUG] Packet added to manager. Total:" << m_packetManager->count()
-                         << "Model managerCount:" << (m_expertModel ? m_expertModel->managerCount() : -1)
-                         << "Model rowCount:" << (m_expertModel ? m_expertModel->rowCount() : -1);
-            }
-
-            // (已删除冗余的 LastPkt 更新逻辑，统一由 packetsUpdated 管理)
+            // 协议发现：每个包都记录，确保转瞬即逝的协议也被永久记住
+            m_discoveredProtocols.insert(pkt.protocol);
         }
     });
 
@@ -1690,6 +1857,7 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
             updateSequenceDiagram();
         }
     });
+    m_periodicUpdateTimer->start(); // 关键：必须 start() 否则序列图和评分永远不更新
 }
 
 void RTSPAnalysisPage::setupControlBar()
@@ -1897,79 +2065,196 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     mainLayout->addWidget(toolBar);
 
     // 2. Wireshark 风格左右 Splitter
-    QSplitter* hSplitter = new QSplitter(Qt::Horizontal, this);
-    hSplitter->setHandleWidth(4);
+    QSplitter* mainHSplitter = new QSplitter(Qt::Horizontal, this);
+    mainHSplitter->setObjectName("mainHSplitter");
+    mainHSplitter->setHandleWidth(4);
 
     // --- 左侧：列表 + 树 + Hex ---
     QWidget* leftWidget = new QWidget(this);
     QVBoxLayout* leftLayout = new QVBoxLayout(leftWidget);
     leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->setSpacing(0);
+
+    // 筛选工具栏 (朴素方法实现筛选)
+    QWidget* filterBar = new QWidget(leftWidget);
+    filterBar->setStyleSheet("background: #f8f9fa; border-bottom: 1px solid #dee2e6;");
+    QHBoxLayout* filterLayout = new QHBoxLayout(filterBar);
+    filterLayout->setContentsMargins(10, 5, 10, 5);
+    filterLayout->setSpacing(10);
+
+    QLabel* filterIcon = new QLabel("🔍 筛选:", filterBar);
+    filterIcon->setStyleSheet("font-weight: bold; color: #666;");
+    filterLayout->addWidget(filterIcon);
+
+    m_filterSource = new QLineEdit(filterBar);
+    m_filterSource->setPlaceholderText("源 IP...");
+    m_filterSource->setFixedWidth(120);
+    filterLayout->addWidget(m_filterSource);
+
+    m_filterDest = new QLineEdit(filterBar);
+    m_filterDest->setPlaceholderText("目的 IP...");
+    m_filterDest->setFixedWidth(120);
+    filterLayout->addWidget(m_filterDest);
+
+    m_filterProtocol = new QLineEdit(filterBar);
+    m_filterProtocol->setPlaceholderText("协议 (如 RTP)...");
+    m_filterProtocol->setFixedWidth(120);
+    filterLayout->addWidget(m_filterProtocol);
+
+    auto onFilterChanged = [this]() {
+        if (m_expertModel) {
+            m_expertModel->setFilter(m_filterSource->text(), m_filterDest->text(), m_filterProtocol->text());
+        }
+    };
+    connect(m_filterSource, &QLineEdit::textChanged, this, onFilterChanged);
+    connect(m_filterDest, &QLineEdit::textChanged, this, onFilterChanged);
+    connect(m_filterProtocol, &QLineEdit::textChanged, this, onFilterChanged);
+
+    filterLayout->addStretch();
+    leftLayout->addWidget(filterBar);
+
     QSplitter* vSplitter = new QSplitter(Qt::Vertical, leftWidget);
+    vSplitter->setHandleWidth(2);
 
     m_packetTableView = new QTableView(this);
     m_packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_packetTableView->setAlternatingRowColors(true);
-    m_packetTableView->setTextElideMode(Qt::ElideNone); // 关键：取消 Info 列的省略号
-    m_packetTableView->setWordWrap(false); // 强制单行显示，保证性能
-    m_packetTableView->horizontalHeader()->setStretchLastSection(true);
-    m_packetTableView->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    m_packetTableView->setWordWrap(false);
+    m_packetTableView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_packetTableView->setItemDelegateForColumn(6, new NoElideDelegate(m_packetTableView));
+    
+    for (int c = 0; c < 7; ++c)
+        m_packetTableView->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Interactive);
+        
+    m_packetTableView->horizontalHeader()->resizeSection(0, 60);
+    m_packetTableView->horizontalHeader()->resizeSection(1, 90);
+    m_packetTableView->horizontalHeader()->resizeSection(2, 130);
+    m_packetTableView->horizontalHeader()->resizeSection(3, 130);
+    m_packetTableView->horizontalHeader()->resizeSection(4, 70);
+    m_packetTableView->horizontalHeader()->resizeSection(5, 60);
+    m_packetTableView->horizontalHeader()->resizeSection(6, 600);
     m_packetTableView->verticalHeader()->setVisible(false);
     m_packetTableView->verticalHeader()->setDefaultSectionSize(26);
     m_packetTableView->setStyleSheet("QTableView { border: none; font-size: 13px; gridline-color: #f0f0f0; } QHeaderView::section { background-color: #3d4449; color: white; padding: 6px; font-weight: bold; border: 1px solid #2b2e32; }");
 
-    m_protocolTree = new QTreeWidget(this);
-    m_protocolTree->setHeaderLabel("协议层级详细解析 (Protocol Details)");
-    m_protocolTree->setStyleSheet("QTreeWidget { border: none; background: white; font-family: 'Consolas', 'Microsoft YaHei'; }");
+    vSplitter->addWidget(m_packetTableView);
 
-    m_hexView = new QTextEdit(this);
+    // 协议层级解析区（带物理标题）
+    QWidget* treeContainer = new QWidget(this);
+    QVBoxLayout* treeLayout = new QVBoxLayout(treeContainer);
+    treeLayout->setContentsMargins(0, 0, 0, 0);
+    treeLayout->setSpacing(0);
+    m_treeTitle = new QLabel(" [ 协议层级详细解析 ]", treeContainer);
+    m_treeTitle->setStyleSheet("background: #f0f0f0; border-top: 1px solid #ccc; font-weight: bold; padding: 4px; color: #333;");
+    treeLayout->addWidget(m_treeTitle);
+    
+    m_protocolTree = new QTreeWidget(treeContainer);
+    m_protocolTree->setHeaderHidden(true);
+    m_protocolTree->setStyleSheet("QTreeWidget { border: none; background: white; font-family: 'Consolas', 'Microsoft YaHei'; }");
+    m_protocolTree->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    treeLayout->addWidget(m_protocolTree);
+    vSplitter->addWidget(treeContainer);
+
+    // 原始字节区（带物理标题）
+    QWidget* hexContainer = new QWidget(this);
+    QVBoxLayout* hexLayout = new QVBoxLayout(hexContainer);
+    hexLayout->setContentsMargins(0, 0, 0, 0);
+    hexLayout->setSpacing(0);
+    m_hexTitle = new QLabel(" [ 原始字节数据 (HEX) ]", hexContainer);
+    m_hexTitle->setStyleSheet("background: #f0f0f0; border-top: 1px solid #ccc; font-weight: bold; padding: 4px; color: #333;");
+    hexLayout->addWidget(m_hexTitle);
+
+    m_hexView = new QTextEdit(hexContainer);
     m_hexView->setReadOnly(true);
     m_hexView->setFont(QFont("Consolas", 10));
-    m_hexView->setStyleSheet("QTextEdit { border: none; background: #fdfdfd; border-top: 1px solid #dee2e6; }");
+    m_hexView->setStyleSheet("QTextEdit { border: none; background: #fdfdfd; }");
+    m_hexView->setPlaceholderText("原始字节视图 (Hex View)");
+    hexLayout->addWidget(m_hexView);
+    vSplitter->addWidget(hexContainer);
 
-    vSplitter->addWidget(m_packetTableView);
-    vSplitter->addWidget(m_protocolTree);
-    vSplitter->addWidget(m_hexView);
-    vSplitter->setStretchFactor(0, 4);
-    vSplitter->setStretchFactor(1, 3);
+    vSplitter->setStretchFactor(0, 3);
+    vSplitter->setStretchFactor(1, 4);
     vSplitter->setStretchFactor(2, 2);
     leftLayout->addWidget(vSplitter);
 
-    // --- 右侧：协议分布饼图（去掉 KPI 卡片，饼图占满） ---
+    mainHSplitter->addWidget(leftWidget);
+
+    // --- 右侧：协议分布饼图 ---
     QWidget* rightWidget = new QWidget(this);
-    rightWidget->setFixedWidth(260);
+    rightWidget->setMinimumWidth(200);
     rightWidget->setStyleSheet("background: #fdfdfd; border-left: 1px solid #dee2e6;");
     QVBoxLayout* rightLayout = new QVBoxLayout(rightWidget);
     rightLayout->setContentsMargins(10, 15, 10, 10);
     rightLayout->setSpacing(10);
 
     QLabel* pieTitle = new QLabel("实时协议分布", rightWidget);
-    pieTitle->setStyleSheet("font-weight: bold; color: #333; font-size: 14px; font-family: 'Microsoft YaHei';");
+    pieTitle->setAlignment(Qt::AlignCenter);
+    pieTitle->setStyleSheet("font-size: 15px; font-weight: bold; color: #333; padding: 5px;");
     rightLayout->addWidget(pieTitle);
-    
+
     m_protocolPieWidget = new ProtocolPieWidget(rightWidget);
-    m_protocolPieWidget->setMinimumSize(240, 350);
-    m_protocolPieWidget->setMaximumSize(260, 500);
     rightLayout->addWidget(m_protocolPieWidget, 1);
 
-    // 协议颜色图例说明
-    QLabel* legendLabel = new QLabel(
-        "<span style='color:#107C10;font-weight:bold;'>■ RTP</span>&nbsp;&nbsp;"
-        "<span style='color:#007AFF;font-weight:bold;'>■ RTSP</span>&nbsp;&nbsp;"
-        "<span style='color:#D97706;font-weight:bold;'>■ RTCP</span>&nbsp;&nbsp;"
-        "<span style='color:#86868B;font-weight:bold;'>■ Other</span>", rightWidget);
-    legendLabel->setStyleSheet("font-size: 12px; font-family: 'Microsoft YaHei'; padding: 4px;");
-    legendLabel->setWordWrap(true);
-    rightLayout->addWidget(legendLabel);
+    mainHSplitter->addWidget(rightWidget);
+    mainHSplitter->setStretchFactor(0, 4); // 让左侧占据主要空间
+    mainHSplitter->setStretchFactor(1, 1); // 右侧初始较窄
 
-    rightLayout->addStretch();
+    mainLayout->addWidget(mainHSplitter);
 
-    hSplitter->addWidget(leftWidget);
-    hSplitter->addWidget(rightWidget);
-    hSplitter->setStretchFactor(0, 1);
-    mainLayout->addWidget(hSplitter);
+    auto treeItemDepth = [](QTreeWidgetItem* item) -> int {
+        int d = 0;
+        while (item && item->parent()) { ++d; item = item->parent(); }
+        return d;
+    };
+    auto itemTextLine = [&](QTreeWidgetItem* item) -> QString {
+        int d = treeItemDepth(item);
+        return QString(d * 2, ' ') + item->text(0);
+    };
+    auto collectAllTreeLines = [&](auto&& self, QTreeWidgetItem* item, QStringList& out) -> void {
+        if (!item) return;
+        out << itemTextLine(item);
+        for (int i = 0; i < item->childCount(); ++i) {
+            self(self, item->child(i), out);
+        }
+    };
 
-    // 注意：model 绑定、信号连接（packetsUpdated / packetDetailReceived / selection）
-    // 统一在 startWithUrl() 中建立，因为 setupUi() 阶段 m_expertModel 尚未创建。
+    auto copySelected = [this, &itemTextLine]() {
+        if (!m_protocolTree) return;
+        const auto items = m_protocolTree->selectedItems();
+        if (items.isEmpty()) return;
+        QStringList lines;
+        lines.reserve(items.size());
+        for (QTreeWidgetItem* it : items) {
+            if (it) lines << itemTextLine(it);
+        }
+        QGuiApplication::clipboard()->setText(lines.join("\n"));
+    };
+    auto copyAll = [this, &collectAllTreeLines]() {
+        if (!m_protocolTree) return;
+        QStringList lines;
+        for (int i = 0; i < m_protocolTree->topLevelItemCount(); ++i) {
+            collectAllTreeLines(collectAllTreeLines, m_protocolTree->topLevelItem(i), lines);
+        }
+        QGuiApplication::clipboard()->setText(lines.join("\n"));
+    };
+
+    m_protocolTree->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_protocolTree, &QWidget::customContextMenuRequested, this, [this, copySelected, copyAll](const QPoint& pos) {
+        if (!m_protocolTree) return;
+        QMenu menu(m_protocolTree);
+        QAction* actCopySel = menu.addAction("复制选中");
+        QAction* actCopyAll = menu.addAction("复制全部");
+        connect(actCopySel, &QAction::triggered, m_protocolTree, copySelected);
+        connect(actCopyAll, &QAction::triggered, m_protocolTree, copyAll);
+        menu.exec(m_protocolTree->viewport()->mapToGlobal(pos));
+    });
+
+    QShortcut* scCopy = new QShortcut(QKeySequence::Copy, m_protocolTree, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(scCopy, &QShortcut::activated, m_protocolTree, copySelected);
+    QShortcut* scSelectAll = new QShortcut(QKeySequence::SelectAll, m_protocolTree, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(scSelectAll, &QShortcut::activated, m_protocolTree, [this]() {
+        if (m_protocolTree) m_protocolTree->selectAll();
+    });
 }
 
 void RTSPAnalysisPage::setupProbeManagementArea()

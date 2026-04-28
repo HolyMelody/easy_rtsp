@@ -25,6 +25,7 @@ private:
     };
 
     QVector<Slice> m_slices;
+    QStringList m_extraOrder;
     int m_total = 0;
 
     static const QColor s_colors[];

@@ -3,7 +3,10 @@
 #include <QBrush>
 #include <QThread>
 
+#include <QMap>
+
 namespace nccs {
+extern QMap<uint64_t, QString> s_smartInfoCache;
 
 ExpertTableModel::ExpertTableModel(QObject* parent)
     : QAbstractTableModel(parent)
@@ -42,6 +45,8 @@ void ExpertTableModel::setManager(PacketIndexManager* manager)
 
 int ExpertTableModel::visibleOffset() const
 {
+    if (m_frozen && m_frozenOffset >= 0) return m_frozenOffset;
+    if (m_isFiltering) return 0; // Filtering uses absolute indices from m_filteredIndices
     if (!m_manager) return 0;
     size_t total = m_manager->count();
     if (total <= MAX_VISIBLE_ROWS) return 0;
@@ -52,6 +57,8 @@ int ExpertTableModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid()) return 0;
     if (!m_manager) return 0;
+    if (m_frozen && m_frozenRowCount >= 0) return m_frozenRowCount;
+    if (m_isFiltering) return m_filteredIndices.size();
     size_t total = m_manager->count();
     return static_cast<int>(qMin(total, static_cast<size_t>(MAX_VISIBLE_ROWS)));
 }
@@ -66,11 +73,17 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
 {
     if (!index.isValid() || !m_manager) return QVariant();
 
-    // rowCount() returns min(total, 5000). index.row() is within this range.
     int rowCountInView = rowCount();
     if (index.row() >= rowCountInView) return QVariant();
 
-    int actualRow = visibleOffset() + index.row();
+    int actualRow;
+    if (m_isFiltering) {
+        if (index.row() >= m_filteredIndices.size()) return QVariant();
+        actualRow = m_filteredIndices[index.row()];
+    } else {
+        actualRow = visibleOffset() + index.row();
+    }
+    
     if (actualRow >= static_cast<int>(m_manager->count())) return QVariant();
 
     PacketSummary pkt = m_manager->getAt(actualRow);
@@ -103,7 +116,12 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
             case 3: return pkt.dstIp;
             case 4: return pkt.protocol;
             case 5: return (qulonglong)pkt.length;
-            case 6: return pkt.info;
+            case 6: {
+                if (s_smartInfoCache.contains(pkt.frameNumber)) {
+                    return s_smartInfoCache[pkt.frameNumber];
+                }
+                return pkt.info;
+            }
         }
     } else if (role == Qt::TextAlignmentRole) {
         if (index.column() == 5) return (int)(Qt::AlignRight | Qt::AlignVCenter);
@@ -124,14 +142,23 @@ QVariant ExpertTableModel::headerData(int section, Qt::Orientation orientation, 
 
 void ExpertTableModel::onPacketAdded(const PacketSummary& packet)
 {
-    static bool loggedOnce = false;
-    if (!loggedOnce) {
-        loggedOnce = true;
-        qDebug() << "[DeepDiagnosis][DBG] onPacketAdded called, firstFrame=" << packet.frameNumber
-                 << "thread=" << QThread::currentThread();
+    {
+        std::lock_guard<std::mutex> lock(m_pendingMutex);
+        m_pendingPackets.push_back(packet);
+        
+        // 如果正在筛选，实时将符合条件的包索引加入 m_filteredIndices
+        if (m_isFiltering && m_manager) {
+            bool match = true;
+            if (!m_filterSrc.isEmpty() && !packet.srcIp.contains(m_filterSrc, Qt::CaseInsensitive)) match = false;
+            if (match && !m_filterDst.isEmpty() && !packet.dstIp.contains(m_filterDst, Qt::CaseInsensitive)) match = false;
+            if (match && !m_filterProto.isEmpty() && !packet.protocol.contains(m_filterProto, Qt::CaseInsensitive)) match = false;
+            
+            if (match) {
+                // 索引是当前 manager 的总数（减1，因为 manager 已经加进去了）
+                m_filteredIndices.append(static_cast<int>(m_manager->count()) - 1);
+            }
+        }
     }
-    std::lock_guard<std::mutex> lock(m_pendingMutex);
-    m_pendingPackets.push_back(packet);
 }
 
 void ExpertTableModel::onBufferCleared()
@@ -148,6 +175,60 @@ void ExpertTableModel::onBufferCleared()
 
 void ExpertTableModel::forceRefresh()
 {
+    emit layoutAboutToBeChanged();
+    emit layoutChanged();
+}
+
+void ExpertTableModel::updateRow(uint64_t frameNumber)
+{
+    emit layoutAboutToBeChanged();
+    emit layoutChanged();
+}
+
+void ExpertTableModel::setFrozen(bool frozen)
+{
+    if (frozen && !m_frozen) {
+        // 冻结：锁定当前行数和偏移，View 不再变化
+        m_frozenRowCount = rowCount();
+        m_frozenOffset = visibleOffset();
+        m_frozen = true;
+    } else if (!frozen && m_frozen) {
+        // 解冻：恢复动态模式
+        m_frozen = false;
+        m_frozenRowCount = -1;
+        m_frozenOffset = -1;
+        forceRefresh(); // 立即刷新到最新数据
+    }
+}
+
+void ExpertTableModel::setFilter(const QString& src, const QString& dst, const QString& proto)
+{
+    m_filterSrc = src.trimmed();
+    m_filterDst = dst.trimmed();
+    m_filterProto = proto.trimmed();
+    
+    m_isFiltering = (!m_filterSrc.isEmpty() || !m_filterDst.isEmpty() || !m_filterProto.isEmpty());
+    
+    if (m_isFiltering) {
+        m_filteredIndices.clear();
+        if (m_manager) {
+            int total = static_cast<int>(m_manager->count());
+            // Only filter the last 10000 packets to keep it fast
+            int start = qMax(0, total - 10000);
+            for (int i = start; i < total; ++i) {
+                PacketSummary pkt = m_manager->getAt(i);
+                bool match = true;
+                if (!m_filterSrc.isEmpty() && !pkt.srcIp.contains(m_filterSrc, Qt::CaseInsensitive)) match = false;
+                if (match && !m_filterDst.isEmpty() && !pkt.dstIp.contains(m_filterDst, Qt::CaseInsensitive)) match = false;
+                if (match && !m_filterProto.isEmpty() && !pkt.protocol.contains(m_filterProto, Qt::CaseInsensitive)) match = false;
+                
+                if (match) {
+                    m_filteredIndices.append(i);
+                }
+            }
+        }
+    }
+    
     beginResetModel();
     endResetModel();
 }
@@ -157,20 +238,34 @@ void ExpertTableModel::processBatchUpdates()
     std::lock_guard<std::mutex> lock(m_pendingMutex);
     if (m_pendingPackets.empty()) return;
 
-    // 使用 layoutChanged 这种更轻量但更强制的方式通知 View
+    // 冻结时：数据仍然累积在 manager 中，但不通知 View
+    if (m_frozen) {
+        m_pendingPackets.clear();
+        return;
+    }
+
+    // 使用 layoutAboutToBeChanged/layoutChanged 这种更轻量但更强制的方式通知 View
     // 它会强制 View 重新调用 rowCount() 和 data()
     emit layoutAboutToBeChanged();
     m_pendingPackets.clear(); 
     emit layoutChanged();
     
-    qDebug() << "[ExpertTableModel] Layout changed. Total rows in manager:" << (m_manager ? m_manager->count() : 0);
     emit packetsUpdated();
+
+    // 筛选模式下的自动滚动：如果正在筛选且视图在底部，手动触发滚动
+    // (因为 layoutChanged 有时不会触发 TableView 的内部自动滚动逻辑)
 }
 
 PacketSummary ExpertTableModel::getPacket(int row) const
 {
     if (!m_manager || row < 0) return PacketSummary();
-    int actualRow = visibleOffset() + row;
+    int actualRow;
+    if (m_isFiltering) {
+        if (row >= m_filteredIndices.size()) return PacketSummary();
+        actualRow = m_filteredIndices[row];
+    } else {
+        actualRow = visibleOffset() + row;
+    }
     if (actualRow >= static_cast<int>(m_manager->count())) return PacketSummary();
     return m_manager->getAt(actualRow);
 }

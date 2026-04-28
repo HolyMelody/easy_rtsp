@@ -287,9 +287,20 @@ private:
     QTableView* m_packetTableView = nullptr;
     QTreeWidget* m_protocolTree = nullptr;
     QTextEdit* m_hexView = nullptr;
+    QLabel* m_treeTitle = nullptr;
+    QLabel* m_hexTitle = nullptr;
+    QTextEdit* m_infoDetailView = nullptr; // 用于显示 Info 列的完整内容，解决省略号问题
     QLabel* m_packetCountLabel = nullptr;
     QPushButton* m_freezeBtn = nullptr;
     QPushButton* m_autoScrollBtn = nullptr;
+    
+    // 筛选器组件
+    QLineEdit* m_filterSource;
+    QLineEdit* m_filterDest;
+    QLineEdit* m_filterProtocol;
+
+    // 发现的所有协议，用于饼图稳定显示
+    QSet<QString> m_discoveredProtocols;
 
     // Session state
     bool m_isAnalyzing;

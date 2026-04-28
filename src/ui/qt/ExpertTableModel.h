@@ -4,10 +4,25 @@
 #include <QVector>
 #include <QTimer>
 #include <QColor>
+#include <QStyledItemDelegate>
 #include "analysis/RTSPDataModels.h"
 #include "analysis/PacketIndexManager.h"
 
 namespace nccs {
+
+/**
+ * @brief 禁止省略号的委托，用于 Info 列
+ */
+class NoElideDelegate : public QStyledItemDelegate {
+    Q_OBJECT
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+protected:
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override {
+        QStyledItemDelegate::initStyleOption(option, index);
+        option->textElideMode = Qt::ElideNone;
+    }
+};
 
 /**
  * @brief High-performance model for virtualized packet list.
@@ -35,14 +50,22 @@ public:
     static const int MAX_VISIBLE_ROWS = 5000;
     int visibleOffset() const;  // offset into PacketIndexManager for first visible row
 
-    // Force the model to refresh (call after tab switch etc.)
     void forceRefresh();
+    void updateRow(uint64_t frameNumber); // 根据帧号更新特定行
+    
+    // Filtering
+    void setFilter(const QString& src, const QString& dst, const QString& proto);
+    
+    // Freeze control: when frozen, lock rowCount so view stays static
+    void setFrozen(bool frozen);
+    bool isFrozen() const { return m_frozen; }
     
     // Add debug helper
     int managerCount() const { return m_manager ? static_cast<int>(m_manager->count()) : -1; }
 
 signals:
     void packetsUpdated();
+    void forceRefreshSignal(); // 改名为信号名，避免冲突
 
 private slots:
     void onPacketAdded(const PacketSummary& packet);
@@ -57,7 +80,17 @@ private:
     std::vector<PacketSummary> m_pendingPackets;
     mutable std::mutex m_pendingMutex;
     int m_lastOffset = 0;
+    bool m_frozen = false;
+    int m_frozenRowCount = -1;   // 冻结时锁定的行数，-1 表示动态
+    int m_frozenOffset = -1;     // 冻结时锁定的偏移
     int m_lastVisibleCount = 0;
+
+    // Filter state
+    QString m_filterSrc;
+    QString m_filterDst;
+    QString m_filterProto;
+    QVector<int> m_filteredIndices; // Indices into manager that match filter
+    bool m_isFiltering = false;
 };
 
 } // namespace nccs
