@@ -12,6 +12,10 @@ bool PacketIndexer::open(const QString& baseFilePath) {
     m_idxPath = baseFilePath + ".idx";
     m_pdataPath = baseFilePath + ".pdata";
 
+    // 终极修复：每次启动时强制清除旧数据文件，防止跨会话数据污染导致 JSON 粘包
+    QFile::remove(m_idxPath);
+    QFile::remove(m_pdataPath);
+
     m_idxFile.setFileName(m_idxPath);
     m_pdataFile.setFileName(m_pdataPath);
 

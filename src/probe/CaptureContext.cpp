@@ -158,7 +158,19 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
     if (m_recentPackets.size() > 15) m_recentPackets.removeFirst();
 
     // 存储报文详情到高性能磁盘系统
-    // 终极优化：不论字段名，强制裁剪所有超长 Value，确保 JSON 永远不会因为体积过大而截断
+    // 智能裁剪：Hex字段(含冒号分隔符)保留更多数据以便前端展示，文本字段保持短限制
+    auto slimValue = [](const QString& str) -> QString {
+        bool isHexField = str.contains(':') && (str.length() < 1 || QString(str[0]).toUpper() >= '0' && QString(str[0]).toUpper() <= 'F');
+        // Hex 字段：保留 2048 字符 (~680 字节原始数据，足够展示完整 RTP/RTCP 包)
+        // 文本字段：保留 512 字符
+        int limit = isHexField ? 2048 : 512;
+        if (str.length() > limit) {
+            int omittedBytes = isHexField ? (str.length() - limit) / 3 : str.length() - limit;
+            return str.left(limit) + "... [Omitted " + QString::number(omittedBytes) + " bytes]";
+        }
+        return str;
+    };
+
     QJsonObject slimDetails = packet.rawDetails;
     auto keys = slimDetails.keys();
     for (const QString& key : keys) {
@@ -166,9 +178,7 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
         if (val.isString()) {
             QString str = val.toString();
             if (str.length() > 512) {
-                // 暴力裁剪：保留前 32 字节并标注省略
-                QString slimStr = str.left(96) + "... [Omitted " + QString::number(str.length()) + " bytes for stability]";
-                slimDetails.insert(key, slimStr);
+                slimDetails.insert(key, slimValue(str));
             }
         } else if (val.isObject()) {
             // 递归处理嵌套对象 (如 data 节点下的字段)
@@ -178,7 +188,7 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
             for (const QString& sk : subKeys) {
                 if (subObj.value(sk).isString() && subObj.value(sk).toString().length() > 512) {
                     QString s = subObj.value(sk).toString();
-                    subObj.insert(sk, s.left(96) + "... [Omitted " + QString::number(s.length()) + "]");
+                    subObj.insert(sk, slimValue(s));
                     modified = true;
                 }
             }
@@ -188,13 +198,6 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
 
     QJsonDocument doc(slimDetails);
     m_indexer.appendPacket(static_cast<quint64>(packet.frameNumber), doc.toJson(QJsonDocument::Compact));
-
-    // 核心优化：如果后端已经识别出详情（比如 RTP），在索引层也体现出来，避免前端盲推
-    if (packet.hasRtp && QString(idx.protocol) == "UDP") {
-        QByteArray rtpTag = "RTP";
-        memcpy(idx.protocol, rtpTag.constData(), 3);
-        idx.protocol[3] = 0;
-    }
 
     // 通知 ControlCenter 广播给所有 Hub 客户端
     m_skipCounter++;
@@ -232,6 +235,13 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
     QByteArray protoData = packet.protocol.toUtf8();
     memset(idx.protocol, 0, sizeof(idx.protocol));
     memcpy(idx.protocol, protoData.constData(), qMin(protoData.size(), static_cast<qsizetype>(sizeof(idx.protocol) - 1)));
+
+    // 核心优化：如果后端已经识别出 RTP，在索引层也体现出来，避免前端盲推
+    if (packet.hasRtp && QString(idx.protocol) == "UDP") {
+        QByteArray rtpTag = "RTP";
+        memcpy(idx.protocol, rtpTag.constData(), 3);
+        idx.protocol[3] = 0;
+    }
 
     // 安全拷贝 info 字段
     QByteArray infoData = packet.info.toUtf8();
