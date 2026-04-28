@@ -117,10 +117,33 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
             case 4: return pkt.protocol;
             case 5: return (qulonglong)pkt.length;
             case 6: {
+                // 1. 优先显示详情解析缓存
                 if (s_smartInfoCache.contains(pkt.frameNumber)) {
                     return s_smartInfoCache[pkt.frameNumber];
                 }
-                return pkt.info;
+                
+    // 2. 如果没有详情 Cache，根据协议和长度进行“人话”自推导
+                QString proto = pkt.protocol.toUpper();
+                uint64_t len = pkt.length;
+
+                if (proto == "RTSP") return "RTSP Signaling";
+                if (proto == "SDP")  return "SDP Description";
+                if (proto == "RTCP") return "RTCP Quality Report";
+                
+                if (proto == "RTP" || proto == "UDP") {
+                    if (len > 1000) return QString("[Stream] Video Payload (%1B)").arg(len);
+                    if (len > 200)  return QString("[Stream] Media/Audio (%1B)").arg(len);
+                    if (len < 100)  return "[Stream] Control/Keepalive";
+                    return "Media Transport";
+                }
+
+                if (proto == "TCP") {
+                    if (len <= 60) return "TCP Control [ACK]";
+                    if (len > 500) return "TCP Signaling/Data";
+                    return "TCP Transport";
+                }
+                
+                return proto + " Activity";
             }
         }
     } else if (role == Qt::TextAlignmentRole) {

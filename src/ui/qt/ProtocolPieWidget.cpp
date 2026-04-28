@@ -4,6 +4,13 @@
 #include <QMap>
 #include <QSet>
 #include <QPair>
+#include <QMouseEvent>
+#include <QPainterPath>
+#include <cmath>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 namespace nccs {
 
@@ -40,6 +47,77 @@ ProtocolPieWidget::ProtocolPieWidget(QWidget* parent)
     : QWidget(parent)
 {
     setMinimumSize(200, 280);
+    setMouseTracking(true); // 必须开启，否则 mouseMoveEvent 只有在按下鼠标时才触发
+}
+
+void ProtocolPieWidget::mouseMoveEvent(QMouseEvent* event)
+{
+    if (m_total <= 0) return;
+    
+    int newHoverIndex = -1;
+    QPointF pos = event->position(); // 使用浮点坐标更精准
+
+    // 1. 实时精准计算当前布局下的各个区域位置
+    bool isNarrow = width() < 280;
+    int radius;
+    QRect pieRect;
+    int legendX, legendY, itemHeight;
+
+    if (isNarrow) {
+        radius = static_cast<int>(qMin(width(), height() / 2) / 2 * 0.85);
+        pieRect = QRect((width() - radius * 2) / 2, 10, radius * 2, radius * 2);
+        legendX = 15;
+        legendY = pieRect.bottom() + 15;
+        itemHeight = qBound(12, (height() - legendY) / 12, 18);
+    } else {
+        int legendWidth = qBound(100, width() / 3, 180);
+        int pieAreaWidth = width() - legendWidth - 30;
+        radius = static_cast<int>(qMin(pieAreaWidth, height() - 40) / 2 * 0.9);
+        pieRect = QRect(20, (height() - radius * 2) / 2, radius * 2, radius * 2);
+        legendX = pieRect.right() + 25;
+        legendY = pieRect.top();
+        itemHeight = qBound(14, height() / 15, 22);
+    }
+
+    // 2. 检测鼠标是否在饼图块上 (改用 QPainterPath 像素级碰撞检测，解决高分屏和坐标漂移)
+    int startAngle = 90 * 16;
+    for (int i = 0; i < m_slices.size(); ++i) {
+        if (m_slices[i].count <= 0) continue;
+        int spanAngle = static_cast<int>(360.0 * m_slices[i].count / m_total * 16);
+        
+        QPainterPath path;
+        path.moveTo(pieRect.center());
+        path.arcTo(pieRect, startAngle / 16.0, spanAngle / 16.0);
+        path.closeSubpath();
+
+        if (path.contains(pos)) {
+            newHoverIndex = i;
+            break;
+        }
+        startAngle += spanAngle;
+    }
+
+    // 3. 检测鼠标是否在图例文字上
+    if (newHoverIndex == -1 && pos.x() >= legendX - 10 && pos.x() <= width()) {
+        int idx = static_cast<int>((pos.y() - legendY) / itemHeight);
+        if (idx >= 0 && idx < m_slices.size()) {
+            newHoverIndex = idx;
+        }
+    }
+
+    if (m_hoveredIndex != newHoverIndex) {
+        m_hoveredIndex = newHoverIndex;
+        update(); 
+    }
+}
+
+void ProtocolPieWidget::leaveEvent(QEvent* event)
+{
+    Q_UNUSED(event);
+    if (m_hoveredIndex != -1) {
+        m_hoveredIndex = -1;
+        update();
+    }
 }
 
 void ProtocolPieWidget::setData(const QMap<QString, double>& distribution)
@@ -99,59 +177,107 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
-    int w = width();
-    int h = height();
+    // 1. 响应式布局决策
+    bool isNarrow = width() < 280; // 窄屏判断阈值
+    
+    int radius;
+    QRect pieRect;
+    int legendX, legendY, itemHeight, fontSize;
 
-    painter.fillRect(rect(), QColor("#FFFFFF"));
-
-    int cx = w / 2;
-    int cy = 70;                    // 饼图再往上移一点
-    int radius = qMin(w - 30, 110) / 2; // 饼图稍小一点，给图例留空间
-
-    if (m_total > 0 && !m_slices.isEmpty()) {
-        qreal startAngle = 0.0;
-        for (const auto& slice : m_slices) {
-            if (slice.count <= 0) continue;
-            qreal spanAngle = (static_cast<qreal>(slice.count) * 360.0) / m_total * 16.0;
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(slice.color);
-            painter.drawPie(cx - radius, cy - radius, radius * 2, radius * 2,
-                            static_cast<int>(startAngle), static_cast<int>(spanAngle));
-            startAngle += spanAngle;
-        }
-
-        painter.setBrush(QColor("#FFFFFF"));
-        int innerR = static_cast<int>(radius * 0.45);
-        painter.drawEllipse(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
-
-        painter.setPen(QColor("#1D1D1F"));
-        painter.setFont(QFont("Segoe UI", 9, QFont::Bold));
-        painter.drawText(QRect(cx - innerR, cy - 10, innerR * 2, 20),
-                         Qt::AlignCenter, QString::number(m_total));
+    if (isNarrow) {
+        // --- 窄屏模式：上下布局 ---
+        radius = qMin(width(), height() / 2) / 2;
+        radius = static_cast<int>(radius * 0.85);
+        pieRect = QRect((width() - radius * 2) / 2, 10, radius * 2, radius * 2);
+        
+        legendX = 15;
+        legendY = pieRect.bottom() + 15;
+        itemHeight = qBound(12, (height() - legendY) / 12, 18);
+        fontSize = qBound(7, height() / 60, 9);
+    } else {
+        // --- 宽屏模式：左右布局 ---
+        int legendWidth = qBound(100, width() / 3, 180);
+        int pieAreaWidth = width() - legendWidth - 30;
+        radius = qMin(pieAreaWidth, height() - 40) / 2;
+        radius = static_cast<int>(radius * 0.9);
+        
+        pieRect = QRect(20, (height() - radius * 2) / 2, radius * 2, radius * 2);
+        legendX = pieRect.right() + 25;
+        legendY = pieRect.top();
+        itemHeight = qBound(14, height() / 15, 22);
+        fontSize = qBound(8, height() / 40, 10);
     }
 
-    // 图例：完全静态顺序，不跳变
-    int legendY = cy + radius + 10;
-    int legendX = 15;
-    painter.setFont(QFont("Microsoft YaHei", 9));
-    
-    for (const auto& slice : m_slices) {
-        // 只有当是固定列表中的协议，或者 count > 0 的动态协议才显示
-        // 保证前11行位置永远固定
-        qreal pct = (m_total > 0) ? (slice.count * 100.0) / m_total : 0;
+    // 2. 绘制饼图
+    if (m_total > 0) {
+        int startAngle = 90 * 16;
+        for (int i = 0; i < m_slices.size(); ++i) {
+            const auto& slice = m_slices[i];
+            if (slice.count <= 0) continue;
+            int spanAngle = static_cast<int>(360.0 * slice.count / m_total * 16);
+            
+            QPainterPath path;
+            path.moveTo(pieRect.center());
+            path.arcTo(pieRect, startAngle / 16.0, spanAngle / 16.0);
+            path.closeSubpath();
 
-        // Color square
+            bool isHovered = (m_hoveredIndex == i);
+            
+            painter.setBrush(slice.color);
+            painter.setPen(Qt::NoPen);
+            
+            if (isHovered) {
+                // 优化高亮：改为外圈发光效果，不使用 translate 物理位移
+                painter.setPen(QPen(slice.color.lighter(130), 4));
+                QRectF glowRect = QRectF(pieRect).adjusted(-2, -2, 2, 2);
+                painter.drawArc(glowRect, startAngle, spanAngle);
+                painter.setPen(Qt::NoPen);
+            }
+            
+            painter.drawPath(path);
+            startAngle += spanAngle;
+        }
+    } else {
+        painter.setBrush(QColor("#f0f0f0"));
+        painter.setPen(QPen(QColor("#cccccc"), 1, Qt::DashLine));
+        painter.drawEllipse(pieRect);
+    }
+
+    // 3. 绘制响应视图图例
+    QFont font = painter.font();
+    font.setPointSize(fontSize);
+    painter.setFont(font);
+
+    for (int i = 0; i < m_slices.size(); ++i) {
+        const auto& slice = m_slices[i];
+        if (legendY + itemHeight > height()) break;
+
+        bool isHovered = (m_hoveredIndex == i);
+
+        // 高亮时增加一个浅蓝色背景气泡
+        if (isHovered) {
+            painter.setBrush(QColor(0, 122, 255, 30));
+            painter.drawRoundedRect(legendX - 5, legendY, width() - legendX, itemHeight, 4, 4);
+        }
+
         painter.setPen(Qt::NoPen);
         painter.setBrush(slice.color);
-        painter.drawRoundedRect(legendX, legendY, 10, 10, 2, 2);
+        painter.drawRoundedRect(legendX, legendY + (itemHeight - 10) / 2, 10, 10, 2, 2);
 
-        // Label + count + percentage
-        painter.setPen(QColor("#333333"));
+        // 绘制文字：高亮时加粗并变色
+        painter.setPen(isHovered ? QColor("#007aff") : QColor("#333333"));
+        font.setBold(isHovered);
+        painter.setFont(font);
+
+        double pct = (m_total > 0) ? (100.0 * slice.count / m_total) : 0.0;
         QString text = QString("%1: %2 (%3%)").arg(slice.label).arg(slice.count).arg(pct, 0, 'f', 1);
-        painter.drawText(legendX + 15, legendY + 10, text);
+        painter.drawText(legendX + 18, legendY + itemHeight - 4, text);
+        
+        // 重置字体样式
+        font.setBold(false);
+        painter.setFont(font);
 
-        legendY += 16; // 紧凑一点，确保11行+动态行能放下
-        if (legendY > h - 5) break;
+        legendY += itemHeight;
     }
 }
 

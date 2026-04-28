@@ -17,7 +17,12 @@ public:
 protected:
     void paintEvent(QPaintEvent* event) override;
 
+protected:
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+
 private:
+    int m_hoveredIndex = -1; // 当前鼠标悬停的协议索引
     struct Slice {
         QString label;
         int count;

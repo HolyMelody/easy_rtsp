@@ -175,7 +175,7 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     if (m_packetTableView) {
         m_packetTableView->setModel(m_expertModel);
 
-        // Selection -> request detail
+        // Selection -> request detail (强制同步：无论是否冻结，手动选择必须触发详情更新)
         if (m_packetTableView->selectionModel()) {
             connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
                     this, [this](const QModelIndex& current, const QModelIndex&) {
@@ -183,11 +183,16 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
                     auto pkt = m_expertModel->getPacket(current.row());
                     s_lastSelectedFrameForInfo = pkt.frameNumber;
                     
-                    // 同步更新 Info 详情视图 (解决省略号问题)
+                    // 1. 同步清理旧视图，避免残留
+                    m_protocolTree->clear();
+                    m_hexView->clear();
+                    m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 正在请求详情...").arg(pkt.frameNumber));
+                    
                     if (m_infoDetailView) {
                         m_infoDetailView->setPlainText(pkt.info);
                     }
 
+                    // 2. 发起异步请求
                     if (m_probeClient) {
                         m_probeClient->requestPacketDetail(pkt.frameNumber);
                     }
@@ -280,50 +285,77 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     // packetDetailReceived -> 协议树 + Hex (必须在 m_probeClient 创建后连接)
     connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t frameId, const QString& json) {
         if (!m_protocolTree || !m_hexView) return;
-        m_protocolTree->clear(); m_hexView->clear();
+
+        QString fixedJson = json.trimmed();
+        bool wasTruncated = false;
         
-        QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-        if (doc.isNull() || !doc.isObject()) { 
-            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): [格式错误]").arg(frameId));
-            m_hexView->setPlainText(json); 
-            return; 
+        // 健壮性增强：识别并修复截断
+        if (!fixedJson.endsWith("}")) {
+            wasTruncated = true;
+            int openBraces = fixedJson.count('{');
+            int closeBraces = fixedJson.count('}');
+            while (closeBraces < openBraces) {
+                fixedJson += "}";
+                closeBraces++;
+            }
         }
         
+        QJsonParseError parseError;
+        QJsonDocument doc = QJsonDocument::fromJson(fixedJson.toUtf8(), &parseError);
+        
+        if (doc.isNull()) {
+            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ⚠️ 数据包解析失败").arg(frameId));
+            m_hexView->setPlainText("[Error: Corrupted JSON]\n" + fixedJson);
+            return;
+        }
+
         QJsonObject root = doc.object();
         QJsonObject layers = root;
         if (root.contains("layers")) layers = root.value("layers").toObject();
 
-        // 统一刷新：设置带有 Frame ID 的明确标题
+        // 统一刷新标题：如果发生截断，红色高亮警告
         QString summary = extractSummaryFromJson(layers);
-        m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): %2").arg(frameId).arg(summary));
-        
-        // 更新智能摘要缓存，供列表模型使用
-        s_smartInfoCache[frameId] = summary;
+        if (wasTruncated) {
+            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ⚠️ [数据不完整] %2").arg(frameId).arg(summary));
+            // 标记到全局缓存，联动 TableModel 高亮
+            s_smartInfoCache[frameId] = "⚠️ [截断] " + summary;
+        } else {
+            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): %2").arg(frameId).arg(summary));
+            s_smartInfoCache[frameId] = summary;
+        }
         if (s_smartInfoCache.size() > 2000) s_smartInfoCache.erase(s_smartInfoCache.begin());
 
-        // 渲染协议树（全递归深度遍历，支持任意嵌套）
-        std::function<void(QTreeWidgetItem*, const QJsonObject&)> renderLevel = [&](QTreeWidgetItem* prnt, const QJsonObject& o) {
-            for (auto it = o.begin(); it != o.end(); ++it) {
-                QString key = it.key();
-                if (key == "hex" || key == "frame_number") continue;
+        // 渲染协议树：全根部递归扫描模式
+        auto renderTree = [&](const QJsonObject& dataRoot) {
+            std::function<void(QTreeWidgetItem*, const QJsonObject&)> renderLevel = [&](QTreeWidgetItem* prnt, const QJsonObject& o) {
+                for (auto it = o.begin(); it != o.end(); ++it) {
+                    QString key = it.key();
+                    if (key == "hex" || key == "frame_number") continue;
 
-                QTreeWidgetItem* item = new QTreeWidgetItem(prnt);
-                if (it.value().isObject()) {
-                    // 如果是对象，继续递归
-                    item->setText(0, key);
-                    item->setForeground(0, QColor("#005a9e"));
-                    renderLevel(item, it.value().toObject());
-                } else if (it.value().isArray()) {
-                    // 如果是数组，处理第一个元素（通常是描述）
-                    QJsonArray arr = it.value().toArray();
-                    item->setText(0, QString("%1: %2").arg(key).arg(arr.isEmpty() ? "" : arr.first().toVariant().toString()));
-                } else {
-                    // 如果是基本值，直接显示
-                    item->setText(0, QString("%1: %2").arg(key).arg(it.value().toVariant().toString()));
+                    QTreeWidgetItem* item = new QTreeWidgetItem(prnt);
+                    if (it.value().isObject()) {
+                        item->setText(0, key);
+                        item->setForeground(0, QColor("#005a9e"));
+                        renderLevel(item, it.value().toObject());
+                    } else if (it.value().isArray()) {
+                        QJsonArray arr = it.value().toArray();
+                        item->setText(0, QString("%1: %2").arg(key).arg(arr.isEmpty() ? "" : arr.first().toVariant().toString()));
+                    } else {
+                        item->setText(0, QString("%1: %2").arg(key).arg(it.value().toVariant().toString()));
+                    }
                 }
-            }
+            };
+            
+            // 扫描根部所有可能的协议键 (eth, ip, udp, tcp, rtsp 等)
+            // 或者是被包裹在 layers 里的所有协议
+            QJsonObject actualLayers = dataRoot;
+            if (dataRoot.contains("layers")) actualLayers = dataRoot.value("layers").toObject();
+            
+            renderLevel(m_protocolTree->invisibleRootItem(), actualLayers);
         };
-        renderLevel(m_protocolTree->invisibleRootItem(), layers);
+        
+        m_protocolTree->clear();
+        renderTree(root);
         m_protocolTree->expandAll();
 
         // 统一刷新 Hex 视图标题和内容
