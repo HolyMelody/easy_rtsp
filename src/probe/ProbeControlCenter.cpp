@@ -342,12 +342,19 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             break;
         }
         case protocol::MessageType::START_CAPTURE: {
-            // Hub sends URL via QDataStream in payload
+            // 后端解析逻辑同步更新：读取 UrlLen，然后读取原始字节
             QDataStream payloadIn(payload);
             payloadIn.setVersion(QDataStream::Qt_6_0);
-            QString url;
-            payloadIn >> url;
-            qInfo() << "[PROBE] Received START_CAPTURE for URL:" << url << "payloadSize:" << payload.size();
+            
+            quint32 urlLen = 0;
+            payloadIn >> urlLen;
+            
+            QByteArray urlBytes;
+            urlBytes.resize(urlLen);
+            payloadIn.readRawData(urlBytes.data(), urlLen);
+            QString url = QString::fromUtf8(urlBytes);
+            
+            qInfo() << "[PROBE] Received START_CAPTURE for URL:" << url << "urlLen:" << urlLen;
             
             if (m_clientContexts.contains(client)) {
                 m_clientContexts[client]->stop();
@@ -357,7 +364,7 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             CaptureContext* ctx = new CaptureContext(url, this);
             m_clientContexts[client] = ctx;
             
-            // 改进：根据目标 URL 自动探测正确的网卡，不再硬编码 127.0.0.1
+            // 改进：探测网卡。若失败则 Fallback 到 "1"
             QString hostIp = "127.0.0.1";
             QUrl qurl(url);
             if (qurl.isValid() && !qurl.host().isEmpty()) {
@@ -365,7 +372,12 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             }
             
             QString targetInterface = ctx->tshark()->detectInterfaceForHost(hostIp);
-            qInfo() << "[HUB] Auto-detected interface" << targetInterface << "for host" << hostIp;
+            if (targetInterface.isEmpty()) {
+                targetInterface = "1"; // Fallback to first interface
+                qWarning() << "[HUB] Interface detection failed for" << hostIp << ", falling back to index 1";
+            } else {
+                qInfo() << "[HUB] Auto-detected interface" << targetInterface << "for host" << hostIp;
+            }
             
             ctx->start(targetInterface);
             break;
