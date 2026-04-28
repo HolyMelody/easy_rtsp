@@ -170,7 +170,7 @@ void ProbeClient::onReadyRead()
         quint32 type;
         in >> type;
 
-        qDebug() << "[ProbeClient] Received msg type:" << type << "size:" << m_nextBlockSize << "bytesAvail:" << m_socket->bytesAvailable();
+        // qDebug() << "[ProbeClient] Received msg type:" << type << "size:" << m_nextBlockSize << "bytesAvail:" << m_socket->bytesAvailable();
 
         switch (static_cast<ProbeMessageType>(type)) {
             case ProbeMessageType::HEARTBEAT_ACK: { // Heartbeat Ack
@@ -188,7 +188,7 @@ void ProbeClient::onReadyRead()
                 PacketSummary pkt;
                 in >> pkt.frameNumber >> pkt.timestamp >> pkt.srcIp >> pkt.dstIp 
                    >> pkt.protocol >> pkt.length >> pkt.info;
-                qDebug() << "[ProbeClient] PACKET_INDEX frame:" << pkt.frameNumber << "proto:" << pkt.protocol << "src:" << pkt.srcIp;
+                // qDebug() << "[ProbeClient] PACKET_INDEX frame:" << pkt.frameNumber << "proto:" << pkt.protocol << "src:" << pkt.srcIp;
                 emit packetSummaryReceived(pkt);
                 break;
             }

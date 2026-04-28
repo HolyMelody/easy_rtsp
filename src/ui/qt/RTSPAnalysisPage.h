@@ -17,6 +17,7 @@
 #include <QTextEdit>
 #include <QScrollArea>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <memory>
 #include "analysis/RTSPDataModels.h"
 #include "analysis/NALUParser.h"
@@ -133,6 +134,13 @@ private:
     void updateEnvironmentStatus();
     void applyModernStyle();
     
+    // KPI 卡片缓存，防止 findChild 导致的 UI 卡顿
+    QLabel* m_ppsValLabel = nullptr;
+    QLabel* m_bitrateValLabel = nullptr;
+    QLabel* m_lossValLabel = nullptr;
+    QLabel* m_jitterValLabel = nullptr;
+    QElapsedTimer m_lastStatTimer;
+
     // UI Helpers
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);

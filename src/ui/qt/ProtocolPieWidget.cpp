@@ -16,8 +16,7 @@ const QColor ProtocolPieWidget::s_colors[] = {
 ProtocolPieWidget::ProtocolPieWidget(QWidget* parent)
     : QWidget(parent)
 {
-    setMinimumSize(180, 180);
-    setMaximumSize(240, 240);
+    setMinimumSize(200, 280);
 }
 
 void ProtocolPieWidget::setData(const QMap<QString, double>& distribution)
@@ -106,29 +105,25 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
     painter.drawText(QRect(cx - innerR, cy - 14, innerR * 2, 28),
                      Qt::AlignCenter, QString::number(m_total));
 
-    // Draw legend below pie
-    int legendY = cy + radius + 10;
-    int legendX = 15;
-    painter.setFont(QFont("Segoe UI", 9));
+    // Draw legend below pie (vertical layout, clear and readable)
+    int legendY = cy + radius + 15;
+    int legendX = 20;
+    painter.setFont(QFont("Microsoft YaHei", 10));
     for (const auto& slice : m_slices) {
-        if (legendY > h - 15) break;
+        if (legendY > h - 10) break;
 
-        // Color dot
+        // Color square (more visible than dot)
         painter.setPen(Qt::NoPen);
         painter.setBrush(slice.color);
-        painter.drawEllipse(legendX, legendY + 2, 8, 8);
+        painter.drawRoundedRect(legendX, legendY, 12, 12, 2, 2);
 
-        // Label + percentage
+        // Label + count + percentage
         qreal pct = (m_total > 0) ? (slice.count * 100.0) / m_total : 0;
         painter.setPen(QColor("#333333"));
-        QString text = QString("%1: %2 (%3%)").arg(slice.label).arg(slice.count).arg(pct, 0, 'f', 1);
-        painter.drawText(legendX + 12, legendY + 10, text);
+        QString text = QString("%1:  %2  (%3%)").arg(slice.label).arg(slice.count).arg(pct, 0, 'f', 1);
+        painter.drawText(legendX + 18, legendY + 11, text);
 
-        legendX += 85;
-        if (legendX > w - 70) {
-            legendX = 15;
-            legendY += 16;
-        }
+        legendY += 20;
     }
 }
 
