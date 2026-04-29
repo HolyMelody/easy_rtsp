@@ -92,13 +92,6 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
     }
 
     info.typeName = naluTypeToString(info.type);
-
-    // === V4.0: Intercept IDR/SPS/PPS Payload Sample (256 bytes) ===
-    if (info.type == NALUType::IDR || info.type == NALUType::SPS || info.type == NALUType::PPS) {
-        int sampleSize = qMin(256, size);
-        info.payloadSample = QByteArray(reinterpret_cast<const char*>(payload), sampleSize);
-    }
-
     return info;
 }
 
@@ -164,13 +157,6 @@ NALUInfo NALUParser::parseH265(const uint8_t* payload, int size, bool marker, qi
     }
 
     info.typeName = naluTypeToString(info.type);
-
-    // === V4.0: Intercept IDR/SPS/PPS Payload Sample (256 bytes) ===
-    if (info.type == NALUType::IDR || info.type == NALUType::SPS || info.type == NALUType::PPS) {
-        int sampleSize = qMin(256, size);
-        info.payloadSample = QByteArray(reinterpret_cast<const char*>(payload), sampleSize);
-    }
-
     return info;
 }
 

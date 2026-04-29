@@ -2,52 +2,38 @@
 
 #include <QWidget>
 #include <QMap>
-#include <QString>
-#include <QVBoxLayout>
-#include <QScrollArea>
-#include <QLabel>
-#include <QVector>
-#include <QColor>
 
 namespace nccs {
 
-class ProtocolPieWidget : public QWidget
-{
+class ProtocolPieWidget : public QWidget {
     Q_OBJECT
 
 public:
     explicit ProtocolPieWidget(QWidget* parent = nullptr);
-    ~ProtocolPieWidget() override;
 
-    void setData(const QMap<QString, double>& protocolData);
+    void setData(const QMap<QString, double>& distribution);
     void clear();
-
-    static const QColor s_largePalette[];
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+
+protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
 
 private:
-    void setupUi();
-    void updateLegend();
-    QColor getColorForProtocol(const QString& protocol);
-
+    int m_hoveredIndex = -1; // 当前鼠标悬停的协议索引
     struct Slice {
         QString label;
         int count;
         QColor color;
     };
 
-    QWidget* m_legendContainer;
-    QVBoxLayout* m_legendLayout;
-    QScrollArea* m_scrollArea;
-    
     QVector<Slice> m_slices;
     QStringList m_extraOrder;
     int m_total = 0;
-    int m_hoveredIndex = -1;
+
+    static const QColor s_colors[];
 };
 
 } // namespace nccs

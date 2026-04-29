@@ -18,13 +18,6 @@ void SequenceDiagramWidget::setRecords(const QVector<SignalingRecord>& records)
     update(); // trigger repaint
 }
 
-void SequenceDiagramWidget::addRecord(const SignalingRecord& record)
-{
-    m_records.append(record);
-    if (m_records.size() > 50) m_records.removeFirst(); // Keep view manageable
-    update();
-}
-
 void SequenceDiagramWidget::clear()
 {
     m_records.clear();

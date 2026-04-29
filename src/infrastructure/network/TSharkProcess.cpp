@@ -132,32 +132,48 @@ void TSharkProcess::cacheInterfaceList()
     m_interfaceList.clear();
     if (m_tsharkPath.isEmpty()) return;
 
-    // Use a local process to avoid interfering with the main capture process
-    QProcess* listProc = new QProcess();
-    connect(listProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), [this, listProc](int exitCode) {
-        if (exitCode == 0) {
-            QByteArray rawOutput = listProc->readAllStandardOutput();
-            QString output = QString::fromLocal8Bit(rawOutput);
-            if (output.contains("\uFFFD")) output = QString::fromUtf8(rawOutput);
-            
-            for (const QString& line : output.split('\n')) {
-                QString trimmed = line.trimmed();
-                if (trimmed.isEmpty()) continue;
-                m_interfaceList.append(trimmed);
-                int dotPos = trimmed.indexOf('.');
-                if (dotPos <= 0) continue;
-                QString index = trimmed.left(dotPos).trimmed();
-                int guidStart = trimmed.indexOf('{');
-                int guidEnd   = trimmed.indexOf('}', guidStart);
-                if (guidStart >= 0 && guidEnd > guidStart) {
-                    QString guid = trimmed.mid(guidStart, guidEnd - guidStart + 1).toLower();
-                    m_ifaceMacToIndex[guid] = index;
-                }
-            }
+    QProcess listProc;
+    listProc.start(m_tsharkPath, QStringList{"-D"});
+    if (!listProc.waitForStarted() || !listProc.waitForFinished(5000)) {
+        qDebug() << "[TShark] cacheInterfaceList: tshark -D failed";
+        return;
+    }
+
+    QByteArray rawOutput = listProc.readAllStandardOutput();
+    QString output = QString::fromLocal8Bit(rawOutput);
+    
+    // Fallback: If local8bit results in common broken characters, try UTF-8
+    if (output.contains("\uFFFD")) {
+        output = QString::fromUtf8(rawOutput);
+    }
+    
+    for (const QString& line : output.split('\n')) {
+        QString trimmed = line.trimmed();
+        if (trimmed.isEmpty()) continue;
+        
+        m_interfaceList.append(trimmed);
+
+        // Format: "5. \Device\NPF_{D8B484FE-...} (WLAN)"
+        // Extract index (number before dot)
+        int dotPos = trimmed.indexOf('.');
+        if (dotPos <= 0) continue;
+        QString index = trimmed.left(dotPos).trimmed();
+
+        // Extract NPF device name: between dot+2 and " ("
+        int npfStart = dotPos + 2;
+        int parenPos = trimmed.indexOf(" (", npfStart);
+        QString npfName = (parenPos > npfStart) ? trimmed.mid(npfStart, parenPos - npfStart) : trimmed.mid(npfStart);
+
+        // Extract GUID from NPF name: \Device\NPF_{GUID}
+        int guidStart = npfName.indexOf('{');
+        int guidEnd   = npfName.indexOf('}', guidStart);
+        if (guidStart >= 0 && guidEnd > guidStart) {
+            QString guid = npfName.mid(guidStart, guidEnd - guidStart + 1).toLower();
+            m_ifaceMacToIndex[guid] = index;
+            qDebug() << "[TShark] cacheInterfaceList: GUID" << guid << "-> index" << index;
         }
-        listProc->deleteLater();
-    });
-    listProc->start(m_tsharkPath, QStringList{"-D"});
+    }
+    qDebug() << "[TShark] cacheInterfaceList: cached" << m_ifaceMacToIndex.size() << "interfaces";
 }
 
 QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
@@ -206,9 +222,26 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
                     return idx;
                 }
 
-                // Last resort: we removed the blocking fallback. 
-                // The cacheInterfaceList should provide the necessary data asynchronously.
-                qDebug() << "[TShark] detectInterfaceForHost: no tshark interface match for" << iface.humanReadableName() << " (async cache might still be loading)";
+                // Last resort: match by human-readable name
+                // Re-run tshark -D inline to find description match
+                QProcess listProc;
+                listProc.start(m_tsharkPath, QStringList{"-D"});
+                if (listProc.waitForStarted() && listProc.waitForFinished(5000)) {
+                    QString output = QString::fromLocal8Bit(listProc.readAllStandardOutput());
+                    QString humanName = iface.humanReadableName();
+                    for (const QString& line : output.split('\n')) {
+                        if (line.contains(humanName)) {
+                            int dotPos = line.trimmed().indexOf('.');
+                            if (dotPos > 0) {
+                                QString idx = line.trimmed().left(dotPos).trimmed();
+                                qDebug() << "[TShark] Matched by description -> index" << idx;
+                                return idx;
+                            }
+                        }
+                    }
+                }
+
+                qDebug() << "[TShark] detectInterfaceForHost: no tshark interface match for" << iface.humanReadableName();
                 return QString();
             }
         }

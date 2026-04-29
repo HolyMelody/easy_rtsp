@@ -4,7 +4,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include "analysis/StreamDiagnosticSession.h"
+#include "analysis/RTSPDataModels.h"
 
 namespace nccs {
 
@@ -14,10 +14,7 @@ public:
     ReportExporterJson();
     ~ReportExporterJson() = default;
     
-    // V4.0: Complete session export
-    QString exportSession(const StreamDiagnosticSession& session);
-
-    // Export complete analysis report to JSON (Legacy)
+    // Export complete analysis report to JSON
     QString exportReport(const QString& targetUrl,
                         const QVector<SignalingRecord>& signalingRecords,
                         const SDPInfo& sdpInfo,

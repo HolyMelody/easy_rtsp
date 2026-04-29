@@ -27,9 +27,6 @@ struct NALUInfo {
     int size = 0;
     qint64 timestampMs = 0;
     bool isKeyFrame = false;
-    // === V4.0 新增 ===
-    uint64_t frameId = 0;              // 关联 Probe Frame ID (0 = 未关联)
-    QByteArray payloadSample;           // IDR/SPS/PPS 帧的前 256 字节原始载荷
 };
 
 struct NetworkInterface {

@@ -11,59 +11,6 @@ ReportExporterJson::ReportExporterJson()
 {
 }
 
-QString ReportExporterJson::exportSession(const StreamDiagnosticSession& session)
-{
-    m_lastError.clear();
-    QJsonObject root;
-
-    // Metadata
-    root["metadata"] = exportMetadata(session.sessionInfo.url);
-    root["metadata"].toObject()["interface"] = session.selectedInterface;
-
-    // Environment
-    QJsonObject env;
-    env["tsharkAvailable"] = session.envStatus.tsharkAvailable;
-    env["tsharkVersion"] = session.envStatus.tsharkVersion;
-    env["npcapAvailable"] = session.envStatus.npcapAvailable;
-    root["environment"] = env;
-
-    // Protocol discovery
-    QJsonArray protocols;
-    for (const auto& proto : session.discoveredProtocols) {
-        protocols.append(proto);
-    }
-    root["discovery_context"] = protocols;
-
-    // Signaling
-    root["signaling"] = exportSignalingRecords(session.signalingRecords);
-    
-    // SDP
-    root["sdp"] = exportSDPInfo(session.sdpInfo);
-
-    // QoS
-    root["qualitySamples"] = exportQoSSamples(session.qosSamples);
-
-    // NALU
-    QJsonArray naluArray;
-    for (const auto& nalu : session.naluRecords) {
-        QJsonObject nObj;
-        nObj["type"] = nccs::NALUParser::naluTypeToString(nalu.type);
-        nObj["size"] = nalu.size;
-        nObj["timestampMs"] = nalu.timestampMs;
-        if (!nalu.payloadSample.isEmpty()) {
-            nObj["payloadSample"] = QString::fromUtf8(nalu.payloadSample.toBase64());
-        }
-        naluArray.append(nObj);
-    }
-    root["naluRecords"] = naluArray;
-
-    // Anomalies
-    root["anomalies"] = exportAnomalies(session.anomalies);
-
-    QJsonDocument doc(root);
-    return doc.toJson(QJsonDocument::Indented);
-}
-
 QString ReportExporterJson::exportReport(const QString& targetUrl,
                                         const QVector<SignalingRecord>& signalingRecords,
                                         const SDPInfo& sdpInfo,
