@@ -24,6 +24,7 @@ public:
                         const ComplianceScore& complianceScore,
                         const TransportHealthScore& transportScore,
                         const QVector<NALUInfo>& naluRecords = {},
+                        const QMap<QString, double>& protocolDistribution = {},
                         const CodecScore& codecScore = {});
 
     // Save to file
@@ -39,9 +40,11 @@ private:
     QString generateCodecSection(const CodecScore& codec);
     QString generateSignalingSequence(const QVector<SignalingRecord>& records);
     QString generateNaluTimeline(const QVector<NALUInfo>& naluRecords);
+    QString generateKeyframePayloads(const QVector<NALUInfo>& naluRecords);
     QString generateSDPSection(const SDPInfo& sdpInfo);
     QString generateAnomalySection(const QVector<Anomaly>& anomalies);
     QString generateQoSSection(const QVector<RTPStats>& samples);
+    QString generateProtocolDistributionSection(const QMap<QString, double>& protocolDistribution);
     QString generateFooter();
 
     // Helpers

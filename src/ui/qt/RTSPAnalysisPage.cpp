@@ -1,4 +1,4 @@
-#include "RTSPAnalysisPage.h"
+﻿#include "RTSPAnalysisPage.h"
 #include "ui/qt/VideoRenderWidget.h"
 #include "ui/qt/SequenceDiagramWidget.h"
 #include "ModernMessageDialog.h"
@@ -18,6 +18,7 @@
 #include "infrastructure/EnvironmentChecker.h"
 #include "qcustomplot.h"
 #include <QFileDialog>
+#include <QUrl>
 #include <QHeaderView>
 #include <QApplication>
 #include <QDateTime>
@@ -176,6 +177,21 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     if (m_packetTableView) {
         m_packetTableView->setModel(m_expertModel);
 
+        // 关键修复：在 setModel 之后再设置 Header 样式和列宽，防止 ASSERT "visual != -1"
+        auto* header = m_packetTableView->horizontalHeader();
+        if (header) {
+            for (int c = 0; c < 7; ++c)
+                header->setSectionResizeMode(c, QHeaderView::Interactive);
+                
+            header->resizeSection(0, 60);
+            header->resizeSection(1, 90);
+            header->resizeSection(2, 130);
+            header->resizeSection(3, 130);
+            header->resizeSection(4, 70);
+            header->resizeSection(5, 60);
+            header->resizeSection(6, 600);
+        }
+
         // Selection -> request detail (强制同步：无论是否冻结，手动选择必须触发详情更新)
         if (m_packetTableView->selectionModel()) {
             connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
@@ -271,6 +287,29 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     m_tshark = new TSharkProcess(this);
     connect(m_tshark, &TSharkProcess::errorOccurred, this, [this](const QString& error) {
         ModernMessageDialog::showError(this, "TShark 分析错误", error);
+    });
+
+    // 数据源整合：TShark packetsReceivedBatch → PacketSummary → PacketIndexManager
+    connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, [this](const QVector<nccs::TSharkPacket>& packets) {
+        if (!m_packetManager) return;
+        for (const auto& pkt : packets) {
+            nccs::PacketSummary summary;
+            summary.frameNumber = static_cast<uint64_t>(pkt.frameNumber);
+            summary.timestamp = pkt.relativeTime;
+            summary.srcIp = pkt.source;
+            summary.dstIp = pkt.destination;
+            
+            // 协议名清洗：从 eth:ip:udp:rtp 中提取最后一个关键协议
+            QString cleanProto = pkt.protocol;
+            if (cleanProto.contains(':')) {
+                cleanProto = cleanProto.section(':', -1);
+            }
+            summary.protocol = cleanProto.toUpper();
+            
+            summary.info = pkt.info;
+            m_packetManager->addPacket(summary);
+            m_discoveredProtocols.insert(summary.protocol);
+        }
     });
 
     // Probe/Linkage client (必须在 connect 之前创建！)
@@ -697,6 +736,27 @@ void RTSPAnalysisPage::reconnectProbeSignals()
         m_protocolTree->expandAll();
 
         // 使用全覆盖引擎提取载荷
+        auto extractPayload = [](const QJsonObject& layers) -> std::pair<QString, QString> {
+            // RTSP/SDP Control Payload
+            if (layers.contains("rtsp")) {
+                QJsonObject o = layers.value("rtsp").toObject();
+                return {"CONTROL", o.value("rtsp_rtsp_method").toString()};
+            }
+            if (layers.contains("sdp")) return {"CONTROL", "SDP Payload"};
+
+            // RTP Data
+            if (layers.contains("rtp")) {
+                QJsonObject o = layers.value("rtp").toObject();
+                return {"DATA", o.value("rtp_rtp_payload").toString()};
+            }
+
+            // Default
+            if (layers.contains("data")) {
+                QJsonObject o = layers.value("data").toObject();
+                return {"DATA", o.value("data_data_data").toString()};
+            }
+            return {"NONE", ""};
+        };
         auto [field, hexPayload] = extractPayload(layers);
         if (field == "CONTROL") {
             m_hexView->setPlainText(hexPayload);
@@ -745,6 +805,22 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url)
         m_probeClient->sendStartCapture(url);
     }
 
+    // 数据源整合：自动启动 TShark 实时抓包（如果环境可用）
+    if (m_tshark) {
+        auto envStatus = EnvironmentChecker::checkAll();
+        if (envStatus.tsharkAvailable) {
+            m_tshark->setTSharkPath(envStatus.tsharkPath);
+            m_tshark->cacheInterfaceList();
+            QString iface = m_tshark->detectInterfaceForHost(QUrl(url).host());
+            if (!iface.isEmpty()) {
+                m_tshark->startLiveCapture(iface, "port 554 or udp");
+                qDebug() << "[RTSPAnalysisPage] TShark live capture started on interface" << iface;
+            } else {
+                qDebug() << "[RTSPAnalysisPage] TShark: no matching interface for target, skipping live capture";
+            }
+        }
+    }
+
     m_videoWidget->play(url);
     m_isAnalyzing = true;
 }
@@ -757,6 +833,12 @@ void RTSPAnalysisPage::onPauseClicked()
 
     m_analyzer->stopAnalysis();
     m_videoWidget->stop();
+
+    // 停止 TShark 实时抓包
+    if (m_tshark && m_tshark->isRunning()) {
+        m_tshark->stopCapture();
+        qDebug() << "[RTSPAnalysisPage] TShark live capture stopped";
+    }
 
     // Auto-stop Probe capture if enabled
     if (m_probeClient && m_probeClient->isConnected() && m_probeLinkageToggle && m_probeLinkageToggle->isChecked()) {
@@ -1117,6 +1199,18 @@ void RTSPAnalysisPage::onExportJson()
             codecScore = m_codecScorer->calculateScore(m_gopHistory, m_analyzer->getGopMetrics());
         }
         
+        // Get NALU records and protocol distribution
+        QVector<NALUInfo> naluRecords = m_analyzer->getNaluRecords();
+        QMap<QString, double> protocolDistribution;
+        if (m_packetManager) {
+            int total = static_cast<int>(m_packetManager->count());
+            int startIdx = qMax(0, total - 1000);
+            for (int i = startIdx; i < total; ++i) {
+                auto pkt = m_packetManager->getAt(i);
+                protocolDistribution[pkt.protocol] = protocolDistribution.value(pkt.protocol, 0.0) + 1.0;
+            }
+        }
+
         // Export to JSON
         ReportExporterJson exporter;
         QString jsonContent = exporter.exportReport(
@@ -1127,6 +1221,8 @@ void RTSPAnalysisPage::onExportJson()
             anomalies,
             complianceScore,
             transportScore,
+            naluRecords,
+            protocolDistribution,
             codecScore
         );
         
@@ -1181,6 +1277,17 @@ void RTSPAnalysisPage::onExportMarkdown()
         QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
         QVector<NALUInfo> naluRecords = m_analyzer->getNaluRecords();
         
+        // Get protocol distribution
+        QMap<QString, double> protocolDistribution;
+        if (m_packetManager) {
+            int total = static_cast<int>(m_packetManager->count());
+            int startIdx = qMax(0, total - 1000);
+            for (int i = startIdx; i < total; ++i) {
+                auto pkt = m_packetManager->getAt(i);
+                protocolDistribution[pkt.protocol] = protocolDistribution.value(pkt.protocol, 0.0) + 1.0;
+            }
+        }
+
         // Use scorer to get actual scores
         ComplianceScore complianceScore;
         if (m_complianceScorer) {
@@ -1208,6 +1315,7 @@ void RTSPAnalysisPage::onExportMarkdown()
             complianceScore,
             transportScore,
             naluRecords,
+            protocolDistribution,
             codecScore
         );
         
@@ -1241,7 +1349,6 @@ void RTSPAnalysisPage::setupUi()
     mainLayout->setSpacing(16);
 
     setupControlBar();
-    setupEnvironmentPanel();
     mainLayout->addWidget(m_controlPanel);
     qDebug() << "[RTSPAnalysisPage] Control panel added to layout";
 
@@ -1278,7 +1385,6 @@ void RTSPAnalysisPage::setupUi()
     qDebug() << "[RTSPAnalysisPage] Analysis tabs count:" << m_analysisTabs->count();
 
     mainLayout->addWidget(m_mainSplitter, 1);
-    mainLayout->addWidget(m_envPanel);
     qDebug() << "[RTSPAnalysisPage] Main splitter added to layout";
     qDebug() << "[RTSPAnalysisPage] UI setup complete";
 }
@@ -1312,6 +1418,9 @@ void RTSPAnalysisPage::setupAnalysisArea()
     qDebug() << "[RTSPAnalysisPage] Created QTabWidget:" << m_analysisTabs;
     connect(m_analysisTabs, &QTabWidget::currentChanged, this, &RTSPAnalysisPage::onNaluTabChanged);
 
+    setupDashboardPage();
+    qDebug() << "[RTSPAnalysisPage] Dashboard page widget:" << m_dashboardWidget;
+
     setupSequenceDiagramArea();
     qDebug() << "[RTSPAnalysisPage] Sequence diagram widget:" << m_sequenceDiagramWidget;
 
@@ -1333,17 +1442,16 @@ void RTSPAnalysisPage::setupAnalysisArea()
     setupDeepDiagnosisArea();
     qDebug() << "[RTSPAnalysisPage] Deep diagnosis widget:" << m_deepDiagnosisWidget;
 
-    setupProbeManagementArea();
-    qDebug() << "[RTSPAnalysisPage] Probe management widget:" << m_probeManagementWidget;
-
+    m_analysisTabs->addTab(m_dashboardWidget, "首页仪表盘");
     m_analysisTabs->addTab(m_sequenceDiagramWidget, "序列图");
     m_analysisTabs->addTab(m_signalingViewWidget, "信令记录");
     m_analysisTabs->addTab(m_sdpTranslationWidget, "SDP翻译");
-    m_analysisTabs->addTab(m_naluTimelineWidget, "NALU 泳道图");
     m_analysisTabs->addTab(m_deepDiagnosisWidget, "深度诊断");
-    m_analysisTabs->addTab(m_probeManagementWidget, "探针联动");
     m_analysisTabs->addTab(m_qosChartsWidget, "QoS图表");
     m_analysisTabs->addTab(m_scoreDashboardWidget, "评估仪表盘");
+
+    // 设置 Tab 图标 (Index 0 Dashboard)
+    m_analysisTabs->setTabIcon(0, QIcon(":/icons/dashboard.png")); 
 
     // Force table refresh when deep diagnosis tab becomes visible
     connect(m_analysisTabs, &QTabWidget::currentChanged, this, [this](int index) {
@@ -2056,33 +2164,66 @@ void RTSPAnalysisPage::setupControlBar()
     connect(m_pauseButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPauseClicked);
 }
 
-void RTSPAnalysisPage::setupEnvironmentPanel()
+void RTSPAnalysisPage::setupDashboardPage()
 {
-    m_envPanel = new QWidget(this);
-    m_envPanel->setFixedHeight(35);
-    m_envPanel->setStyleSheet("background-color: #f3f2f1; border-top: 1px solid #edebe9;");
-    
-    auto* layout = new QHBoxLayout(m_envPanel);
-    layout->setContentsMargins(15, 0, 15, 0);
+    m_dashboardWidget = new QWidget(this);
+    auto* layout = new QVBoxLayout(m_dashboardWidget);
+    layout->setContentsMargins(20, 20, 20, 20);
     layout->setSpacing(20);
 
-    QLabel* title = new QLabel("环境自检:", m_envPanel);
-    title->setStyleSheet("font-weight: bold; color: #323130;");
-    layout->addWidget(title);
+    // Section 1: 环境诊断 (Environment)
+    auto* envGroup = new QGroupBox("系统环境诊断 (Environment Diagnosis)", m_dashboardWidget);
+    auto* envLayout = new QGridLayout(envGroup);
+    envLayout->setContentsMargins(15, 20, 15, 15);
+    envLayout->setSpacing(15);
+    
+    m_tsharkStatusLabel = new QLabel(envGroup);
+    m_npcapStatusLabel = new QLabel(envGroup);
+    updateEnvironmentStatus(); // 初始检测
 
-    m_tsharkStatusLabel = new QLabel(m_envPanel);
-    m_npcapStatusLabel = new QLabel(m_envPanel);
-    updateEnvironmentStatus();
+    envLayout->addWidget(new QLabel("TShark 状态:"), 0, 0);
+    envLayout->addWidget(m_tsharkStatusLabel, 0, 1);
+    envLayout->addWidget(new QLabel("Npcap 状态:"), 1, 0);
+    envLayout->addWidget(m_npcapStatusLabel, 1, 1);
+    
+    auto* refreshEnvBtn = new QPushButton(" 立即重新检测环境", envGroup);
+    refreshEnvBtn->setFixedWidth(200);
+    refreshEnvBtn->setStyleSheet("QPushButton { background: #f5f5f7; border: 1px solid #d2d2d7; border-radius: 6px; padding: 6px; font-weight: 500; } QPushButton:hover { background: #e8e8ed; }");
+    connect(refreshEnvBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::updateEnvironmentStatus);
+    envLayout->addWidget(refreshEnvBtn, 2, 0, 1, 2);
 
-    layout->addWidget(m_tsharkStatusLabel);
-    layout->addWidget(m_npcapStatusLabel);
+    layout->addWidget(envGroup);
 
-    layout->addStretch();
+    // Section 2: 探针联动 (Probe Linkage)
+    auto* probeGroup = new QGroupBox("探针联动控制 (Probe Linkage)", m_dashboardWidget);
+    auto* probeLayout = new QVBoxLayout(probeGroup);
+    probeLayout->setContentsMargins(15, 20, 15, 15);
 
-    // Core integrated engine status
-    QLabel* coreStatus = new QLabel("✅ Core Analysis: Built-in", m_envPanel);
-    coreStatus->setStyleSheet("color: #0078D4;");
-    layout->addWidget(coreStatus);
+    auto* probeHeader = new QWidget(probeGroup);
+    auto* probeHeaderLayout = new QHBoxLayout(probeHeader);
+    probeHeaderLayout->setContentsMargins(0, 0, 0, 0);
+    
+    m_probeConnectionStatus = new QLabel("🔗 探针连接状态: 未连接", probeHeader);
+    m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #86868B;");
+    
+    m_probeLinkageToggle = new QPushButton("开启联动", probeHeader);
+    m_probeLinkageToggle->setCheckable(true);
+    m_probeLinkageToggle->setFixedWidth(130);
+    m_probeLinkageToggle->setStyleSheet("QPushButton { background: #007aff; color: white; border-radius: 8px; padding: 10px; font-weight: bold; } QPushButton:checked { background: #ff3b30; }");
+    connect(m_probeLinkageToggle, &QPushButton::toggled, this, &RTSPAnalysisPage::onToggleProbeLinkage);
+    
+    probeHeaderLayout->addWidget(m_probeConnectionStatus);
+    probeHeaderLayout->addStretch();
+    probeHeaderLayout->addWidget(m_probeLinkageToggle);
+    probeLayout->addWidget(probeHeader);
+
+    m_probeLogView = new QTextEdit(probeGroup);
+    m_probeLogView->setReadOnly(true);
+    m_probeLogView->setStyleSheet("background: #1e1e1e; color: #00ff00; font-family: 'Consolas'; font-size: 12px; border-radius: 8px; padding: 10px;");
+    probeLayout->addWidget(new QLabel("联动实时日志:"));
+    probeLayout->addWidget(m_probeLogView, 1);
+
+    layout->addWidget(probeGroup, 1);
 }
 
 void RTSPAnalysisPage::updateEnvironmentStatus()
@@ -2265,16 +2406,6 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     m_packetTableView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_packetTableView->setItemDelegateForColumn(6, new NoElideDelegate(m_packetTableView));
     
-    for (int c = 0; c < 7; ++c)
-        m_packetTableView->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Interactive);
-        
-    m_packetTableView->horizontalHeader()->resizeSection(0, 60);
-    m_packetTableView->horizontalHeader()->resizeSection(1, 90);
-    m_packetTableView->horizontalHeader()->resizeSection(2, 130);
-    m_packetTableView->horizontalHeader()->resizeSection(3, 130);
-    m_packetTableView->horizontalHeader()->resizeSection(4, 70);
-    m_packetTableView->horizontalHeader()->resizeSection(5, 60);
-    m_packetTableView->horizontalHeader()->resizeSection(6, 600);
     m_packetTableView->verticalHeader()->setVisible(false);
     m_packetTableView->verticalHeader()->setDefaultSectionSize(26);
     m_packetTableView->setStyleSheet("QTableView { border: none; font-size: 13px; gridline-color: #f0f0f0; } QHeaderView::section { background-color: #3d4449; color: white; padding: 6px; font-weight: bold; border: 1px solid #2b2e32; }");
@@ -2397,32 +2528,6 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     connect(scSelectAll, &QShortcut::activated, m_protocolTree, [this]() {
         if (m_protocolTree) m_protocolTree->selectAll();
     });
-}
-
-void RTSPAnalysisPage::setupProbeManagementArea()
-{
-    m_probeManagementWidget = new QWidget(this);
-    QVBoxLayout* mainLayout = new QVBoxLayout(m_probeManagementWidget);
-    mainLayout->setContentsMargins(20, 20, 20, 20);
-    mainLayout->setSpacing(20);
-
-    QWidget* header = new QWidget(this);
-    QHBoxLayout* hLayout = new QHBoxLayout(header);
-    m_probeConnectionStatus = new QLabel("🔗 探针连接状态: 未连接", this);
-    m_probeConnectionStatus->setStyleSheet("font-size: 16px; font-weight: bold; color: #888;");
-    m_probeLinkageToggle = new QPushButton("开启联动", this);
-    m_probeLinkageToggle->setCheckable(true);
-    m_probeLinkageToggle->setFixedWidth(130);
-    m_probeLinkageToggle->setStyleSheet("QPushButton { background: #007aff; color: white; border-radius: 8px; padding: 10px; font-weight: bold; } QPushButton:checked { background: #ff3b30; }");
-    connect(m_probeLinkageToggle, &QPushButton::toggled, this, &RTSPAnalysisPage::onToggleProbeLinkage);
-    hLayout->addWidget(m_probeConnectionStatus); hLayout->addStretch(); hLayout->addWidget(m_probeLinkageToggle);
-    mainLayout->addWidget(header);
-
-    m_probeLogView = new QTextEdit(this);
-    m_probeLogView->setReadOnly(true);
-    m_probeLogView->setStyleSheet("background: #1e1e1e; color: #00ff00; font-family: 'Consolas'; border-radius: 10px; padding: 10px;");
-    mainLayout->addWidget(new QLabel("联动实时日志 (Linkage Logs):"));
-    mainLayout->addWidget(m_probeLogView, 1);
 }
 
 void RTSPAnalysisPage::onProbeSummaryReceived(const nccs::ProbeSummary& summary)

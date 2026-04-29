@@ -53,9 +53,7 @@ TSharkProcess::TSharkProcess(QObject* parent)
     m_batchTimer.setTimerType(Qt::CoarseTimer);
     connect(&m_batchTimer, &QTimer::timeout, this, &TSharkProcess::flushPending);
 
-    if (qApp->property("expert.batch.enabled").toBool()) {
-        m_batchTimer.start();
-    }
+    // 注意：m_batchTimer 不在构造函数中启动，改为 startLiveCapture() 中启动
 }
 
 void TSharkProcess::setBatchInterval(int ms)
@@ -260,6 +258,11 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     emit resetWorker();
     
     m_userStopped = false; // Reset flag for new capture
+
+    // 启动批处理定时器（从构造函数移至此处，避免空转）
+    if (qApp->property("expert.batch.enabled").toBool() && !m_batchTimer.isActive()) {
+        m_batchTimer.start();
+    }
     
     // Ensure process is really stopped before restarting
     if (m_process->state() != QProcess::NotRunning) {
@@ -329,6 +332,11 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
 
 void TSharkProcess::stopCapture()
 {
+    // 停止批处理定时器
+    if (m_batchTimer.isActive()) {
+        m_batchTimer.stop();
+    }
+
     if (m_process->state() != QProcess::NotRunning) {
         m_userStopped = true; 
         

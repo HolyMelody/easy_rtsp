@@ -18,6 +18,8 @@ QString ReportExporterJson::exportReport(const QString& targetUrl,
                                         const QVector<Anomaly>& anomalies,
                                         const ComplianceScore& complianceScore,
                                         const TransportHealthScore& transportScore,
+                                        const QVector<NALUInfo>& naluRecords,
+                                        const QMap<QString, double>& protocolDistribution,
                                         const CodecScore& codecScore)
 {
     m_lastError.clear();
@@ -41,6 +43,15 @@ QString ReportExporterJson::exportReport(const QString& targetUrl,
     
     // Add scores
     root["scores"] = exportScores(complianceScore, transportScore, codecScore);
+    
+    // Add NALU records
+    if (!naluRecords.isEmpty()) {
+        root["naluRecords"] = exportNaluRecords(naluRecords);
+    }
+    // Add protocol distribution
+    if (!protocolDistribution.isEmpty()) {
+        root["protocolDistribution"] = exportProtocolDistribution(protocolDistribution);
+    }
     
     // Convert to JSON document
     QJsonDocument doc(root);
@@ -348,6 +359,60 @@ QString ReportExporterJson::timestampToString(qint64 timestampMs)
         return "0";
     }
     return QString::number(timestampMs);
+}
+
+QJsonArray ReportExporterJson::exportNaluRecords(const QVector<NALUInfo>& naluRecords)
+{
+    QJsonArray array;
+
+    for (const auto& nalu : naluRecords) {
+        QJsonObject obj;
+        obj["typeName"] = nalu.typeName;
+        obj["size"] = nalu.size;
+        obj["timestampMs"] = nalu.timestampMs;
+        obj["isKeyFrame"] = nalu.isKeyFrame;
+
+        if (!nalu.payload.isEmpty()) {
+            obj["payload"] = QString(nalu.payload.toBase64());
+        }
+
+        // Type enum as string
+        switch (nalu.type) {
+            case NALUType::SPS: obj["type"] = "SPS"; break;
+            case NALUType::PPS: obj["type"] = "PPS"; break;
+            case NALUType::VPS: obj["type"] = "VPS"; break;
+            case NALUType::IDR: obj["type"] = "IDR"; break;
+            case NALUType::Slice: obj["type"] = "Slice"; break;
+            case NALUType::P_Slice: obj["type"] = "P_Slice"; break;
+            case NALUType::B_Slice: obj["type"] = "B_Slice"; break;
+            case NALUType::SEI: obj["type"] = "SEI"; break;
+            default: obj["type"] = "Other"; break;
+        }
+
+        array.append(obj);
+    }
+
+    return array;
+}
+
+QJsonObject ReportExporterJson::exportProtocolDistribution(const QMap<QString, double>& protocolDistribution)
+{
+    QJsonObject obj;
+
+    double total = 0;
+    for (auto it = protocolDistribution.begin(); it != protocolDistribution.end(); ++it) {
+        total += it.value();
+    }
+
+    for (auto it = protocolDistribution.begin(); it != protocolDistribution.end(); ++it) {
+        double pct = (total > 0) ? (it.value() / total * 100.0) : 0.0;
+        obj[it.key()] = QJsonObject({
+            {"count", it.value()},
+            {"percentage", pct}
+        });
+    }
+
+    return obj;
 }
 
 } // namespace nccs

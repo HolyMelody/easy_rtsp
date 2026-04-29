@@ -131,9 +131,8 @@ private:
     void setupScoreDashboard();
     void setupNaluTimelineArea();
     void setupDeepDiagnosisArea();
-    void setupProbeManagementArea();
+    void setupDashboardPage(); // 合并首页
     void setupControlBar();
-    void setupEnvironmentPanel();
     void updateEnvironmentStatus();
     void applyModernStyle();
     
@@ -189,6 +188,7 @@ private:
     QWidget* m_scoreDashboardWidget;
     QWidget* m_naluTimelineWidget;
     QWidget* m_deepDiagnosisWidget;
+    QWidget* m_dashboardWidget; // 新首页仪表盘
     
     // Signaling record table
     QTableWidget* m_signalingTable;
@@ -267,7 +267,6 @@ private:
     
     // Probe/Linkage
     ProbeClient* m_probeClient = nullptr;
-    QWidget* m_probeManagementWidget = nullptr;
     QLabel* m_probeConnectionStatus = nullptr;
     QPushButton* m_probeLinkageToggle = nullptr;
     QTextEdit* m_probeLogView = nullptr;

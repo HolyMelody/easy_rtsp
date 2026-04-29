@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include "analysis/RTSPDataModels.h"
+#include "analysis/NALUParser.h"
 
 namespace nccs {
 
@@ -22,6 +23,8 @@ public:
                         const QVector<Anomaly>& anomalies,
                         const ComplianceScore& complianceScore,
                         const TransportHealthScore& transportScore,
+                        const QVector<NALUInfo>& naluRecords = {},
+                        const QMap<QString, double>& protocolDistribution = {},
                         const CodecScore& codecScore = {});
     
     // Export individual components
@@ -31,6 +34,8 @@ public:
     QJsonArray exportQoSSamples(const QVector<RTPStats>& samples);
     QJsonArray exportAnomalies(const QVector<Anomaly>& anomalies);
     QJsonObject exportScores(const ComplianceScore& compliance, const TransportHealthScore& transport, const CodecScore& codec);
+    QJsonArray exportNaluRecords(const QVector<NALUInfo>& naluRecords);
+    QJsonObject exportProtocolDistribution(const QMap<QString, double>& protocolDistribution);
     
     // Save to file
     bool saveToFile(const QString& filePath, const QString& jsonContent);

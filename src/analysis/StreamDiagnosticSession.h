@@ -1,72 +1,58 @@
 #pragma once
 
+#include <QObject>
 #include <QString>
 #include <QVector>
-#include <QMap>
-#include <QSet>
-#include <QByteArray>
+#include <QMutex>
 #include "analysis/RTSPDataModels.h"
-#include "analysis/NALUParser.h"
 #include "common/Types.h"
 
 namespace nccs {
 
-// 环境健康状态结构体
-struct EnvironmentStatus {
-    bool tsharkAvailable = false;
-    QString tsharkVersion;
-    bool npcapAvailable = false;
-    bool probeServiceAvailable = false;
-    QStringList activeInterfaces;
-    QMap<QString, double> interfacePPS; // 网卡名 -> 每秒包数
-};
+/**
+ * @brief StreamDiagnosticSession holds all diagnostic data for a single RTSP stream.
+ * Acts as a container for cross-component data unification.
+ */
+class StreamDiagnosticSession : public QObject {
+    Q_OBJECT
 
-struct StreamDiagnosticSession
-{
-    // === 信令域 ===
-    RTSPSession              sessionInfo;
-    QVector<SignalingRecord> signalingRecords;
-    SDPInfo                  sdpInfo;
+public:
+    explicit StreamDiagnosticSession(const QString& url, QObject* parent = nullptr);
+    virtual ~StreamDiagnosticSession() = default;
 
-    // === 传输域 ===
-    QVector<RTPStats>        qosSamples;           
-    ProbeSummary             lastProbeSummary;     
+    QString getUrl() const { return m_url; }
 
-    // === 码流域 ===
-    QVector<NALUInfo>        naluRecords;          
-    GOPMetrics               gopMetrics;           
-    StreamMetadata           streamMetadata;
+    // Data Accessors
+    QVector<SignalingRecord> getSignalingRecords() const;
+    SDPInfo getSDPInfo() const;
+    RTPStats getRTPStats() const;
+    QVector<NALUInfo> getNaluRecords() const;
+    GOPMetrics getGopMetrics() const;
+    QVector<Anomaly> getAnomalies() const;
 
-    // === 环境域 ===
-    EnvironmentStatus        envStatus;
-    QString                  selectedInterface;
+    // Data Updaters (Internal use or from providers)
+    void addSignalingRecord(const SignalingRecord& record);
+    void setSDPInfo(const SDPInfo& sdpInfo);
+    void updateRTPStats(const RTPStats& stats);
+    void addNaluRecord(const NALUInfo& nalu);
+    void updateGopMetrics(const GOPMetrics& metrics);
+    void addAnomaly(const Anomaly& anomaly);
 
-    // === 协议动态池 ===
-    QSet<QString>            discoveredProtocols;  
-    QMap<QString, uint64_t>  protocolPacketCounts; 
+signals:
+    void dataUpdated(); // Emitted when any major data changed
 
-    // === 关联域 ===
-    QMap<uint64_t, QByteArray> idrPayloadSamples; // Frame ID -> 256字节样本
+private:
+    QString m_url;
+    mutable QMutex m_dataMutex;
 
-    // === 异常域 ===
-    QVector<Anomaly>         anomalies;
+    QVector<SignalingRecord> m_signalingRecords;
+    SDPInfo m_sdpInfo;
+    RTPStats m_rtpStats;
+    QVector<NALUInfo> m_naluRecords;
+    GOPMetrics m_gopMetrics;
+    QVector<Anomaly> m_anomalies;
 
-    void reset() {
-        sessionInfo = RTSPSession();
-        signalingRecords.clear();
-        sdpInfo = SDPInfo();
-        qosSamples.clear();
-        lastProbeSummary = ProbeSummary();
-        naluRecords.clear();
-        gopMetrics = GOPMetrics();
-        streamMetadata = StreamMetadata();
-        idrPayloadSamples.clear();
-        anomalies.clear();
-        discoveredProtocols.clear();
-        protocolPacketCounts.clear();
-        envStatus = EnvironmentStatus();
-        selectedInterface.clear();
-    }
+    static const int MAX_RECORDS = 1000;
 };
 
 } // namespace nccs

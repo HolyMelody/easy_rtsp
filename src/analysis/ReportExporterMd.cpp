@@ -16,6 +16,7 @@ QString ReportExporterMd::exportReport(const QString& targetUrl,
                                       const ComplianceScore& complianceScore,
                                       const TransportHealthScore& transportScore,
                                       const QVector<NALUInfo>& naluRecords,
+                                      const QMap<QString, double>& protocolDistribution,
                                       const CodecScore& codecScore)
 {
     QString report;
@@ -24,9 +25,11 @@ QString ReportExporterMd::exportReport(const QString& targetUrl,
     report += generateCodecSection(codecScore);
     report += generateSignalingSequence(signalingRecords);
     report += generateNaluTimeline(naluRecords);
+    report += generateKeyframePayloads(naluRecords);
     report += generateSDPSection(sdpInfo);
     report += generateAnomalySection(anomalies);
     report += generateQoSSection(qosSamples);
+    report += generateProtocolDistributionSection(protocolDistribution);
     report += generateFooter();
     return report;
 }
@@ -151,6 +154,28 @@ QString ReportExporterMd::generateNaluTimeline(const QVector<NALUInfo>& naluReco
     return section;
 }
 
+QString ReportExporterMd::generateKeyframePayloads(const QVector<NALUInfo>& naluRecords)
+{
+    QString section = "## 2.6 Keyframe & Metadata Payloads (Hex Dump)\n\n";
+    bool found = false;
+
+    for (const auto& nalu : naluRecords) {
+        if (!nalu.payload.isEmpty()) {
+            found = true;
+            section += QString("### %1 (at %2ms, %3 bytes)\n")
+                .arg(nalu.typeName)
+                .arg(nalu.timestampMs)
+                .arg(nalu.size);
+            section += "```\n";
+            section += QString(nalu.payload.toHex(' ')).toUpper();
+            section += "\n```\n\n";
+        }
+    }
+
+    if (!found) return "";
+    return section;
+}
+
 QString ReportExporterMd::generateSDPSection(const SDPInfo& sdpInfo)
 {
     QString section = "## 3. SDP Analysis\n\n";
@@ -259,6 +284,30 @@ QString ReportExporterMd::escapeMd(const QString& text)
     QString escaped = text;
     escaped.replace("|", "\\|");
     return escaped;
+}
+
+QString ReportExporterMd::generateProtocolDistributionSection(const QMap<QString, double>& protocolDistribution)
+{
+    if (protocolDistribution.isEmpty()) return "";
+
+    QString section = "## 6. Protocol Distribution\n\n";
+
+    double total = 0;
+    for (auto it = protocolDistribution.begin(); it != protocolDistribution.end(); ++it) {
+        total += it.value();
+    }
+
+    section += "| Protocol | Count | Percentage |\n";
+    section += "| :--- | :--- | :--- |\n";
+    for (auto it = protocolDistribution.begin(); it != protocolDistribution.end(); ++it) {
+        double pct = (total > 0) ? (it.value() / total * 100.0) : 0.0;
+        section += QString("| %1 | %2 | %3% |\n")
+            .arg(it.key())
+            .arg(static_cast<int>(it.value()))
+            .arg(pct, 0, 'f', 1);
+    }
+    section += "\n";
+    return section;
 }
 
 } // namespace nccs

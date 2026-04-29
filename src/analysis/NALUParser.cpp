@@ -21,10 +21,15 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
         switch (type) {
             case 5: info.type = NALUType::IDR; info.isKeyFrame = true; break;
             case 7: info.type = NALUType::SPS; info.isKeyFrame = true; break;
-            case 8: info.type = NALUType::PPS; break;
+            case 8: info.type = NALUType::PPS; info.isKeyFrame = true; break;
             case 6: info.type = NALUType::SEI; break;
             case 1: info.type = NALUType::Slice; break;
             default: info.type = NALUType::Other; break;
+        }
+        
+        // 保存元数据/关键帧载荷 (单 NALU)
+        if (info.isKeyFrame || info.type == NALUType::SEI) {
+            info.payload = QByteArray(reinterpret_cast<const char*>(payload), size);
         }
         m_fuState.inProgress = false;
     } 
@@ -34,6 +39,7 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
         bool hasSps = false;
         bool hasPps = false;
         bool hasIdr = false;
+        QByteArray metaData; // 存 SPS/PPS
 
         int offset = 1;
         while (offset + 2 <= size) {
@@ -42,8 +48,14 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
             if (naluSize <= 0 || offset + naluSize > size) break;
 
             uint8_t innerType = payload[offset] & 0x1F;
-            if (innerType == 7) hasSps = true;
-            else if (innerType == 8) hasPps = true;
+            if (innerType == 7) {
+                hasSps = true;
+                metaData.append(reinterpret_cast<const char*>(payload + offset), naluSize);
+            }
+            else if (innerType == 8) {
+                hasPps = true;
+                metaData.append(reinterpret_cast<const char*>(payload + offset), naluSize);
+            }
             else if (innerType == 5) hasIdr = true;
 
             offset += naluSize;
@@ -52,8 +64,10 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
         if (hasSps) {
             info.type = NALUType::SPS;
             info.isKeyFrame = true;
+            info.payload = metaData;
         } else if (hasPps) {
             info.type = NALUType::PPS;
+            info.payload = metaData;
         } else if (hasIdr) {
             info.type = NALUType::IDR;
             info.isKeyFrame = true;
@@ -114,10 +128,15 @@ NALUInfo NALUParser::parseH265(const uint8_t* payload, int size, bool marker, qi
             case 21: info.type = NALUType::IDR; info.isKeyFrame = true; break;
             case 32: info.type = NALUType::VPS; info.isKeyFrame = true; break;
             case 33: info.type = NALUType::SPS; info.isKeyFrame = true; break;
-            case 34: info.type = NALUType::PPS; break;
+            case 34: info.type = NALUType::PPS; info.isKeyFrame = true; break;
             case 39: info.type = NALUType::SEI; break;
             case 1:  info.type = NALUType::Slice; break;
             default: info.type = NALUType::Other; break;
+        }
+
+        // 保存元数据/关键帧载荷 (单 NALU)
+        if (info.isKeyFrame || info.type == NALUType::SEI) {
+            info.payload = QByteArray(reinterpret_cast<const char*>(payload), size);
         }
         m_fuState.inProgress = false;
     } 

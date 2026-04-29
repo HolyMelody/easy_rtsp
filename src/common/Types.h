@@ -4,6 +4,7 @@
 #include <vector>
 #include <QString>
 #include <QMap>
+#include <QByteArray>
 
 namespace nccs {
 
@@ -27,6 +28,7 @@ struct NALUInfo {
     int size = 0;
     qint64 timestampMs = 0;
     bool isKeyFrame = false;
+    QByteArray payload; // 关键帧载荷 (SPS/PPS/VPS/IDR)
 };
 
 struct NetworkInterface {
