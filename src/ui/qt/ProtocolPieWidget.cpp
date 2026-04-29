@@ -15,7 +15,7 @@
 namespace nccs {
 
 // 静态颜色池：包含 40 种互不冲突的颜色
-static const QColor s_largePalette[] = {
+const QColor ProtocolPieWidget::s_largePalette[] = {
     QColor("#107C10"), QColor("#007AFF"), QColor("#D97706"), QColor("#7B61FF"),
     QColor("#E84855"), QColor("#00B4D8"), QColor("#F4A261"), QColor("#2D6A4F"),
     QColor("#9B5DE5"), QColor("#F15BB5"), QColor("#86868B"), QColor("#00BBF9"),
@@ -37,7 +37,7 @@ static QColor getPersistentColor(const QString& proto) {
         return s_persistentColorMap[proto];
     }
     // 按顺序从调色板取色，取完后循环
-    QColor color = s_largePalette[s_nextColorIndex % 40];
+    QColor color = ProtocolPieWidget::s_largePalette[s_nextColorIndex % 40];
     s_persistentColorMap[proto] = color;
     s_nextColorIndex++;
     return color;
@@ -45,9 +45,43 @@ static QColor getPersistentColor(const QString& proto) {
 
 ProtocolPieWidget::ProtocolPieWidget(QWidget* parent)
     : QWidget(parent)
+    , m_legendContainer(nullptr)
+    , m_legendLayout(nullptr)
+    , m_scrollArea(nullptr)
 {
-    setMinimumSize(200, 280);
-    setMouseTracking(true); // 必须开启，否则 mouseMoveEvent 只有在按下鼠标时才触发
+    setMinimumSize(200, 350);
+    setMouseTracking(true);
+    setupUi();
+}
+
+ProtocolPieWidget::~ProtocolPieWidget()
+{
+}
+
+void ProtocolPieWidget::setupUi()
+{
+    QVBoxLayout* mainLayout = new QVBoxLayout(this);
+    mainLayout->setContentsMargins(5, 5, 5, 5);
+    mainLayout->setSpacing(5);
+
+    // Spacer for the pie chart area (top half)
+    mainLayout->addSpacing(160); 
+
+    // Scroll area for legend (bottom half)
+    m_scrollArea = new QScrollArea(this);
+    m_scrollArea->setWidgetResizable(true);
+    m_scrollArea->setFrameShape(QFrame::NoFrame);
+    m_scrollArea->setStyleSheet("background: transparent;");
+
+    m_legendContainer = new QWidget();
+    m_legendContainer->setStyleSheet("background: transparent;");
+    m_legendLayout = new QVBoxLayout(m_legendContainer);
+    m_legendLayout->setContentsMargins(5, 5, 5, 5);
+    m_legendLayout->setSpacing(2);
+    m_legendLayout->addStretch();
+
+    m_scrollArea->setWidget(m_legendContainer);
+    mainLayout->addWidget(m_scrollArea);
 }
 
 void ProtocolPieWidget::mouseMoveEvent(QMouseEvent* event)
@@ -55,31 +89,14 @@ void ProtocolPieWidget::mouseMoveEvent(QMouseEvent* event)
     if (m_total <= 0) return;
     
     int newHoverIndex = -1;
-    QPointF pos = event->position(); // 使用浮点坐标更精准
+    QPointF pos = event->position();
 
-    // 1. 实时精准计算当前布局下的各个区域位置
-    bool isNarrow = width() < 280;
-    int radius;
-    QRect pieRect;
-    int legendX, legendY, itemHeight;
+    // Calculate pie rect (same as in paintEvent)
+    int radius = qMin(width(), 150) / 2;
+    radius = static_cast<int>(radius * 0.85);
+    QRect pieRect = QRect((width() - radius * 2) / 2, 10, radius * 2, radius * 2);
 
-    if (isNarrow) {
-        radius = static_cast<int>(qMin(width(), height() / 2) / 2 * 0.85);
-        pieRect = QRect((width() - radius * 2) / 2, 10, radius * 2, radius * 2);
-        legendX = 15;
-        legendY = pieRect.bottom() + 15;
-        itemHeight = qBound(12, (height() - legendY) / 12, 18);
-    } else {
-        int legendWidth = qBound(100, width() / 3, 180);
-        int pieAreaWidth = width() - legendWidth - 30;
-        radius = static_cast<int>(qMin(pieAreaWidth, height() - 40) / 2 * 0.9);
-        pieRect = QRect(20, (height() - radius * 2) / 2, radius * 2, radius * 2);
-        legendX = pieRect.right() + 25;
-        legendY = pieRect.top();
-        itemHeight = qBound(14, height() / 15, 22);
-    }
-
-    // 2. 检测鼠标是否在饼图块上 (改用 QPainterPath 像素级碰撞检测，解决高分屏和坐标漂移)
+    // Detect mouse on pie slices
     int startAngle = 90 * 16;
     for (int i = 0; i < m_slices.size(); ++i) {
         if (m_slices[i].count <= 0) continue;
@@ -95,14 +112,6 @@ void ProtocolPieWidget::mouseMoveEvent(QMouseEvent* event)
             break;
         }
         startAngle += spanAngle;
-    }
-
-    // 3. 检测鼠标是否在图例文字上
-    if (newHoverIndex == -1 && pos.x() >= legendX - 10 && pos.x() <= width()) {
-        int idx = static_cast<int>((pos.y() - legendY) / itemHeight);
-        if (idx >= 0 && idx < m_slices.size()) {
-            newHoverIndex = idx;
-        }
     }
 
     if (m_hoveredIndex != newHoverIndex) {
@@ -125,40 +134,60 @@ void ProtocolPieWidget::setData(const QMap<QString, double>& distribution)
     m_slices.clear();
     m_total = 0;
 
-    // 1. 先计算总数
     for (auto it = distribution.constBegin(); it != distribution.constEnd(); ++it) {
         m_total += static_cast<int>(it.value());
     }
 
-    // 2. 静态顺序列表
     static const QStringList staticOrder = {
         "RTP", "RTSP", "RTCP", "SDP", "data", "SSDP", "MDNS", "HTTP", "TCP", "UDP", "Other"
     };
 
     QSet<QString> processed;
-
-    // 添加核心协议
     for (const QString& proto : staticOrder) {
         int count = static_cast<int>(distribution.value(proto, 0.0));
         m_slices.append({proto, count, getPersistentColor(proto)});
         processed.insert(proto);
     }
 
-    // 记录新发现的动态协议
     for (auto it = distribution.constBegin(); it != distribution.constEnd(); ++it) {
         if (!processed.contains(it.key()) && !m_extraOrder.contains(it.key())) {
             m_extraOrder.append(it.key());
         }
     }
 
-    // 添加动态协议（即使 0 也会显示）
     for (const QString& proto : m_extraOrder) {
         if (processed.contains(proto)) continue;
         int count = static_cast<int>(distribution.value(proto, 0.0));
         m_slices.append({proto, count, getPersistentColor(proto)});
     }
 
+    updateLegend();
     update();
+}
+
+void ProtocolPieWidget::updateLegend()
+{
+    // Clear existing labels
+    QLayoutItem* item;
+    while ((item = m_legendLayout->takeAt(0)) != nullptr) {
+        if (item->widget()) {
+            item->widget()->deleteLater();
+        }
+        delete item;
+    }
+
+    for (int i = 0; i < m_slices.size(); ++i) {
+        const auto& slice = m_slices[i];
+        if (slice.count <= 0 && !m_extraOrder.contains(slice.label)) continue;
+
+        double pct = (m_total > 0) ? (100.0 * slice.count / m_total) : 0.0;
+        QString text = QString("%1: %2 (%3%)").arg(slice.label).arg(slice.count).arg(pct, 0, 'f', 1);
+
+        QLabel* label = new QLabel(text);
+        label->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px;").arg(slice.color.name()));
+        m_legendLayout->insertWidget(m_legendLayout->count() - 1, label);
+    }
+    m_legendLayout->addStretch();
 }
 
 void ProtocolPieWidget::clear()
@@ -166,6 +195,7 @@ void ProtocolPieWidget::clear()
     m_slices.clear();
     m_extraOrder.clear();
     m_total = 0;
+    updateLegend();
     update();
 }
 
@@ -177,38 +207,10 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
-    // 1. 响应式布局决策
-    bool isNarrow = width() < 280; // 窄屏判断阈值
-    
-    int radius;
-    QRect pieRect;
-    int legendX, legendY, itemHeight, fontSize;
+    int radius = qMin(width(), 150) / 2;
+    radius = static_cast<int>(radius * 0.85);
+    QRect pieRect = QRect((width() - radius * 2) / 2, 10, radius * 2, radius * 2);
 
-    if (isNarrow) {
-        // --- 窄屏模式：上下布局 ---
-        radius = qMin(width(), height() / 2) / 2;
-        radius = static_cast<int>(radius * 0.85);
-        pieRect = QRect((width() - radius * 2) / 2, 10, radius * 2, radius * 2);
-        
-        legendX = 15;
-        legendY = pieRect.bottom() + 15;
-        itemHeight = qBound(12, (height() - legendY) / 12, 18);
-        fontSize = qBound(7, height() / 60, 9);
-    } else {
-        // --- 宽屏模式：左右布局 ---
-        int legendWidth = qBound(100, width() / 3, 180);
-        int pieAreaWidth = width() - legendWidth - 30;
-        radius = qMin(pieAreaWidth, height() - 40) / 2;
-        radius = static_cast<int>(radius * 0.9);
-        
-        pieRect = QRect(20, (height() - radius * 2) / 2, radius * 2, radius * 2);
-        legendX = pieRect.right() + 25;
-        legendY = pieRect.top();
-        itemHeight = qBound(14, height() / 15, 22);
-        fontSize = qBound(8, height() / 40, 10);
-    }
-
-    // 2. 绘制饼图
     if (m_total > 0) {
         int startAngle = 90 * 16;
         for (int i = 0; i < m_slices.size(); ++i) {
@@ -222,12 +224,10 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
             path.closeSubpath();
 
             bool isHovered = (m_hoveredIndex == i);
-            
             painter.setBrush(slice.color);
             painter.setPen(Qt::NoPen);
             
             if (isHovered) {
-                // 优化高亮：改为外圈发光效果，不使用 translate 物理位移
                 painter.setPen(QPen(slice.color.lighter(130), 4));
                 QRectF glowRect = QRectF(pieRect).adjusted(-2, -2, 2, 2);
                 painter.drawArc(glowRect, startAngle, spanAngle);
@@ -241,43 +241,6 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
         painter.setBrush(QColor("#f0f0f0"));
         painter.setPen(QPen(QColor("#cccccc"), 1, Qt::DashLine));
         painter.drawEllipse(pieRect);
-    }
-
-    // 3. 绘制响应视图图例
-    QFont font = painter.font();
-    font.setPointSize(fontSize);
-    painter.setFont(font);
-
-    for (int i = 0; i < m_slices.size(); ++i) {
-        const auto& slice = m_slices[i];
-        if (legendY + itemHeight > height()) break;
-
-        bool isHovered = (m_hoveredIndex == i);
-
-        // 高亮时增加一个浅蓝色背景气泡
-        if (isHovered) {
-            painter.setBrush(QColor(0, 122, 255, 30));
-            painter.drawRoundedRect(legendX - 5, legendY, width() - legendX, itemHeight, 4, 4);
-        }
-
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(slice.color);
-        painter.drawRoundedRect(legendX, legendY + (itemHeight - 10) / 2, 10, 10, 2, 2);
-
-        // 绘制文字：高亮时加粗并变色
-        painter.setPen(isHovered ? QColor("#007aff") : QColor("#333333"));
-        font.setBold(isHovered);
-        painter.setFont(font);
-
-        double pct = (m_total > 0) ? (100.0 * slice.count / m_total) : 0.0;
-        QString text = QString("%1: %2 (%3%)").arg(slice.label).arg(slice.count).arg(pct, 0, 'f', 1);
-        painter.drawText(legendX + 18, legendY + itemHeight - 4, text);
-        
-        // 重置字体样式
-        font.setBold(false);
-        painter.setFont(font);
-
-        legendY += itemHeight;
     }
 }
 

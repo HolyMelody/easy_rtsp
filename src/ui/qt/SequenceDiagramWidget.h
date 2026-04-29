@@ -14,6 +14,7 @@ public:
     explicit SequenceDiagramWidget(QWidget* parent = nullptr);
 
     void setRecords(const QVector<SignalingRecord>& records);
+    void addRecord(const SignalingRecord& record);
     void clear();
 
 protected:

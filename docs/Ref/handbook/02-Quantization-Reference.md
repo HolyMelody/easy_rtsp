@@ -64,21 +64,47 @@
 
 ### 3.1 实时传输抖动 (Arrival Jitter)
 - **数据来源**: 系统接收 RTP 包的系统时间戳 (Wall-clock time)。
-- **采集方法**: 计算相邻 RTP 包到达时间的偏差，遵循 RFC 3550 建议的抖动计算模型。
-- **量化标准**: 单位为毫秒 (ms)。
-- **量化意义**: 反映网络链路的拥塞程度和缓冲区压力。抖动持续增大意味着网络交换机排队严重，即将发生丢包。
+- **采集方法**: 在 `RTSPAnalyzerThread::recordFrameData` 中计算相邻 RTP 包到达时间的偏差，使用指数加权移动平均 (EWMA, 0.7/0.3 权重) 平滑处理。
+- **量化标准**:
+    - **单位**: 毫秒 (ms)。
+    - **评分逻辑**: 反映网络链路的拥塞程度和缓冲区压力。
+- **量化意义**: 衡量网络传输的稳定性。抖动持续增大意味着网络交换机排队严重，即将发生丢包。
 
 ### 3.2 序列号空洞与丢包率 (Packet Loss)
 - **数据来源**: RTP 头部 16-bit 序列号 (Sequence Number)。
-- **采集方法**: `RTPStats` 计数器记录预期序列号与实际序列号的差异。
+- **采集方法**: `RTPStats` 计数器记录 `expectedSeqNum` 与实际 `rtpSeq` 的差异。支持 16 位序列号回绕逻辑处理。
 - **量化标准**:
-    - **应用层丢包**: 基于序列号连续性。
-    - **解复用丢包**: 基于 FFmpeg 读帧返回值。
+    - **应用层丢包**: 基于序列号连续性计算 `lostPackets`。
+    - **乱序检测**: 序列号小于预期但接近时计入 `disorderedPackets`。
 - **量化意义**: 衡量传输的可靠性。丢包率 > 1% 即可导致 H.264/H.265 图像参考链损坏，产生花屏。
+
+### 3.3 带宽吞吐与码率波动 (Bitrate Dynamics)
+- **数据来源**: `RTPStats::totalBytes` 累积值。
+- **采集方法**: `RTSPAnalyzerThread::run` 循环中每秒计算增量，换算为 Kbps。
+- **量化标准**: 实时码率与平均码率的离散度。
+- **量化意义**: 帮助识别 VBR (可变码率) 编码器的峰值特征，判断是否超过网络物理带宽限制。
 
 ---
 
-## 4. 综合健康评估 (Overall Health Score)
+## 4. 媒体同步层 (Synchronization Layer)
+
+### 4.1 A/V Sync 偏移 (Lip-Sync Offset)
+- **数据来源**: 音频与视频 RTP 载荷中的 PTS (Presentation Timestamp)。
+- **采集方法**: 记录 `lastAudioPTS` 与 `lastVideoPTS`，计算两者的时轴差值 `avSyncOffsetMs`。
+- **量化标准**: 
+    - **理想区间**: ±20ms。
+    - **报警阈值**: > 100ms。
+- **量化意义**: 衡量音视频同步质量。偏移过大导致视觉与听觉不一致（声画不同步）。
+
+### 4.2 RTCP 墙钟同步 (Wall-clock Mapping)
+- **数据来源**: RTCP Sender Report (SR) 中的 NTP 时间戳。
+- **采集方法**: 拦截解析 RTCP 包中的 `NTP Seconds` 和 `NTP Fraction`。
+- **量化标准**: 成功捕获 RTCP SR 包的频率。
+- **量化意义**: 提供绝对时间参考，对于多路监控录像的异地对齐至关重要。
+
+---
+
+## 5. 综合健康评估 (Overall Health Score)
 
 - **综合算法**: 
   `Overall = (Signaling_Score * 0.2) + (Transport_Score * 0.3) + (Codec_Score * 0.5)`

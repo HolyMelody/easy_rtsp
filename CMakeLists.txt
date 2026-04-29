@@ -18,6 +18,8 @@ find_package(Qt6 6.11.0 REQUIRED COMPONENTS Widgets Concurrent Network PrintSupp
 # Core library sources
 set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/RTSPAnalyzerThread.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/AnalysisSessionManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/EnvironmentChecker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/RTSPHeaderParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/SDPParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/SDPTranslator.cpp

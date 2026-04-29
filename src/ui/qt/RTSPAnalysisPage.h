@@ -21,6 +21,7 @@
 #include <memory>
 #include "analysis/RTSPDataModels.h"
 #include "analysis/NALUParser.h"
+#include "analysis/StreamDiagnosticSession.h"
 
 class QCustomPlot;
 class QCPGraph;
@@ -94,6 +95,11 @@ private slots:
     void onExportJson();
     void onExportMarkdown();
     
+private:
+    void onExportJsonInternal(const QString& filePath);
+    void onExportMarkdownInternal(const QString& filePath);
+    void onExportNaluReportInternal(const QString& filePath);
+    
     // Analyzer slots
     void onSignalingRecordCaptured(const SignalingRecord& record);
     void onSdpParsed(const SDPInfo& sdpInfo);
@@ -119,9 +125,12 @@ private slots:
     void onProbeConnectionChanged(bool connected);
     void onProbeLogMessage(const QString& msg, const QString& type);
     void onAutoReconnectTick();
+    void onEnvironmentStatusChanged(const nccs::EnvironmentStatus& status);
+    void onInterfaceSelected(int index);
 
 private:
     void setupUi();
+    void setupEnvironmentalArea(); // New for Tab 0
     void setupVideoArea();
     void setupAnalysisArea();
     void setupSequenceDiagramArea();
@@ -181,6 +190,7 @@ private:
     
     // Analysis tabs
     QTabWidget* m_analysisTabs;
+    QWidget* m_envDiagnosisWidget;
     QWidget* m_sequenceDiagramWidget;
     NativeFlowWidget* m_nativeFlowWidget;
     QWidget* m_signalingViewWidget;
@@ -192,6 +202,10 @@ private:
     
     // Signaling record table
     QTableWidget* m_signalingTable;
+
+    // Signaling batching (avoid UI freeze on high-frequency RTSP keepalive)
+    QVector<SignalingRecord> m_signalingPendingQueue;
+    QTimer* m_signalingBatchTimer = nullptr;
     
     // NALU timeline view
     QTableWidget* m_naluTable;
@@ -263,7 +277,10 @@ private:
     ComplianceScorer* m_complianceScorer;
     TransportHealthScorer* m_transportScorer;
     CodecScorer* m_codecScorer;
-    QVector<RTPStats> m_qosSamples;  // Historical QoS samples for scoring
+    
+    // === V4.0 Data Hub ===
+    class AnalysisSessionManager* m_sessionManager;
+    class EnvironmentChecker* m_envChecker;
     
     // Probe/Linkage
     ProbeClient* m_probeClient = nullptr;
@@ -304,6 +321,9 @@ private:
 
     // 发现的所有协议，用于饼图稳定显示
     QSet<QString> m_discoveredProtocols;
+
+    // QoS samples for scoring
+    QVector<RTPStats> m_qosSamples;
 
     // Session state
     bool m_isAnalyzing;

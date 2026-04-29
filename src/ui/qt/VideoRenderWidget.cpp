@@ -168,12 +168,18 @@ void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int wid
 {
     try {
         if (!frameData.isEmpty() && width > 0 && height > 0) {
-            // Audio frames don't update the video display
             if (isAudio) return;
-            // Create QImage from data - avoid full copy for performance
+            
+            // Only process frames if the UI is ready to draw to avoid queue buildup
+            static qint64 lastDraw = 0;
+            qint64 now = QDateTime::currentMSecsSinceEpoch();
+            if (now - lastDraw < 30) return; // Cap at ~33 FPS
+            lastDraw = now;
+
             QImage newFrame(reinterpret_cast<const unsigned char*>(frameData.constData()), 
                            width, height, QImage::Format_RGB888);
             if (!newFrame.isNull()) {
+                m_currentFrame = newFrame.copy(); 
                 // Must copy because frameData goes out of scope and QImage would reference freed memory
                 m_currentFrame = newFrame.copy(); // Safe copy with proper stride handling
             }
