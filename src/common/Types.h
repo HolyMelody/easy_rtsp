@@ -3,6 +3,9 @@
 #include <string>
 #include <vector>
 #include <QString>
+#include <QMap>
+#include <QByteArray>
+#include <QCryptographicHash>
 
 namespace nccs {
 
@@ -21,12 +24,17 @@ enum class NALUType {
 };
 
 struct NALUInfo {
-    NALUType type;
+    NALUType type = NALUType::Unknown;
     QString typeName;
-    int size;
-    qint64 timestampMs;
-    QByteArray rawHeader;
+    int size = 0;
+    qint64 timestampMs = 0;
     bool isKeyFrame = false;
+    QByteArray payload; // 关键帧载荷 (SPS/PPS/VPS/IDR)
+
+    QString getFingerprint() const {
+        if (payload.isEmpty()) return "";
+        return QString(QCryptographicHash::hash(payload, QCryptographicHash::Md5).toHex().left(8)).toUpper();
+    }
 };
 
 struct NetworkInterface {
@@ -39,6 +47,16 @@ struct ExpertAnomaly {
     QString title;
     QString description;
     QString suggestion;
+};
+
+struct MediaStreamInfo {
+    QString codec;
+    int width = 0;
+    int height = 0;
+    double fps = 0.0;
+    QString profile;
+    QString level;
+    QMap<QString, QString> extra;
 };
 
 using NetworkInterfaceList = std::vector<NetworkInterface>;

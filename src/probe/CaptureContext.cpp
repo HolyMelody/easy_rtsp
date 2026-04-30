@@ -14,6 +14,15 @@ namespace probe {
 CaptureContext::CaptureContext(const QString& url, QObject* parent)
     : QObject(parent), m_url(url), m_tshark(new nccs::TSharkProcess(this)) {
     connect(m_tshark, &nccs::TSharkProcess::packetReceived, this, &CaptureContext::onPacketReceived);
+    connect(m_tshark, &nccs::TSharkProcess::packetsReceivedBatch, this, [this](const QVector<nccs::TSharkPacket>& batch) {
+        for (const auto& pkt : batch) {
+            onPacketReceived(pkt);
+        }
+    });
+
+    connect(m_tshark, &nccs::TSharkProcess::errorOccurred, this, [this](const QString& err) {
+        qWarning() << "[CaptureContext] TShark error:" << err;
+    });
     m_latencyBuckets.resize(6);
     m_latencyBuckets.fill(0);
 }
@@ -119,15 +128,17 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
             if (packet.rawDetails.contains("rtp_payload")) {
                 QByteArray rtpPayload = QByteArray::fromHex(packet.rawDetails.value("rtp_payload").toString().toUtf8());
                 nccs::NALUInfo nalu = m_naluParser.parseH264(reinterpret_cast<const uint8_t*>(rtpPayload.constData()), rtpPayload.size(), false, 0);
+                
+                // Physical Diagnosis: SPS Fingerprint & Semantic Analysis
                 if (nalu.type == nccs::NALUType::SPS) {
-                    m_lastSps = rtpPayload.mid(1);
+                    m_lastSps = nalu.payload;
                     if (!m_lastPps.isEmpty()) {
                         analyzeSpsPps(m_lastSps, m_lastPps);
                         ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
                         if (center) center->pushMediaInfo(this, m_lastSps, m_lastPps);
                     }
                 } else if (nalu.type == nccs::NALUType::PPS) {
-                    m_lastPps = rtpPayload.mid(1);
+                    m_lastPps = nalu.payload;
                     if (!m_lastSps.isEmpty()) {
                         analyzeSpsPps(m_lastSps, m_lastPps);
                         ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());

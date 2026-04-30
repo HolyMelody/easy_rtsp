@@ -54,7 +54,6 @@ bool PacketIndexer::appendPacket(quint64 frame_id, const QByteArray& detailJson)
         qCritical() << "Failed to write detail to pdata";
         return false;
     }
-    m_pdataFile.flush();
 
     // 构造索引项
     PacketIndexItem item;
@@ -67,7 +66,6 @@ bool PacketIndexer::appendPacket(quint64 frame_id, const QByteArray& detailJson)
         qCritical() << "Failed to write index to idx";
         return false;
     }
-    m_idxFile.flush();
 
     // 更新内存映射
     m_indexMap.insert(frame_id, item);

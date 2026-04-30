@@ -26,6 +26,8 @@ signals:
 private:
     TSharkPacket parseSingleJsonObj(const QJsonObject& obj);
     QByteArray m_lineBuffer;
+    int m_braceDepth = 0;
+    int m_objectStart = -1;
 
     struct RtpState {
         uint32_t lastSeq = 0;

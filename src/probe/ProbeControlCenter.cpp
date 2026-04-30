@@ -67,14 +67,31 @@ void ProbeControlCenter::onSummaryTimerTimeout() {
         QByteArray data;
         QDataStream out(&data, QIODevice::WriteOnly);
         out.setVersion(QDataStream::Qt_6_0);
+        
+        // 协议占比统计（基于最近 1000 个包或 Context 的统计）
+        QMap<QString, double> protoDist;
+        auto recent = ctx->recentPackets();
+        if (!recent.isEmpty()) {
+            for (const auto& p : recent) {
+                protoDist[p.protocol] = protoDist.value(p.protocol, 0.0) + 1.0;
+            }
+            // 归一化为百分比
+            for (auto it = protoDist.begin(); it != protoDist.end(); ++it) {
+                it.value() = (it.value() / recent.size()) * 100.0;
+            }
+        }
+
         out << (qint64)QDateTime::currentMSecsSinceEpoch()   // timestampMs
             << rawSummary.pps                               // pps
-            << rawSummary.bps / 1000.0                      // bitrateKbps (convert from bps)
+            << rawSummary.bps / 1000.0                      // bitrateKbps
             << rawSummary.loss_rate                         // packetLossRate
             << rawSummary.jitter                            // jitterMs
-            << QMap<QString, double>()                      // protocolDistribution (placeholder)
-            << false                                         // hasSignalingError
-            << false;                                        // hasHighLatency
+            << protoDist                                    // protocolDistribution (Real data!)
+            << (rawSummary.loss_rate > 5.0)                  // hasSignalingError (heuristic)
+            << (rawSummary.jitter > 100.0)                   // hasHighLatency (heuristic)
+            << rawSummary.buffer_watermark
+            << rawSummary.buffer_overflows
+            << rawSummary.buffer_underflows;
         sendFrame(client, protocol::MessageType::PROBE_SUMMARY, data);
     }
     updateHtmlReport(cachedSummaries);
@@ -320,6 +337,9 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             qInfo() << "Hub subscribed to diagnosis";
             m_lastHeartbeat[client] = QDateTime::currentMSecsSinceEpoch();
             
+            // 立即回传一个欢迎心跳，确认链路已激活
+            sendFrame(client, protocol::MessageType::HEARTBEAT_ACK, "Diagnosis link activated. Waiting for data...");
+
             // If there are already active capture contexts, push current indices to new subscriber
             for (auto ctx : m_clientContexts.values()) {
                 // Send some recent packets to the new subscriber
@@ -328,12 +348,14 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
                     QDataStream out(&data, QIODevice::WriteOnly);
                     out.setVersion(QDataStream::Qt_6_0);
                     
+                    // Use unified PacketSummary serialization
+                    // Hub's PacketSummary expects: frameNumber, timestamp, srcIp, dstIp, protocol, length, info
                     out << (quint64)pkt.frameNumber;
                     out << (double)pkt.relativeTime;
                     out << pkt.source;
                     out << pkt.destination;
                     out << pkt.protocol;
-                    out << pkt.length;
+                    out << (quint32)pkt.length;
                     out << pkt.info;
                     
                     sendFrame(client, protocol::MessageType::PACKET_INDEX, data);
@@ -505,7 +527,11 @@ void ProbeControlCenter::broadcastSummary(const protocol::ProbeSummary& summary)
         << summary.jitter                                // jitterMs
         << QMap<QString, double>()                        // protocolDistribution
         << false                                          // hasSignalingError
-        << false;                                         // hasHighLatency
+        << false                                          // hasHighLatency
+        << summary.buffer_watermark                      // Phase 4: watermark
+        << summary.buffer_overflows                      // Phase 4: overflows
+        << summary.buffer_underflows;                    // Phase 4: underflows
+
     for (auto client : m_clients) {
         sendFrame(client, protocol::MessageType::PROBE_SUMMARY, data);
     }
@@ -526,13 +552,14 @@ void ProbeControlCenter::broadcastPacketIndex(const protocol::PacketIndex& index
     QDataStream out(&data, QIODevice::WriteOnly);
     out.setVersion(QDataStream::Qt_6_0);
     
-    // Hub's ProbeClient.cpp: in >> pkt.frameNumber >> pkt.timestamp >> pkt.srcIp >> pkt.dstIp >> pkt.protocol >> pkt.length >> pkt.info;
+    // Hub's ProbeClient.cpp expects unified PacketSummary format:
+    // frameNumber, timestamp, srcIp, dstIp, protocol, length, info
     out << (quint64)index.frame_id;
     out << (double)index.timestamp;
     out << srcIp;
     out << dstIp;
     out << QString(index.protocol);
-    out << length;
+    out << (quint32)length;
     out << QString(index.info);
 
     for (auto client : m_clients) {

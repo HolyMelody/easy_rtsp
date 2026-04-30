@@ -43,6 +43,11 @@ struct ProbeSummary {
     double jitter;
     double loss_rate;
     uint32_t rtt_ms;
+    
+    // Phase 4: Virtual Buffer metrics
+    double buffer_watermark;    // 0.0 - 1.0
+    uint32_t buffer_overflows;
+    uint32_t buffer_underflows;
 };
 
 struct PacketIndex {

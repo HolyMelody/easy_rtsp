@@ -1,4 +1,5 @@
 #include "TSharkParserWorker.h"
+#include "engine/NALUParser.h"
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QDebug>
@@ -10,24 +11,24 @@ TSharkParserWorker::TSharkParserWorker(QObject* parent) : QObject(parent) {}
 void TSharkParserWorker::processData(const QByteArray& data) {
     m_lineBuffer.append(data);
 
-    int newlineIndex = -1;
-    while ((newlineIndex = m_lineBuffer.indexOf('\n')) >= 0) {
-        QByteArray line = m_lineBuffer.left(newlineIndex).trimmed();
-        m_lineBuffer.remove(0, newlineIndex + 1);
+    // EK format is LINE-BASED. Each line is a separate JSON object.
+    while (m_lineBuffer.contains('\n')) {
+        int newlineIdx = m_lineBuffer.indexOf('\n');
+        QByteArray line = m_lineBuffer.left(newlineIdx).trimmed();
+        m_lineBuffer.remove(0, newlineIdx + 1);
 
-        if (line.isEmpty() || line.startsWith("{\"index\"")) {
-            continue;
-        }
+        if (line.isEmpty() || line == "[" || line == "]" || line == ",") continue;
+
+        // Skip TShark metadata lines (index lines in EK format)
+        if (line.contains("\"index\"") && !line.contains("\"layers\"")) continue;
 
         QJsonParseError parseError{};
         QJsonDocument doc = QJsonDocument::fromJson(line, &parseError);
-        if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-            continue;
-        }
-
-        TSharkPacket pkt = parseSingleJsonObj(doc.object());
-        if (pkt.frameNumber > 0) {
-            emit packetParsed(pkt);
+        if (parseError.error == QJsonParseError::NoError && doc.isObject()) {
+            TSharkPacket pkt = parseSingleJsonObj(doc.object());
+            if (pkt.frameNumber > 0) {
+                emit packetParsed(pkt);
+            }
         }
     }
 }
@@ -35,6 +36,8 @@ void TSharkParserWorker::processData(const QByteArray& data) {
 void TSharkParserWorker::reset() {
     m_lineBuffer.clear();
     m_rtpStates.clear();
+    m_braceDepth = 0;
+    m_objectStart = -1;
 }
 
 TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
@@ -108,6 +111,31 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
         pkt.rtpSeq = (uint32_t)findField("rtp", "rtp_rtp_seq", "rtp_seq").toULong();
         pkt.rtpSsrc = (uint32_t)findField("rtp", "rtp_rtp_ssrc", "rtp_ssrc").toULong();
         pkt.rtpTimestamp = (uint32_t)findField("rtp", "rtp_rtp_timestamp", "rtp_timestamp").toULong();
+
+        // [NEW] Deep Analysis for H.264 SPS in RTP Payload
+        QString rtpRaw = findField("rtp", "rtp_rtp_payload", "rtp_payload");
+        if (rtpRaw.isEmpty()) rtpRaw = findField("rtp", "rtp_rtp_raw", "rtp_raw");
+        
+        if (!rtpRaw.isEmpty()) {
+            QByteArray payload = QByteArray::fromHex(rtpRaw.toUtf8().replace(":", ""));
+            if (payload.size() > 0) {
+                // If rtp_raw is used, skip 12 bytes RTP header
+                int offset = (rtpRaw.contains("rtp_raw") || rtpRaw.length() > payload.size() * 2) ? 12 : 0;
+                if (payload.size() > offset) {
+                    uint8_t firstByte = (uint8_t)payload[offset];
+                    if ((firstByte & 0x1F) == 7) { // NAL Type 7 = SPS
+                        pkt.info = "[✨SPS] " + pkt.info;
+                        // Trigger SPS deep parse
+                        MediaStreamInfo spsInfo = NALUParser::parseSPS(payload.mid(offset));
+                        if (spsInfo.width > 0) {
+                            pkt.info += QString(" (%1x%2)").arg(spsInfo.width).arg(spsInfo.height);
+                        }
+                    } else if ((firstByte & 0x1F) == 5) {
+                        pkt.info = "[IDR] " + pkt.info;
+                    }
+                }
+            }
+        }
 
         if (pkt.rtpSsrc != 0) {
             auto& state = m_rtpStates[pkt.rtpSsrc];

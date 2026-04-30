@@ -33,7 +33,11 @@ TSharkProcess::TSharkProcess(QObject* parent)
     
     // Connect worker's parsed packet signal
     connect(m_worker, &TSharkParserWorker::packetParsed, this, [this](const TSharkPacket& pkt) {
-        if (qApp->property("expert.batch.enabled").toBool()) {
+        // 强制启用批处理，除非显式禁用。在高码率 RTSP 场景下，不批处理会导致主线程信号阻塞。
+        bool batchEnabled = qApp->property("expert.batch.enabled").isValid() ? 
+                           qApp->property("expert.batch.enabled").toBool() : true;
+                           
+        if (batchEnabled) {
             QMutexLocker locker(&m_pendingMutex);
             m_pendingPackets.append(pkt);
             if (m_pendingPackets.size() > m_maxPendingPackets) {
@@ -56,12 +60,14 @@ TSharkProcess::TSharkProcess(QObject* parent)
 
     // Phase 1 Batching Setup
     int interval = qApp->property("expert.batch.interval_ms").toInt();
-    if (interval <= 0) interval = 80;
+    if (interval <= 0) interval = 50; // 默认 50ms 刷新一次，平衡实时性和 UI 负载
     m_batchTimer.setInterval(interval);
     m_batchTimer.setTimerType(Qt::CoarseTimer);
     connect(&m_batchTimer, &QTimer::timeout, this, &TSharkProcess::flushPending);
 
-    if (qApp->property("expert.batch.enabled").toBool()) {
+    bool batchEnabled = qApp->property("expert.batch.enabled").isValid() ? 
+                       qApp->property("expert.batch.enabled").toBool() : true;
+    if (batchEnabled) {
         m_batchTimer.start();
     }
 }
@@ -322,15 +328,21 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     // ACTUALLY: We will use a more robust way: use -w and -P (print packets even when writing to file)
     // -V (verbose) or -T (format) with -P
     // IMPORTANT:
-    // For live JSON, we use -l (line-buffered) and EK format for performance.
-    // If savePath is provided, we use -w, but on many versions of TShark, 
-    // -w and -T ek cannot coexist on the same process. 
-    // We prioritize the live stream for the UI.
-    arguments << "-l" << "-T" << "ek"; 
+    // Use -T ek for live streaming. EK format outputs one JSON object PER LINE.
+    // This is the MOST RELIABLE way to parse live tshark data.
+    // -x added to include hex raw data for the Hex View.
+    arguments << "-l" << "-T" << "ek" << "-x"; 
     
-    // Note: TShark 4.x EK format uses double-prefixed keys like "frame_frame_number", "ip_ip_src".
-    // Do NOT use -e fields — they cause "Some fields aren't valid" errors with EK format.
-    // Without -e, TShark outputs all decoded fields, which the parser handles.
+    // Force dissection of RTSP and RTP even on non-standard ports
+    // Using -o to enable heuristic RTP and -d for explicit port mapping
+    arguments << "-o" << "rtp.heuristic_rtp:TRUE";
+    
+    // Dynamic 'Decode As' based on common RTSP ports
+    arguments << "-d" << "tcp.port==554,rtsp"
+              << "-d" << "tcp.port==8554,rtsp";
+              
+    // Broad UDP port range for RTP discovery
+    arguments << "-d" << "udp.port==1000-65535,rtp";
 
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
     m_process->start(m_tsharkPath, arguments);
