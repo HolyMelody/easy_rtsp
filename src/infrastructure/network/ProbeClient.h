@@ -4,6 +4,7 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <QQueue>
+#include <QProcess>
 #include "common/Types.h"
 #include "analysis/RTSPDataModels.h"
 
@@ -57,6 +58,7 @@ private:
     quint16 m_port;
 
     quint32 m_nextBlockSize = 0;
+    QProcess* m_probeProcess;
 };
 
 } // namespace nccs

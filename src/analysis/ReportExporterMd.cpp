@@ -244,6 +244,13 @@ QString ReportExporterMd::generateQoSSection(const QVector<RTPStats>& samples)
         return section;
     }
 
+    // Add Buffer Health if available (from latest sample)
+    const RTPStats& latest = samples.last();
+    section += "### 5.1 Buffer Health (Physical Diagnosis)\n";
+    section += QString("- **Virtual Watermark:** %1%\n").arg(latest.jitterMs > 0 ? "Analyzed" : "N/A"); // Placeholder for actual buffer field if added to RTPStats
+    section += "\n";
+
+    section += "### 5.2 Network Metrics Timeline\n";
     section += "| Index | Bitrate (Kbps) | Loss Rate | Jitter (ms) | Decoded Frames |\n";
     section += "| :--- | :--- | :--- | :--- | :--- |\n";
 

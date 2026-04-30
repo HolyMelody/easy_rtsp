@@ -1,6 +1,7 @@
 #include "NALUParser.h"
 #include "BitReader.h"
 #include <QDebug>
+#include <QCryptographicHash>
 
 namespace nccs {
 
@@ -29,8 +30,13 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
         }
         
         // 保存元数据/关键帧载荷 (单 NALU)
-        if (info.isKeyFrame || info.type == NALUType::SEI) {
+        if (info.isKeyFrame || info.type == NALUType::SEI || info.type == NALUType::PPS) {
             info.payload = QByteArray(reinterpret_cast<const char*>(payload), size);
+            if (info.type == NALUType::SPS) {
+                info.typeName = QString("[✨SPS] Fingerprint: %1").arg(info.getFingerprint());
+            } else if (info.type == NALUType::PPS) {
+                info.typeName = QString("[PPS] Fingerprint: %1").arg(info.getFingerprint());
+            }
         }
         m_fuState.inProgress = false;
     } 
@@ -66,9 +72,11 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
             info.type = NALUType::SPS;
             info.isKeyFrame = true;
             info.payload = metaData;
+            info.typeName = QString("[✨SPS] Fingerprint: %1").arg(info.getFingerprint());
         } else if (hasPps) {
             info.type = NALUType::PPS;
             info.payload = metaData;
+            info.typeName = QString("[PPS] Fingerprint: %1").arg(info.getFingerprint());
         } else if (hasIdr) {
             info.type = NALUType::IDR;
             info.isKeyFrame = true;
@@ -136,8 +144,15 @@ NALUInfo NALUParser::parseH265(const uint8_t* payload, int size, bool marker, qi
         }
 
         // 保存元数据/关键帧载荷 (单 NALU)
-        if (info.isKeyFrame || info.type == NALUType::SEI) {
+        if (info.isKeyFrame || info.type == NALUType::SEI || info.type == NALUType::PPS) {
             info.payload = QByteArray(reinterpret_cast<const char*>(payload), size);
+            if (info.type == NALUType::VPS) {
+                info.typeName = QString("[VPS] Fingerprint: %1").arg(info.getFingerprint());
+            } else if (info.type == NALUType::SPS) {
+                info.typeName = QString("[✨SPS] Fingerprint: %1").arg(info.getFingerprint());
+            } else if (info.type == NALUType::PPS) {
+                info.typeName = QString("[PPS] Fingerprint: %1").arg(info.getFingerprint());
+            }
         }
         m_fuState.inProgress = false;
     } 

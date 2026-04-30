@@ -96,6 +96,9 @@ signals:
     // Connection status changed
     void connectionStatusChanged(const QString& status);
 
+    // [NEW] RTP Port Discovered (Phase 4.1)
+    void rtpPortDiscovered(int port);
+
 protected:
     void run() override;
 

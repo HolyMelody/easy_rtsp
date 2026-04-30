@@ -2,6 +2,11 @@
 #include "common/Types.h"
 #include <QDataStream>
 #include <QDateTime>
+#include <QFileInfo>
+#include <QCoreApplication>
+
+#include <QDir>
+#include <QTimer>
 
 namespace nccs {
 
@@ -11,6 +16,7 @@ ProbeClient::ProbeClient(QObject* parent)
     , m_heartbeatTimer(new QTimer(this))
     , m_reconnectTimer(new QTimer(this))
     , m_port(9999)
+    , m_probeProcess(new QProcess(this))
 {
     connect(m_socket, &QTcpSocket::connected, this, &ProbeClient::onConnected);
     connect(m_socket, &QTcpSocket::disconnected, this, &ProbeClient::onDisconnected);
@@ -40,12 +46,65 @@ void ProbeClient::connectToProbe(const QString& host, quint16 port)
     m_port = port;
     auto st = m_socket->state();
     if (st != QAbstractSocket::UnconnectedState) {
-        emit logMessage(QString("Connect skipped: socket state=%1 (already connecting/connected)").arg((int)st), "DEBUG");
         return;
     }
 
+    // 自动拉起后端探针 (RTSPProbe.exe)
+    if (host == "127.0.0.1" || host == "localhost") {
+        if (m_probeProcess->state() == QProcess::NotRunning) {
+            // 先尝试结束可能存在的僵尸进程
+            QProcess::execute("taskkill", QStringList() << "/F" << "/IM" << "RTSPProbe.exe");
+            
+            QString appDir = QCoreApplication::applicationDirPath();
+            emit logMessage(QString("Probe auto-start: appDir=%1").arg(appDir), "SYS");
+
+            // 尝试在多个可能的位置寻找后端
+            QStringList probePaths;
+            probePaths << QDir::cleanPath(appDir + "/RTSPProbe.exe");
+
+            // 开发目录回退：从 appDir 向上多级查找 RTSP-Analyzer - back/build/<cfg>/RTSPProbe.exe
+            const QStringList cfgs = {"Debug", "RelWithDebInfo", "Release"};
+            for (int up = 1; up <= 5; ++up) {
+                QString prefix = appDir;
+                for (int i = 0; i < up; ++i) prefix = QDir(prefix).filePath("..");
+                prefix = QDir::cleanPath(prefix);
+                for (const QString& cfg : cfgs) {
+                    probePaths << QDir::cleanPath(prefix + "/RTSP-Analyzer - back/build/" + cfg + "/RTSPProbe.exe");
+                }
+            }
+
+            // 最后尝试 PATH
+            probePaths << "RTSPProbe.exe";
+
+            for (const QString& p : probePaths) {
+                emit logMessage(QString("Probe auto-start: try %1").arg(p), "DEBUG");
+            }
+            
+            bool found = false;
+            for (const QString& path : probePaths) {
+                if (QFileInfo::exists(path)) {
+                    QStringList args;
+                    args << "--port" << QString::number(port);
+                    m_probeProcess->start(path, args);
+                    emit logMessage(QString("Auto-starting backend probe: %1").arg(path), "SYS");
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                emit logMessage("Backend probe (RTSPProbe.exe) not found in local paths.", "WARN");
+            }
+
+            // 关键修复：等待探针进程真正启动
+            m_probeProcess->waitForStarted(500);
+        }
+    }
+
     emit logMessage(QString("Connecting to probe at %1:%2...").arg(host).arg(port), "DEBUG");
-    m_socket->connectToHost(host, port);
+    // 进一步延迟以确保 OS 准备好 Socket 监听
+    QTimer::singleShot(800, this, [this, host, port]() {
+        m_socket->connectToHost(host, port);
+    });
 }
 
 void ProbeClient::sendSubscribeDiagnosis()
@@ -170,56 +229,58 @@ void ProbeClient::onDisconnected()
 
 void ProbeClient::onReadyRead()
 {
-    QDataStream in(m_socket);
-    in.setVersion(QDataStream::Qt_6_0);
-
     while (m_socket->bytesAvailable() > 0) {
         if (m_nextBlockSize == 0) {
             if (m_socket->bytesAvailable() < sizeof(quint32)) return;
+            QDataStream in(m_socket);
+            in.setVersion(QDataStream::Qt_6_0);
             in >> m_nextBlockSize;
         }
 
         if (m_socket->bytesAvailable() < m_nextBlockSize) return;
 
+        // 读取整个 payload，确保 Socket 流对齐
+        QByteArray payload = m_socket->read(m_nextBlockSize);
+        m_nextBlockSize = 0; // 重置以处理下一个块
+
+        if (payload.size() < (int)sizeof(quint32)) continue;
+
+        QDataStream in(payload);
+        in.setVersion(QDataStream::Qt_6_0);
+
         quint32 type;
         in >> type;
 
-        // qDebug() << "[ProbeClient] Received msg type:" << type << "size:" << m_nextBlockSize << "bytesAvail:" << m_socket->bytesAvailable();
-
         switch (static_cast<ProbeMessageType>(type)) {
-            case ProbeMessageType::HEARTBEAT_ACK: { // Heartbeat Ack
-                // Repurposed for simple text notifications from backend
-                if (m_nextBlockSize > sizeof(quint32)) {
-                    QByteArray logData = m_socket->read(m_nextBlockSize - sizeof(quint32));
-                    if (!logData.isEmpty()) {
-                        emit logMessage(QString::fromUtf8(logData), "SYS");
-                    }
+            case ProbeMessageType::HEARTBEAT_ACK: {
+                if (!in.atEnd()) {
+                    QString log;
+                    in >> log; // 后端发送的是字符串消息
+                    if (!log.isEmpty()) emit logMessage(log, "SYS");
                 }
                 break;
             }
-            case ProbeMessageType::PROBE_SUMMARY: { // ProbeSummary
+            case ProbeMessageType::PROBE_SUMMARY: {
                 ProbeSummary summary;
                 in >> summary;
-                qDebug() << "[ProbeClient] PROBE_SUMMARY pps:" << summary.pps << "bps:" << summary.bitrateKbps;
                 emit summaryReceived(summary);
                 break;
             }
-            case ProbeMessageType::PACKET_INDEX: { // PacketSummary
+            case ProbeMessageType::PACKET_INDEX: {
                 PacketSummary pkt;
                 in >> pkt.frameNumber >> pkt.timestamp >> pkt.srcIp >> pkt.dstIp 
                    >> pkt.protocol >> pkt.length >> pkt.info;
-                // qDebug() << "[ProbeClient] PACKET_INDEX frame:" << pkt.frameNumber << "proto:" << pkt.protocol << "src:" << pkt.srcIp;
                 emit packetSummaryReceived(pkt);
                 break;
             }
-            case ProbeMessageType::PACKET_DETAIL: { // PacketDetail
+            case ProbeMessageType::PACKET_DETAIL: {
                 uint64_t frameNum;
                 QString json;
                 in >> frameNum >> json;
                 emit packetDetailReceived(frameNum, json);
                 break;
             }
-            case ProbeMessageType::MEDIA_INFO: { // MediaInfo
+            case ProbeMessageType::MEDIA_INFO: {
                 MediaStreamInfo info;
                 in >> info.codec >> info.width >> info.height >> info.fps 
                    >> info.profile >> info.level >> info.extra;
@@ -227,15 +288,9 @@ void ProbeClient::onReadyRead()
                 break;
             }
             default:
-                emit logMessage(QString("Unknown message type: %1").arg(type), "WARN");
-                // Consume remaining bytes to avoid stream corruption
-                if (m_nextBlockSize > sizeof(quint32)) {
-                    in.skipRawData(m_nextBlockSize - sizeof(quint32));
-                }
+                emit logMessage(QString("Unknown message type from probe: %1").arg(type), "WARN");
                 break;
         }
-
-        m_nextBlockSize = 0;
     }
 }
 

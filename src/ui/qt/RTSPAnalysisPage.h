@@ -273,6 +273,8 @@ private:
     QLabel* m_probeConnectionStatus = nullptr;
     QPushButton* m_probeLinkageToggle = nullptr;
     QTextEdit* m_probeLogView = nullptr;
+    QTextEdit* m_backendLogView = nullptr; // New: Backend real-time stream
+    QSplitter* m_logSplitter = nullptr;    // New: For Triple-View Debugging
     QPushButton* m_probeRefreshBtn = nullptr;
     QLabel* m_probeSummaryLabel = nullptr;
     ProtocolPieWidget* m_protocolPieWidget = nullptr;
@@ -318,6 +320,8 @@ private:
     // Session state
     bool m_isAnalyzing;
     bool m_silentMode = false;
+    bool m_useBackendTruth = false; // Shadow Signal: Preferred Backend vs FFmpeg Fallback
+    qint64 m_lastBackendDataTime = 0;
 };
 
 } // namespace nccs

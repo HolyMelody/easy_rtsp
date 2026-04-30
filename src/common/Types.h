@@ -5,6 +5,7 @@
 #include <QString>
 #include <QMap>
 #include <QByteArray>
+#include <QCryptographicHash>
 
 namespace nccs {
 
@@ -29,6 +30,11 @@ struct NALUInfo {
     qint64 timestampMs = 0;
     bool isKeyFrame = false;
     QByteArray payload; // 关键帧载荷 (SPS/PPS/VPS/IDR)
+
+    QString getFingerprint() const {
+        if (payload.isEmpty()) return "";
+        return QString(QCryptographicHash::hash(payload, QCryptographicHash::Md5).toHex().left(8)).toUpper();
+    }
 };
 
 struct NetworkInterface {

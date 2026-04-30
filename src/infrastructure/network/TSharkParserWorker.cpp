@@ -114,6 +114,19 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
         pkt.rtpSeq = (uint32_t)rtpSeqStr.toULong();
         pkt.rtpSsrc = (uint32_t)rtpSsrcStr.toULong();
         
+        // [NEW] Sniff for SPS in the Info column as well
+        QString rtpRaw = getNestedField("rtp", "rtp.raw");
+        if (rtpRaw.isEmpty()) rtpRaw = getFirst(layers.value("rtp_raw"));
+        
+        if (!rtpRaw.isEmpty() && rtpRaw.length() > 24) {
+            QString payloadStart = rtpRaw.mid(24, 2);
+            bool ok;
+            int firstByte = payloadStart.toInt(&ok, 16);
+            if (ok && (firstByte & 0x1F) == 7) {
+                pkt.info = "[✨SPS] " + pkt.info;
+            }
+        }
+
         if (pkt.rtpSsrc != 0) {
             auto& state = m_rtpStates[pkt.rtpSsrc];
             if (state.initialized) {

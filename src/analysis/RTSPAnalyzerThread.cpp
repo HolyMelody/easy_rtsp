@@ -259,6 +259,8 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
                     case 1: nalu.type = NALUType::IDR; break; // I
                     case 2: nalu.type = NALUType::P_Slice; break; // P
                     case 3: nalu.type = NALUType::B_Slice; break; // B
+                    case 7: nalu.type = NALUType::SPS; break; // SPS (Custom mapping)
+                    case 8: nalu.type = NALUType::PPS; break; // PPS (Custom mapping)
                     default: nalu.type = NALUType::Slice; break;
                 }
             }
@@ -432,6 +434,17 @@ void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message, qint6
                 record.latencyMs = now - m_cseqTimestamps[cseq];
                 m_cseqTimestamps.remove(cseq);
             }
+        }
+    }
+
+    // [NEW] RTP Port Discovered (Phase 4.1)
+    if (record.headers.contains("Transport")) {
+        QString transport = record.headers["Transport"];
+        QRegularExpression re("client_port=(\\d+)-(\\d+)");
+        QRegularExpressionMatch match = re.match(transport);
+        if (match.hasMatch()) {
+            int port = match.captured(1).toInt();
+            emit rtpPortDiscovered(port);
         }
     }
 

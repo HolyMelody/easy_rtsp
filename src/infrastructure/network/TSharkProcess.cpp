@@ -242,7 +242,7 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
     return QString();
 }
 
-bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString& filter, const QString& savePath)
+bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString& filter, const QString& savePath, int rtpPort)
 {
     m_pendingMutex.lock();
     // m_rtpStates.clear(); // Removed, handled by worker
@@ -289,24 +289,29 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     // ACTUALLY: We will use a more robust way: use -w and -P (print packets even when writing to file)
     // -V (verbose) or -T (format) with -P
     if (!savePath.isEmpty()) {
-        // TShark -w AND -T ek cannot coexist easily in one process stdout stream.
+        // TShark -w AND -T json cannot coexist easily in one process stdout stream.
         // We will use -w for saving, but we MUST ensure it doesn't break the JSON output.
-        // On Windows, the most reliable way to do both is to use -T ek and pipe to a file,
-        // but QProcess isn't a shell. 
-        // So we use -w for the file, and -P -T ek for the output.
         arguments << "-w" << savePath;
-        arguments << "-P" << "-V" << "-T" << "ek"; 
+        arguments << "-P" << "-V" << "-T" << "json"; 
     } else {
-        // For live JSON, we use -l (line-buffered) and EK format for performance.
+        // For live JSON, we use -l (line-buffered) and Full JSON format for deep analysis.
         // -x added to include hex raw data for the Hex View.
-        arguments << "-l" << "-T" << "ek" << "-x"; 
+        arguments << "-l" << "-T" << "json" << "-x"; 
     }
     
     // Force dissection of RTSP and RTP even on non-standard ports
     // Using -o to enable heuristic RTP and -d for explicit port mapping
     arguments << "-o" << "rtp.heuristic_rtp:TRUE"
               << "-d" << "tcp.port==554,rtsp"
-              << "-d" << "udp.port==1000-65535,rtp";
+              << "-d" << "tcp.port==8554,rtsp";
+    
+    // Broad UDP port range for RTP discovery (fallback)
+    arguments << "-d" << "udp.port==1000-65535,rtp";
+
+    // [NEW] Dynamic RTP Port Injection
+    if (rtpPort > 0) {
+        arguments << "-d" << QString("udp.port==%1,rtp").arg(rtpPort);
+    }
 
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
     m_process->start(m_tsharkPath, arguments);

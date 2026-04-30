@@ -969,6 +969,7 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                                                 }
                                                 QByteArray spsData((const char*)(p + spsStart), spsEnd - spsStart);
                                                 MediaStreamInfo spsInfo = NALUParser::parseSPS(spsData);
+                                                // 1. Report Metadata (Original)
                                                 if (spsInfo.width > 0 && m_impl->metadataCallback) {
                                                     StreamMetadata meta;
                                                     meta.width = spsInfo.width;
@@ -979,6 +980,26 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                                                     meta.extra = spsInfo.extra;
                                                     meta.lastUpdateMs = QDateTime::currentMSecsSinceEpoch();
                                                     m_impl->metadataCallback(m_impl->channelId, meta);
+                                                }
+
+                                                // 2. Report NALU for stats (New Fix: Fixes SPS/PPS count = 0)
+                                                if (m_impl->videoFrameCallback) {
+                                                    m_impl->videoFrameCallback(
+                                                        m_impl->channelId, nullptr, 0, 0, 0, 
+                                                        QDateTime::currentMSecsSinceEpoch(), // Use current time as fallback pts
+                                                        false, false, 7, // type 7 = SPS (hijacking pict_type for NALU reporting)
+                                                        spsData.size()
+                                                    );
+                                                }
+                                            } else if (type == 8) {
+                                                // PPS detected - Also report it
+                                                if (m_impl->videoFrameCallback) {
+                                                    m_impl->videoFrameCallback(
+                                                        m_impl->channelId, nullptr, 0, 0, 0, 
+                                                        QDateTime::currentMSecsSinceEpoch(),
+                                                        false, false, 8, // type 8 = PPS
+                                                        10 // Rough estimate if we didn't slice it
+                                                    );
                                                 }
                                             }
                                         }

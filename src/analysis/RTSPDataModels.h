@@ -235,18 +235,22 @@ struct ProbeSummary {
     // Anomaly flags
     bool hasSignalingError = false;
     bool hasHighLatency = false;
+
+    // Phase 4: Virtual Buffer metrics (Synced with Backend)
+    double bufferWatermark = 0.0;    // 0.0 - 1.0
+    uint32_t bufferOverflows = 0;
+    uint32_t bufferUnderflows = 0;
 };
 
 // DataStream operators for Probe communication
 inline QDataStream& operator<<(QDataStream& out, const ProbeSummary& s) {
-    out << s.timestampMs << s.pps << s.bitrateKbps << s.packetLossRate << s.jitterMs << s.protocolDistribution << s.hasSignalingError << s.hasHighLatency;
+    out << s.timestampMs << s.pps << s.bitrateKbps << s.packetLossRate << s.jitterMs << s.protocolDistribution << s.hasSignalingError << s.hasHighLatency << s.bufferWatermark << s.bufferOverflows << s.bufferUnderflows;
     return out;
 }
 inline QDataStream& operator>>(QDataStream& in, ProbeSummary& s) {
-    in >> s.timestampMs >> s.pps >> s.bitrateKbps >> s.packetLossRate >> s.jitterMs >> s.protocolDistribution >> s.hasSignalingError >> s.hasHighLatency;
+    in >> s.timestampMs >> s.pps >> s.bitrateKbps >> s.packetLossRate >> s.jitterMs >> s.protocolDistribution >> s.hasSignalingError >> s.hasHighLatency >> s.bufferWatermark >> s.bufferOverflows >> s.bufferUnderflows;
     return in;
 }
-
 // Lightweight packet summary for virtualization (Phase 4)
 struct PacketSummary {
     uint64_t frameNumber = 0;

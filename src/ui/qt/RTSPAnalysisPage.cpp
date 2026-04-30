@@ -28,6 +28,7 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QKeyEvent>
+#include <QGuiApplication>
 #include <QMenu>
 #include <QAction>
 #include <QShortcut>
@@ -156,6 +157,8 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     , m_transportScorer(nullptr)
     , m_codecScorer(nullptr)
     , m_isAnalyzing(false)
+    , m_useBackendTruth(false)
+    , m_lastBackendDataTime(0)
 {
     setupUi();
     applyModernStyle();
@@ -200,33 +203,31 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
             connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
                     this, [this](const QModelIndex& current, const QModelIndex&) {
                 if (current.isValid() && m_expertModel) {
-                    // 关键修复：直接从模型获取数据，getPacket 内部已处理冻结和筛选逻辑
-                    auto pkt = m_expertModel->getPacket(current.row());
-                    if (pkt.frameNumber == 0) return; // 无效数据
-                    
-                    s_lastSelectedFrameForInfo = pkt.frameNumber;
+                    // 极致加固：直接从表格的第一列读取显示的 FrameNumber 文本
+                    // 这样可以完全绕过“冻结”导致的视觉行与底层索引错位问题
+                    bool ok;
+                    uint64_t frameId = m_expertModel->data(m_expertModel->index(current.row(), 0)).toULongLong(&ok);
+                    if (!ok || frameId == 0) return;
+
+                    s_lastSelectedFrameForInfo = frameId;
                     
                     // 1. 同步清理旧视图，避免残留
                     m_protocolTree->clear();
                     m_hexView->clear();
                     
-                    if (m_infoDetailView) {
-                        m_infoDetailView->setPlainText(pkt.info);
-                    }
-
                     // 2. 优先尝试本地 TShark 详情缓存 (M4.2 核心优化)
-                    if (m_tsharkDetailCache.contains(pkt.frameNumber)) {
-                        m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 来自本地实时引擎").arg(pkt.frameNumber));
-                        QJsonDocument doc(m_tsharkDetailCache.value(pkt.frameNumber));
-                        renderDetailTree(pkt.frameNumber, doc.toJson(QJsonDocument::Indented));
+                    if (m_tsharkDetailCache.contains(frameId)) {
+                        m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 来自本地实时引擎").arg(frameId));
+                        QJsonDocument doc(m_tsharkDetailCache.value(frameId));
+                        renderDetailTree(frameId, doc.toJson(QJsonDocument::Indented));
                         return;
                     }
 
                     // 3. 缓存未命中，再发起异步远程请求 (Probe)
-                    m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 正在向后端请求详情...").arg(pkt.frameNumber));
-                    m_lastRequestedDetailFrame = pkt.frameNumber; // 记录当前请求的序号
+                    m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 正在向后端请求详情...").arg(frameId));
+                    m_lastRequestedDetailFrame = frameId; 
                     if (m_probeClient) {
-                        m_probeClient->requestPacketDetail(pkt.frameNumber);
+                        m_probeClient->requestPacketDetail(frameId);
                     }
                 }
             });
@@ -253,22 +254,28 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
             if (m_lastStatTimer.elapsed() < 500) return;
             m_lastStatTimer.restart();
 
-            // 前端协议统计
-            QMap<QString, double> stats;
-            int startIdx = qMax(0, total - 1000);
-            for (int i = startIdx; i < total; ++i) {
-                auto pkt = m_packetManager->getAt(i);
-                stats[pkt.protocol] = stats.value(pkt.protocol, 0.0) + 1.0;
-            }
-            
-            // 补齐已经发现但当前 1000 个包中没有出现的协议，设为 0%
-            for (const QString& proto : m_discoveredProtocols) {
-                if (!stats.contains(proto)) {
-                    stats[proto] = 0.0;
+            // 前端协议统计（仅作为本地捕获或 Fallback 模式使用）
+            // 如果最近收到了探针的 summary，这里可以跳过计算以节省性能
+            if (m_probeClient && m_probeClient->isConnected()) {
+                // 如果是连接状态，由 summaryReceived 驱动更新，此处直接跳过
+                // 但如果是冻结状态下解冻，可以执行一次
+            } else {
+                QMap<QString, double> stats;
+                int startIdx = qMax(0, total - 1000);
+                for (int i = startIdx; i < total; ++i) {
+                    auto pkt = m_packetManager->getAt(i);
+                    stats[pkt.protocol] = stats.value(pkt.protocol, 0.0) + 1.0;
                 }
-            }
+                
+                // 补齐已经发现但当前 1000 个包中没有出现的协议，设为 0%
+                for (const QString& proto : m_discoveredProtocols) {
+                    if (!stats.contains(proto)) {
+                        stats[proto] = 0.0;
+                    }
+                }
 
-            if (m_protocolPieWidget) m_protocolPieWidget->setData(stats);
+                if (m_protocolPieWidget) m_protocolPieWidget->setData(stats);
+            }
         });
 
         // 冻结按钮 -> 控制 Model 的 frozen 状态
@@ -502,6 +509,13 @@ void GopBarWidget::mouseReleaseEvent(QMouseEvent* event)
 void RTSPAnalysisPage::onPlayClicked()
 {
     qDebug() << "[RTSPAnalysisPage] ===== 开始分析按钮被点击 =====";
+    if (m_probeLogView) m_probeLogView->append("[USER] 点击开始分析");
+
+    // 自动开启探针联动：用户不需要手动点“开启联动”
+    if (m_probeLinkageToggle && !m_probeLinkageToggle->isChecked()) {
+        if (m_probeLogView) m_probeLogView->append("[AUTO] 未开启联动，已自动开启 Probe 联动并尝试自启动后端...");
+        m_probeLinkageToggle->setChecked(true); // will trigger onToggleProbeLinkage(true)
+    }
 
     // Check critical objects
     if (!m_urlInput) {
@@ -595,7 +609,8 @@ void RTSPAnalysisPage::renderDetailTree(uint64_t frameId, const QString& json)
 
     // 稳健性内核：JSON 碎纸机 V4.5 (智能正则翻译 + 序号强制覆盖)
     QString cleanJson = json;
-    cleanJson.remove(QChar('\0')).trimmed();
+    cleanJson.remove(QChar('\0'));
+    cleanJson = cleanJson.trimmed();
     
     // 正则翻译引擎：剥离所有前缀，例如 eth_eth_src_resolved -> Source MAC
     auto getDisplayName = [](const QString& key) -> QString {
@@ -755,95 +770,125 @@ void RTSPAnalysisPage::renderDetailTree(uint64_t frameId, const QString& json)
 
 void RTSPAnalysisPage::reconnectProbeSignals()
 {
-    // 1. 彻底断开旧连接，防止信号重叠和多次触发
+    // 1. 彻底断开旧连接
     if (m_probeClient) {
         disconnect(m_probeClient, &ProbeClient::packetSummaryReceived, nullptr, nullptr);
         disconnect(m_probeClient, &ProbeClient::packetDetailReceived, nullptr, nullptr);
         disconnect(m_probeClient, &ProbeClient::summaryReceived, nullptr, nullptr);
     }
-    
     if (m_tshark) {
         disconnect(m_tshark, &TSharkProcess::packetsReceivedBatch, nullptr, nullptr);
     }
 
-        // 重新连接 TShark 数据信号 (归一化入口)
-        if (m_tshark) {
-            connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, [this](const QVector<nccs::TSharkPacket>& packets) {
-                if (!m_packetManager) return;
-                for (const auto& pkt : packets) {
-                    nccs::PacketSummary summary;
-                    summary.frameNumber = m_packetManager->getNextSequence();
-                    summary.timestamp = pkt.relativeTime;
-                    
-                    QString fullProto = pkt.protocol;
-                    if (fullProto.contains("rtp", Qt::CaseInsensitive)) summary.protocol = "RTP";
-                    else if (fullProto.contains("rtcp", Qt::CaseInsensitive)) summary.protocol = "RTCP";
-                    else if (fullProto.contains("rtsp", Qt::CaseInsensitive)) summary.protocol = "RTSP";
-                    else if (fullProto.contains("sdp", Qt::CaseInsensitive)) summary.protocol = "SDP";
-                    else if (fullProto.contains("tcp", Qt::CaseInsensitive)) summary.protocol = "TCP";
-                    else if (fullProto.contains("udp", Qt::CaseInsensitive)) summary.protocol = "UDP";
-                    else if (fullProto.contains("ip", Qt::CaseInsensitive)) summary.protocol = "IP";
-                    else summary.protocol = fullProto.split(':').last().toUpper();
+    // 2. [核心] 大一统数据流水线：TShark -> 列表 + 泳道图 + 统计
+    if (m_tshark) {
+        connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, [this](const QVector<nccs::TSharkPacket>& packets) {
+            if (!m_packetManager) return;
+            for (const auto& pkt : packets) {
+                // A. 专家分析列表摘要
+                nccs::PacketSummary summary;
+                summary.frameNumber = m_packetManager->getNextSequence();
+                summary.timestamp = pkt.relativeTime;
+                
+                // 协议归一化
+                QString fullProto = pkt.protocol.toLower();
+                if (fullProto.contains("rtp")) summary.protocol = "RTP";
+                else if (fullProto.contains("rtcp")) summary.protocol = "RTCP";
+                else if (fullProto.contains("rtsp")) summary.protocol = "RTSP";
+                else if (fullProto.contains("sdp")) summary.protocol = "SDP";
+                else summary.protocol = pkt.protocol.split(':').last().toUpper();
 
-                    summary.srcIp = pkt.source;
-                    summary.dstIp = pkt.destination;
-                    
-                    // 关键修复：优先使用 TSharkPacket 的 length 字段
-                    summary.length = pkt.length;
-                    if (summary.length == 0) {
-                        if (pkt.rawDetails.contains("frame_len")) {
-                            summary.length = pkt.rawDetails.value("frame_len").toVariant().toULongLong();
-                        } else if (pkt.rawDetails.contains("frame")) {
-                            QJsonObject f = pkt.rawDetails.value("frame").toObject();
-                            if (f.contains("frame_len")) summary.length = f.value("frame_len").toVariant().toULongLong();
-                            else if (f.contains("len")) summary.length = f.value("len").toVariant().toULongLong();
-                            else if (f.contains("frame_frame_len")) summary.length = f.value("frame_frame_len").toVariant().toULongLong();
-                        } else if (pkt.rawDetails.contains("frame_frame_len")) {
-                            summary.length = pkt.rawDetails.value("frame_frame_len").toVariant().toULongLong();
-                        }
-                    }
-                    
-                    if (m_tsharkDetailCache.size() > 5000) {
-                        m_tsharkDetailCache.remove(m_tsharkDetailCache.firstKey());
-                    }
-                    m_tsharkDetailCache.insert(summary.frameNumber, pkt.rawDetails);
+                summary.srcIp = pkt.source;
+                summary.dstIp = pkt.destination;
+                summary.length = pkt.length;
+                summary.info = pkt.info;
 
-                    summary.info = pkt.info;
-                    m_packetManager->addPacket(summary);
-                    m_discoveredProtocols.insert(summary.protocol);
+                // B. [关键] SPS/PPS 自动识别与统计对齐
+                if (pkt.hasRtp) {
+                    NALUInfo nalu;
+                    nalu.timestampMs = static_cast<qint64>(pkt.relativeTime * 1000);
+                    nalu.size = pkt.length;
+                    
+                    int typeVal = 0;
+                    if (pkt.rawDetails.contains("h264_h264_nal_unit_type")) {
+                        typeVal = pkt.rawDetails.value("h264_h264_nal_unit_type").toVariant().toInt();
+                    } else if (pkt.info.contains("SPS")) {
+                        typeVal = 7;
+                    } else if (pkt.info.contains("PPS")) {
+                        typeVal = 8;
+                    }
+
+                    if (typeVal == 7) nalu.type = NALUType::SPS;
+                    else if (typeVal == 8) nalu.type = NALUType::PPS;
+                    else if (typeVal == 5) nalu.type = NALUType::IDR;
+                    else nalu.type = NALUType::Slice;
+
+                    onNaluCaptured(nalu); // 物理驱动泳道图和统计
                 }
-            });
-        }
 
-    // 3. 重新连接 Probe 数据信号
+                // C. 详情缓存
+                if (m_tsharkDetailCache.size() > 5000) m_tsharkDetailCache.remove(m_tsharkDetailCache.firstKey());
+                m_tsharkDetailCache.insert(summary.frameNumber, pkt.rawDetails);
+
+                m_packetManager->addPacket(summary);
+                m_discoveredProtocols.insert(summary.protocol);
+            }
+        });
+    }
+
+    // 3. 探针数据连接 (如有)
     if (m_probeClient) {
         connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](nccs::PacketSummary pkt) {
             if (m_packetManager) {
-                pkt.frameNumber = m_packetManager->getNextSequence();
+                // 如果是后端推送的包，已经带了序号归一化逻辑，但为了安全这里可以再次确认
+                if (pkt.frameNumber == 0) pkt.frameNumber = m_packetManager->getNextSequence();
                 m_packetManager->addPacket(pkt);
                 m_discoveredProtocols.insert(pkt.protocol);
             }
         });
-
         connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t frameId, const QString& json) {
-            // 异步详情加载加固：确保只渲染最后一次请求的结果
-            if (frameId != m_lastRequestedDetailFrame) {
-                qDebug() << "[RTSPAnalysisPage] Ignoring outdated detail response for frame" << frameId 
-                         << "current expected is" << m_lastRequestedDetailFrame;
-                return;
-            }
-            renderDetailTree(frameId, json);
+            if (frameId == m_lastRequestedDetailFrame) renderDetailTree(frameId, json);
         });
+        connect(m_probeClient, &ProbeClient::summaryReceived, this, [this](const nccs::ProbeSummary& summary) {
+            onProbeSummaryReceived(summary);
+            
+            // 重要：优先使用探针推送的真实协议占比数据更新饼图
+            if (!summary.protocolDistribution.isEmpty()) {
+                // 修复：如果处于冻结状态，不更新 UI
+                if (m_freezeBtn && m_freezeBtn->isChecked()) return;
 
-        connect(m_probeClient, &ProbeClient::summaryReceived, this, &RTSPAnalysisPage::onProbeSummaryReceived);
+                if (m_protocolPieWidget) m_protocolPieWidget->setData(summary.protocolDistribution);
+                // 同步更新已发现的协议列表
+                for (const QString& proto : summary.protocolDistribution.keys()) {
+                    m_discoveredProtocols.insert(proto);
+                }
+            }
+        });
     }
 }
 
 void RTSPAnalysisPage::proceedWithPlay(const QString& url)
 {
+    if (m_probeLogView) m_probeLogView->append(QString("[INFO] 正在准备播放环境: %1").arg(url));
     // 恢复按钮状态
     m_playButton->setEnabled(true);
     m_playButton->setText("开始分析");
+
+    // Mode A: Gate Control (硬门槛阻断)
+    auto envStatus = EnvironmentChecker::checkAll();
+    if (m_probeLogView) m_probeLogView->append("[SYS] 执行 Gate Control 物理诊断...");
+    QStringList gateErrors;
+    if (!envStatus.isAdmin) gateErrors << "Admin Gate: 请以管理员权限运行程序以开启抓包模式。";
+    if (!envStatus.tsharkAvailable) gateErrors << "TShark Path Gate: 未检测到 TShark，请安装 Wireshark 并确保路径正确。";
+    if (!envStatus.npcapAvailable) gateErrors << "Interface Gate: 未检测到 Npcap 驱动，无法执行底层抓包。";
+
+    if (!gateErrors.isEmpty()) {
+        ModernMessageDialog::showError(this, "Gate Control 拦截", 
+            "当前环境未通过物理诊断门槛，无法进入深度诊断模式：\n\n" + gateErrors.join("\n"));
+        return;
+    }
+
+    // RTP Decode Gate (模拟 1s 探测，可选，此处先执行基础启动)
     
     // Reset UI
     qDebug() << "[RTSPAnalysisPage] Proceeding with play for:" << url;
@@ -854,12 +899,27 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url)
     // Start analysis
     m_analyzer->startAnalysis(url);
 
+    // [NEW] Dynamic RTP Port Discovery & TShark Injection
+    int targetRtpPort = 0;
+    connect(m_analyzer, &RTSPAnalyzerThread::rtpPortDiscovered, this, [this, url, ifaceName = QString()](int port) {
+        if (port > 0 && m_tshark && !m_tshark->isRunning()) {
+            QString host = QUrl(url).host();
+            QString iface = m_tshark->detectInterfaceForHost(host);
+            if (!iface.isEmpty()) {
+                m_tshark->startLiveCapture(iface, "", "", port);
+                if (m_probeLogView) m_probeLogView->append(QString("[TShark] 检测到 RTP 端口 %1，动态注入抓包引擎").arg(port));
+            }
+        }
+    }, Qt::SingleShotConnection);
+
     // Auto-linkage
     if (m_probeClient && m_probeClient->isConnected() && m_probeLinkageToggle->isChecked()) {
         m_probeClient->sendStartCapture(url);
     }
 
-    // 数据源整合：自动启动 TShark 实时抓包（如果环境可用）
+    // 数据源整合：手动控制，不再自动启动本地 TShark 实例
+    // 以便观察独立的后探针进程 (RTSP-Analyzer-Probe) 的联动效果
+    /*
     if (m_tshark) {
         auto envStatus = EnvironmentChecker::checkAll();
         if (envStatus.tsharkAvailable) {
@@ -874,6 +934,7 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url)
             }
         }
     }
+    */
 
     m_videoWidget->play(url);
     m_isAnalyzing = true;
@@ -917,13 +978,36 @@ void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
 {
     qDebug() << "[RTSPAnalysisPage] onSdpParsed called, translatedDescription length:" << sdpInfo.translatedDescription.length();
+    if (m_probeLogView) m_probeLogView->append("[INFO] 已成功解析 SDP 信息");
     updateSDPTranslation(sdpInfo);
     updateScores();
 }
 
 void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
 {
-    // Merge VLC-style player stats into a copy for display/scoring
+    // [Dual-Track Architecture: Shadow Signal]
+    // 1. Check if Backend Truth is active and healthy
+    bool backendHealthy = (m_useBackendTruth && m_probeClient && m_probeClient->isConnected());
+    
+    // Auto-fallback if backend data is stale (> 3s)
+    if (backendHealthy && m_lastBackendDataTime > 0) {
+        if (QDateTime::currentMSecsSinceEpoch() - m_lastBackendDataTime > 3000) {
+            backendHealthy = false;
+            if (m_probeLogView) m_probeLogView->append("[WARN] 探针数据超时，自动回退到影子信号 (Shadow Signal)");
+            qDebug() << "[RTSPAnalysisPage] Backend stale, falling back to Shadow Signal";
+        }
+    }
+
+    if (backendHealthy) {
+        // Validation: If FFmpeg sees data but Backend is 0, log potential protocol desync
+        if (stats.bitrateKbps > 10 && m_ppsValLabel && m_ppsValLabel->text() == "0") {
+            if (m_probeLogView) m_probeLogView->append("[⚠️ 协议失焦] 检测到视频流，但网络引擎无法识别 RTP 格式");
+            qDebug() << "[RTSPAnalysisPage] Protocol desync detected: FFmpeg active but Backend silent";
+        }
+        return; // Prioritize Backend Truth
+    }
+
+    // 2. Fallback / Standard mode: Use FFmpeg logic signal
     RTPStats enrichedStats = stats;
     if (m_videoWidget && m_videoWidget->getPlayer()) {
         auto playerStats = m_videoWidget->getPlayer()->getStreamStats();
@@ -936,12 +1020,9 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
     updateQoSDisplay(enrichedStats);
     updateLossLabels(enrichedStats);
 
-    // Save QoS sample for scoring (keep last 100 samples)
+    // Save QoS sample for scoring
     m_qosSamples.append(enrichedStats);
-    if (m_qosSamples.size() > 100) {
-        m_qosSamples.removeFirst();
-    }
-    // Scores updated by periodic timer, not here
+    if (m_qosSamples.size() > 100) m_qosSamples.removeFirst();
 }
 
 void RTSPAnalysisPage::onGopMetricsUpdated(const nccs::GOPMetrics& metrics)
@@ -2032,7 +2113,11 @@ void RTSPAnalysisPage::onNaluBatchTimeout()
         m_naluTable->insertRow(row);
 
         auto* ptsItem = new QTableWidgetItem(QString::number(info.timestampMs));
-        auto* typeItem = new QTableWidgetItem(info.typeName);
+        QString typeName = info.typeName;
+        if (typeName.isEmpty()) {
+            typeName = NALUParser::naluTypeToString(info.type);
+        }
+        auto* typeItem = new QTableWidgetItem(typeName);
         auto* sizeItem = new QTableWidgetItem(QString::number(info.size));
 
         ptsItem->setTextAlignment(Qt::AlignCenter);
@@ -2332,9 +2417,46 @@ void RTSPAnalysisPage::setupDashboardPage()
 
     m_probeLogView = new QTextEdit(probeGroup);
     m_probeLogView->setReadOnly(true);
-    m_probeLogView->setStyleSheet("background: #1e1e1e; color: #00ff00; font-family: 'Consolas'; font-size: 12px; border-radius: 8px; padding: 10px;");
-    probeLayout->addWidget(new QLabel("联动实时日志:"));
-    probeLayout->addWidget(m_probeLogView, 1);
+    m_probeLogView->setPlaceholderText("前端业务流 (信号/状态)...");
+    m_probeLogView->setStyleSheet("background: #1e1e1e; color: #00ff00; font-family: 'Consolas'; font-size: 11px; border-radius: 4px; padding: 5px;");
+    
+    m_backendLogView = new QTextEdit(probeGroup);
+    m_backendLogView->setReadOnly(true);
+    m_backendLogView->setPlaceholderText("后端实时流 (stdout/stderr)...");
+    m_backendLogView->setStyleSheet("background: #1e1e1e; color: #ffa500; font-family: 'Consolas'; font-size: 11px; border-radius: 4px; padding: 5px;");
+
+    m_logSplitter = new QSplitter(Qt::Horizontal, probeGroup);
+    m_logSplitter->addWidget(m_probeLogView);
+    m_logSplitter->addWidget(m_backendLogView);
+    m_logSplitter->setStretchFactor(0, 1);
+    m_logSplitter->setStretchFactor(1, 1);
+
+    QHBoxLayout* logHeaderLayout = new QHBoxLayout();
+    logHeaderLayout->addWidget(new QLabel("三位一体调试视图 (左:前端业务 | 右:后端实时):"));
+    logHeaderLayout->addStretch();
+    
+    QPushButton* copyLogBtn = new QPushButton("复制日志", probeGroup);
+    copyLogBtn->setFixedWidth(80);
+    copyLogBtn->setStyleSheet("QPushButton { background: #f5f5f7; border: 1px solid #d2d2d7; border-radius: 4px; font-size: 11px; }");
+    connect(copyLogBtn, &QPushButton::clicked, this, [this]() {
+        QString allLog = "--- FRONTEND LOG ---\n" + m_probeLogView->toPlainText() + 
+                         "\n\n--- BACKEND LOG ---\n" + m_backendLogView->toPlainText();
+        QGuiApplication::clipboard()->setText(allLog);
+    });
+    
+    QPushButton* clearLogBtn = new QPushButton("清空日志", probeGroup);
+    clearLogBtn->setFixedWidth(80);
+    clearLogBtn->setStyleSheet(copyLogBtn->styleSheet());
+    connect(clearLogBtn, &QPushButton::clicked, this, [this]() {
+        m_probeLogView->clear();
+        m_backendLogView->clear();
+    });
+    
+    logHeaderLayout->addWidget(copyLogBtn);
+    logHeaderLayout->addWidget(clearLogBtn);
+
+    probeLayout->addLayout(logHeaderLayout);
+    probeLayout->addWidget(m_logSplitter, 1);
 
     layout->addWidget(probeGroup, 1);
 }
@@ -2538,8 +2660,12 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
 
     m_packetTableView = new QTableView(this);
     m_packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_packetTableView->setSelectionMode(QAbstractItemView::ExtendedSelection); // 开启多选
     m_packetTableView->setAlternatingRowColors(true);
     m_packetTableView->setWordWrap(false);
+    
+    // 安装事件过滤器以拦截 Ctrl+C
+    m_packetTableView->installEventFilter(this);
     m_packetTableView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_packetTableView->setItemDelegateForColumn(6, new NoElideDelegate(m_packetTableView));
     
@@ -2654,6 +2780,8 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
         QMenu menu(m_protocolTree);
         QAction* actCopySel = menu.addAction("复制选中");
         QAction* actCopyAll = menu.addAction("复制全部");
+        connect(actCopySel, &QAction::triggered, this, copySelected);
+        connect(actCopyAll, &QAction::triggered, this, copyAll);
         connect(actCopySel, &QAction::triggered, m_protocolTree, copySelected);
         connect(actCopyAll, &QAction::triggered, m_protocolTree, copyAll);
         menu.exec(m_protocolTree->viewport()->mapToGlobal(pos));
@@ -2667,16 +2795,56 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     });
 }
 
+void RTSPAnalysisPage::onProbeLogMessage(const QString& msg, const QString& type)
+{
+    if (!m_probeLogView || !m_backendLogView) return;
+
+    QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss.zzz");
+    QString formatted = QString("[%1] [%2] %3").arg(timestamp, type, msg);
+
+    // Triple-View Routing:
+    // Left: Front-end business flow (CMD, INFO, WARN)
+    // Right: Backend real-time stream (SYS, DEBUG, ERROR)
+    if (type == "SYS" || type == "DEBUG" || type == "ERROR") {
+        m_backendLogView->append(formatted);
+        // Auto-scroll backend view
+        m_backendLogView->verticalScrollBar()->setValue(m_backendLogView->verticalScrollBar()->maximum());
+    } else {
+        m_probeLogView->append(formatted);
+        // Auto-scroll frontend view
+        m_probeLogView->verticalScrollBar()->setValue(m_probeLogView->verticalScrollBar()->maximum());
+    }
+}
+
 void RTSPAnalysisPage::onProbeSummaryReceived(const nccs::ProbeSummary& summary)
 {
-    // KPI 标签可能存在于其他页面（QoS/评分），这里安全更新
+    // [Dual-Track Architecture]
+    // If we receive a summary from backend, we potentially switch to Backend Truth
+    m_useBackendTruth = true;
+    m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
+
+    // KPI 标签更新 (物理真值)
     if (m_ppsValLabel)     m_ppsValLabel->setText(QString::number(summary.pps, 'f', 0));
     if (m_bitrateValLabel) m_bitrateValLabel->setText(QString::number(summary.bitrateKbps, 'f', 1));
     if (m_lossValLabel)    m_lossValLabel->setText(QString::number(summary.packetLossRate, 'f', 2));
     if (m_jitterValLabel)  m_jitterValLabel->setText(QString::number(summary.jitterMs, 'f', 2));
 
-    // 饼图完全由前端 packetsUpdated 驱动，不再用后端推送覆盖
-    // （后端推送的 protocolDistribution 可能是空的或过时的，导致数据变固定）
+    // 更新状态栏
+    QString qosStatus = QString("探针真值 | 码率: %1 Kbps | 丢包: %2% | 抖动: %3ms")
+        .arg(QString::number(summary.bitrateKbps, 'f', 1))
+        .arg(QString::number(summary.packetLossRate, 'f', 2))
+        .arg(QString::number(summary.jitterMs, 'f', 1));
+    m_statusLabel->setText(qosStatus);
+
+    // 更新图表 (物理对齐)
+    static qint64 startTime = QDateTime::currentMSecsSinceEpoch();
+    double currentTime = (QDateTime::currentMSecsSinceEpoch() - startTime) / 1000.0;
+    
+    if (m_lossGraph) m_lossGraph->addData(currentTime, summary.packetLossRate);
+    if (m_bitrateGraph) m_bitrateGraph->addData(currentTime, summary.bitrateKbps);
+    if (m_jitterGraph) m_jitterGraph->addData(currentTime, summary.jitterMs);
+
+    // 饼图驱动逻辑已在 reconnectProbeSignals 中处理
 }
 
 void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
@@ -2707,19 +2875,214 @@ void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
     }
 }
 
-void RTSPAnalysisPage::onProbeLogMessage(const QString& msg, const QString& type)
+void RTSPAnalysisPage::updateScores()
 {
-    if (m_probeLogView) {
-        QString timestamp = QDateTime::currentDateTime().toString("hh:mm:ss");
-        m_probeLogView->append(QString("[%1][%2] %3").arg(timestamp, type, msg));
+    if (!m_analyzer || !m_complianceScorer || !m_transportScorer || !m_codecScorer) return;
+
+    QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
+    SDPInfo sdpInfo = m_analyzer->getSDPInfo();
+    QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
+
+    // 1. Update Compliance Score
+    ComplianceScore compliance = m_complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies);
+
+    // 2. Update Transport Health Score
+    TransportHealthScore transport = m_transportScorer->calculateScore(m_qosSamples);
+
+    // 3. Update Codec Health Score
+    // Note: Using m_gopHistory for recent NALU analysis as m_naluRecords was not defined in header
+    CodecScore codec = m_codecScorer->calculateScore(m_gopHistory, m_analyzer->getGopMetrics(), sdpInfo);
+
+    // 4. Calculate overall weighted score (simple average of three dimensions)
+    double overallScore = (compliance.overallScore + transport.overallScore + codec.overallScore) / 3.0;
+
+    // Update UI
+    m_overallScoreLabel->setText(QString::number(overallScore, 'f', 1));
+    
+    // Set color based on score
+    QString color = "#D13438"; // Red
+    QString category = "需改进";
+    if (overallScore >= 90) {
+        color = "#107C10"; // Green
+        category = "优秀";
+    } else if (overallScore >= 75) {
+        color = "#D97706"; // Yellow/Orange
+        category = "良好";
+    } else if (overallScore >= 60) {
+        color = "#D97706"; // Yellow/Orange
+        category = "及格";
     }
+    
+    m_overallScoreLabel->setStyleSheet(
+        QString("font-size: 48px; font-weight: bold; color: %1; background: #F0F8FF; "
+        "border-radius: 10px; padding: 20px; min-width: 120px;").arg(color)
+    );
+    m_scoreCategoryLabel->setText(category);
+
+    // Update Compliance UI
+    m_complianceScoreLabel->setText(QString("RFC合规: %1 | SDP标准: %2 | 协议异常惩罚: %3 | 时序: %4 | 错误处理: %5")
+        .arg(QString::number(compliance.rfcCompliance, 'f', 0))
+        .arg(QString::number(compliance.sdpStandard, 'f', 0))
+        .arg(QString::number(compliance.rtpCompliance, 'f', 0))
+        .arg(QString::number(compliance.timingCorrectness, 'f', 0))
+        .arg(QString::number(compliance.errorHandling, 'f', 0)));
+
+    QString deductions;
+    if (compliance.deductionDetails.isEmpty()) {
+        deductions = "扣分明细: 暂无扣分 (完美合规)";
+    } else {
+        deductions = "扣分明细: ";
+        for (auto it = compliance.deductionDetails.begin(); it != compliance.deductionDetails.end(); ++it) {
+            deductions += QString("\n• %1 (%2)").arg(it.key(), it.value());
+        }
+    }
+    m_complianceDeductionLabel->setText(deductions);
+
+    // Update Transport UI
+    m_transportScoreLabel->setText(QString("平滑度: %1 | 丢包率: %2% | 抖动: %3ms | RTT: %4ms")
+        .arg(QString::number(transport.smoothnessIndex, 'f', 0))
+        .arg(QString::number(transport.packetLossRate, 'f', 2))
+        .arg(QString::number(transport.jitterMs, 'f', 1))
+        .arg(QString::number(transport.rttMs, 'f', 0)));
+
+    QString confidenceStr = "置信度: ";
+    switch (transport.confidence) {
+        case ConfidenceLevel::LevelA: confidenceStr += "Level A (高 - 数据充足)"; break;
+        case ConfidenceLevel::LevelB: confidenceStr += "Level B (中 - 数据一般)"; break;
+        case ConfidenceLevel::LevelC: confidenceStr += "Level C (低 - 数据不足)"; break;
+    }
+    m_transportConfidenceLabel->setText(confidenceStr);
+
+    // Codec UI
+    if (m_codecScoreLabel) {
+        m_codecScoreLabel->setText(QString("GOP稳定: %1 | I/P比例: %2")
+            .arg(QString::number(codec.gopStability, 'f', 0))
+            .arg(QString::number(codec.iFrameRatioScore, 'f', 0)));
+        
+        if (m_codecScoreLabel2) {
+            m_codecScoreLabel2->setText(QString("NALU合规: %1 | 时序: %2")
+                .arg(QString::number(codec.naluCompliance, 'f', 0))
+                .arg(QString::number(codec.timingSmoothness, 'f', 0)));
+        }
+
+        QString modeStr;
+        switch (codec.transmissionMode) {
+            case ParameterSetMode::InBand: modeStr = "带内 (In-Band)"; break;
+            case ParameterSetMode::OutOfBand: modeStr = "带外 (Out-of-Band/SDP)"; break;
+            case ParameterSetMode::Hybrid: modeStr = "混合 (Hybrid)"; break;
+            default: modeStr = "未知 (Unknown)"; break;
+        }
+
+        m_codecDetailsLabel->setText(QString("详情:模式 %1 | 平均GOP %2ms | I/P比 %3x | 缺失SPS/PPS: %4")
+            .arg(modeStr)
+            .arg(QString::number(codec.avgGopSize, 'f', 0))
+            .arg(QString::number(codec.iToPRatio, 'f', 1))
+            .arg(codec.missingSpsPpsCount));
+    }
+}
+
+bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::KeyPress) {
+        QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
+        if (keyEvent->modifiers() & Qt::ControlModifier) {
+            // A. 处理专家表格 (QTableView)
+            if (watched == m_packetTableView) {
+                if (keyEvent->key() == Qt::Key_C) {
+                    QModelIndexList selectedRows = m_packetTableView->selectionModel()->selectedRows();
+                    if (selectedRows.isEmpty()) return false;
+                    
+                    std::sort(selectedRows.begin(), selectedRows.end(), [](const QModelIndex& a, const QModelIndex& b) {
+                        return a.row() < b.row();
+                    });
+
+                    QStringList fullText;
+                    fullText << "No.\tTime\tSource\tDestination\tProtocol\tLength\tInfo";
+                    for (const QModelIndex& index : selectedRows) {
+                        if (m_expertModel) {
+                            QString rowContent = m_expertModel->getRowText(index.row());
+                            if (!rowContent.isEmpty()) fullText << rowContent;
+                        }
+                    }
+                    QGuiApplication::clipboard()->setText(fullText.join("\n"));
+                    return true;
+                } else if (keyEvent->key() == Qt::Key_A) {
+                    m_packetTableView->selectAll();
+                    return true;
+                }
+            }
+            
+            // B. 处理信令/NALU 表格 (QTableWidget)
+            QTableWidget* table = qobject_cast<QTableWidget*>(watched);
+            if (table) {
+                if (keyEvent->key() == Qt::Key_C) {
+                    QList<QTableWidgetItem*> selectedItems = table->selectedItems();
+                    if (selectedItems.isEmpty()) return false;
+                    QMap<int, QStringList> rowData;
+                    for (auto* item : selectedItems) rowData[item->row()].append(item->text());
+                    QStringList lines;
+                    QList<int> keys = rowData.keys();
+                    std::sort(keys.begin(), keys.end());
+                    for (int row : keys) lines << rowData[row].join("\t");
+                    QGuiApplication::clipboard()->setText(lines.join("\n"));
+                    return true;
+                } else if (keyEvent->key() == Qt::Key_A) {
+                    table->selectAll();
+                    return true;
+                }
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void RTSPAnalysisPage::changeEvent(QEvent* event)
+{
+    if (event->type() == QEvent::WindowStateChange) {
+        bool minimized = windowState() & Qt::WindowMinimized;
+        if (minimized && !m_silentMode) {
+            enterSilentMode();
+        } else if (!minimized && m_silentMode) {
+            exitSilentMode();
+        }
+    }
+    QWidget::changeEvent(event);
+}
+
+void RTSPAnalysisPage::hideEvent(QHideEvent* event)
+{
+    if (!m_silentMode && qApp->property("expert.silent.enabled").toBool()) {
+        enterSilentMode();
+    }
+    QWidget::hideEvent(event);
+}
+
+void RTSPAnalysisPage::showEvent(QShowEvent* event)
+{
+    if (m_silentMode) {
+        exitSilentMode();
+    }
+    QWidget::showEvent(event);
+}
+
+void RTSPAnalysisPage::enterSilentMode()
+{
+    m_silentMode = true;
+    qDebug() << "[PERF][SILENT] enter silent mode";
+}
+
+void RTSPAnalysisPage::exitSilentMode()
+{
+    m_silentMode = false;
+    qDebug() << "[PERF][SILENT] exit silent mode";
 }
 
 void RTSPAnalysisPage::applyModernStyle()
 {
-    setStyleSheet(R"(
-        RTSPAnalysisPage {
+    this->setStyleSheet(R"(
+        QWidget {
             background-color: #F5F5F7;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         }
         
         QGroupBox {
@@ -2871,201 +3234,6 @@ void RTSPAnalysisPage::applyModernStyle()
             background: none;
         }
     )");
-}
-
-void RTSPAnalysisPage::changeEvent(QEvent* event)
-{
-    if (event->type() == QEvent::WindowStateChange) {
-        bool minimized = windowState() & Qt::WindowMinimized;
-        if (minimized && !m_silentMode) {
-            enterSilentMode();
-        } else if (!minimized && m_silentMode) {
-            exitSilentMode();
-        }
-    }
-    QWidget::changeEvent(event);
-}
-
-void RTSPAnalysisPage::hideEvent(QHideEvent* event)
-{
-    if (!m_silentMode && qApp->property("expert.silent.enabled").toBool()) {
-        enterSilentMode();
-    }
-    QWidget::hideEvent(event);
-}
-
-void RTSPAnalysisPage::showEvent(QShowEvent* event)
-{
-    if (m_silentMode) {
-        exitSilentMode();
-    }
-    QWidget::showEvent(event);
-}
-
-void RTSPAnalysisPage::enterSilentMode()
-{
-    m_silentMode = true;
-    qDebug() << "[PERF][SILENT] enter silent mode";
-}
-
-void RTSPAnalysisPage::exitSilentMode()
-{
-    m_silentMode = false;
-    qDebug() << "[PERF][SILENT] exit silent mode";
-}
-
-void RTSPAnalysisPage::updateScores()
-{
-    if (!m_analyzer || !m_complianceScorer || !m_transportScorer || !m_codecScorer) return;
-
-    QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
-    SDPInfo sdpInfo = m_analyzer->getSDPInfo();
-    QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
-
-    // 1. Update Compliance Score
-    ComplianceScore compliance = m_complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies);
-
-    // 2. Update Transport Health Score
-    TransportHealthScore transport = m_transportScorer->calculateScore(m_qosSamples);
-
-    // 3. Update Codec Health Score
-    // Note: Using m_gopHistory for recent NALU analysis as m_naluRecords was not defined in header
-    CodecScore codec = m_codecScorer->calculateScore(m_gopHistory, m_analyzer->getGopMetrics(), sdpInfo);
-
-    // 4. Calculate overall weighted score (simple average of three dimensions)
-    double overallScore = (compliance.overallScore + transport.overallScore + codec.overallScore) / 3.0;
-
-    // Update UI
-    m_overallScoreLabel->setText(QString::number(overallScore, 'f', 1));
-    
-    // Set color based on score
-    QString color = "#D13438"; // Red
-    QString category = "需改进";
-    if (overallScore >= 90) {
-        color = "#107C10"; // Green
-        category = "优秀";
-    } else if (overallScore >= 75) {
-        color = "#D97706"; // Yellow/Orange
-        category = "良好";
-    } else if (overallScore >= 60) {
-        color = "#D97706"; // Yellow/Orange
-        category = "及格";
-    }
-    
-    m_overallScoreLabel->setStyleSheet(
-        QString("font-size: 48px; font-weight: bold; color: %1; background: #F0F8FF; "
-        "border-radius: 10px; padding: 20px; min-width: 120px;").arg(color)
-    );
-    m_scoreCategoryLabel->setText(category);
-
-    // Update Compliance UI
-    m_complianceScoreLabel->setText(QString("RFC合规: %1 | SDP标准: %2 | 协议异常惩罚: %3 | 时序: %4 | 错误处理: %5")
-        .arg(QString::number(compliance.rfcCompliance, 'f', 0))
-        .arg(QString::number(compliance.sdpStandard, 'f', 0))
-        .arg(QString::number(compliance.rtpCompliance, 'f', 0))
-        .arg(QString::number(compliance.timingCorrectness, 'f', 0))
-        .arg(QString::number(compliance.errorHandling, 'f', 0)));
-
-    QString deductions;
-    if (compliance.deductionDetails.isEmpty()) {
-        deductions = "扣分明细: 暂无扣分 (完美合规)";
-    } else {
-        deductions = "扣分明细: ";
-        for (auto it = compliance.deductionDetails.begin(); it != compliance.deductionDetails.end(); ++it) {
-            deductions += QString("\n• %1 (%2)").arg(it.key(), it.value());
-        }
-    }
-    m_complianceDeductionLabel->setText(deductions);
-
-    // Update Transport UI
-    m_transportScoreLabel->setText(QString("平滑度: %1 | 丢包率: %2% | 抖动: %3ms | RTT: %4ms")
-        .arg(QString::number(transport.smoothnessIndex, 'f', 0))
-        .arg(QString::number(transport.packetLossRate, 'f', 2))
-        .arg(QString::number(transport.jitterMs, 'f', 1))
-        .arg(QString::number(transport.rttMs, 'f', 0)));
-
-    QString confidenceStr = "置信度: ";
-    switch (transport.confidence) {
-        case ConfidenceLevel::LevelA: confidenceStr += "Level A (高 - 数据充足)"; break;
-        case ConfidenceLevel::LevelB: confidenceStr += "Level B (中 - 数据一般)"; break;
-        case ConfidenceLevel::LevelC: confidenceStr += "Level C (低 - 数据不足)"; break;
-    }
-    m_transportConfidenceLabel->setText(confidenceStr);
-
-    // Codec UI
-    if (m_codecScoreLabel) {
-        m_codecScoreLabel->setText(QString("GOP稳定: %1 | I/P比例: %2")
-            .arg(QString::number(codec.gopStability, 'f', 0))
-            .arg(QString::number(codec.iFrameRatioScore, 'f', 0)));
-        
-        if (m_codecScoreLabel2) {
-            m_codecScoreLabel2->setText(QString("NALU合规: %1 | 时序: %2")
-                .arg(QString::number(codec.naluCompliance, 'f', 0))
-                .arg(QString::number(codec.timingSmoothness, 'f', 0)));
-        }
-
-        QString modeStr;
-        switch (codec.transmissionMode) {
-            case ParameterSetMode::InBand: modeStr = "带内 (In-Band)"; break;
-            case ParameterSetMode::OutOfBand: modeStr = "带外 (Out-of-Band/SDP)"; break;
-            case ParameterSetMode::Hybrid: modeStr = "混合 (Hybrid)"; break;
-            default: modeStr = "未知 (Unknown)"; break;
-        }
-
-        m_codecDetailsLabel->setText(QString("详情: 模式 %1 | 平均GOP %2ms | I/P比 %3x | 缺失SPS/PPS: %4")
-            .arg(modeStr)
-            .arg(QString::number(codec.avgGopSize, 'f', 0))
-            .arg(QString::number(codec.iToPRatio, 'f', 1))
-            .arg(codec.missingSpsPpsCount));
-    }
-}
-
-bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)
-{
-    // Ctrl+C / Ctrl+A support for both signaling and NALU tables
-    QTableWidget* table = nullptr;
-    if (watched == m_signalingTable) table = m_signalingTable;
-    else if (watched == m_naluTable) table = m_naluTable;
-
-    if (table && event->type() == QEvent::KeyPress) {
-        auto* keyEvent = static_cast<QKeyEvent*>(event);
-        if (keyEvent->matches(QKeySequence::Copy)) {
-            QList<QTableWidgetSelectionRange> ranges = table->selectedRanges();
-            if (ranges.isEmpty()) return false;
-
-            QString text;
-            auto selectedItems = table->selectedItems();
-            
-            if (selectedItems.size() == 1) {
-                text = selectedItems.first()->text();
-            } else {
-                QString headerText;
-                for (int c = ranges.first().leftColumn(); c <= ranges.first().rightColumn(); ++c) {
-                    if (c > ranges.first().leftColumn()) headerText += "\t";
-                    auto* hdrItem = table->horizontalHeaderItem(c);
-                    headerText += hdrItem ? hdrItem->text() : "";
-                }
-                text += headerText + "\n";
-
-                for (int r = ranges.first().topRow(); r <= ranges.first().bottomRow(); ++r) {
-                    QString rowText;
-                    for (int c = ranges.first().leftColumn(); c <= ranges.first().rightColumn(); ++c) {
-                        if (c > ranges.first().leftColumn()) rowText += "\t";
-                        auto* item = table->item(r, c);
-                        rowText += item ? item->text() : "";
-                    }
-                    text += rowText + "\n";
-                }
-            }
-            QApplication::clipboard()->setText(text.trimmed());
-            return true;
-        }
-        if (keyEvent->matches(QKeySequence::SelectAll)) {
-            table->selectAll();
-            return true;
-        }
-    }
-    return QWidget::eventFilter(watched, event);
 }
 
 } // namespace nccs

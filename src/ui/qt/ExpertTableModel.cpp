@@ -288,7 +288,8 @@ void ExpertTableModel::processBatchUpdates()
 
 PacketSummary ExpertTableModel::getPacket(int row) const
 {
-    if (!m_manager || row < 0) return PacketSummary();
+    if (!m_manager || row < 0 || row >= rowCount()) return PacketSummary();
+
     int actualRow;
     if (m_isFiltering) {
         if (row >= m_filteredIndices.size()) return PacketSummary();
@@ -296,8 +297,24 @@ PacketSummary ExpertTableModel::getPacket(int row) const
     } else {
         actualRow = visibleOffset() + row;
     }
+
     if (actualRow >= static_cast<int>(m_manager->count())) return PacketSummary();
     return m_manager->getAt(actualRow);
+}
+
+QString ExpertTableModel::getRowText(int row) const
+{
+    PacketSummary pkt = getPacket(row);
+    if (pkt.frameNumber == 0 && pkt.protocol.isEmpty()) return "";
+
+    return QString("%1\t%2\t%3\t%4\t%5\t%6\t%7")
+        .arg(pkt.frameNumber)
+        .arg(QString::number(pkt.timestamp, 'f', 6))
+        .arg(pkt.srcIp)
+        .arg(pkt.dstIp)
+        .arg(pkt.protocol)
+        .arg(pkt.length)
+        .arg(pkt.info);
 }
 
 } // namespace nccs

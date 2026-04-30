@@ -7,6 +7,13 @@
 #include <QDir>
 #include <QSettings>
 
+#ifdef _WIN32
+#include <windows.h>
+#include <shlobj.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace nccs {
 
 struct EnvironmentStatus {
@@ -17,7 +24,12 @@ struct EnvironmentStatus {
     bool npcapAvailable = false;
     QString npcapVersion;
     
+    bool isAdmin = false;
     bool ffmpegAvailable = true; // Core integrated
+
+    bool allGatesPassed() const {
+        return tsharkAvailable && npcapAvailable && isAdmin;
+    }
 };
 
 class EnvironmentChecker {
@@ -25,7 +37,14 @@ public:
     static EnvironmentStatus checkAll() {
         EnvironmentStatus status;
         
-        // 1. Check TShark
+        // 1. Check Admin
+#ifdef _WIN32
+        status.isAdmin = IsUserAnAdmin();
+#else
+        status.isAdmin = (getuid() == 0);
+#endif
+
+        // 2. Check TShark
         QStringList commonPaths = {
             "C:/Program Files/Wireshark/tshark.exe",
             "C:/Program Files (x86)/Wireshark/tshark.exe",
@@ -51,7 +70,7 @@ public:
             }
         }
         
-        // 2. Check Npcap (looking for driver or DLL)
+        // 3. Check Npcap (looking for driver or DLL)
         // Usually installed in C:\Windows\System32\Packet.dll or wpcap.dll
         QStringList pcapDlls = {
             "C:/Windows/System32/Packet.dll",

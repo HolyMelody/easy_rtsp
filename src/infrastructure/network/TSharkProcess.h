@@ -49,7 +49,7 @@ public:
     bool analyzePcap(const QString& filePath, const QString& filter = "");
     
     // Live capture (Phase 3 Enhancement)
-    bool startLiveCapture(const QString& interfaceName, const QString& filter = "", const QString& savePath = "");
+    bool startLiveCapture(const QString& interfaceName, const QString& filter = "", const QString& savePath = "", int rtpPort = 0);
     void stopCapture();
     bool isRunning() const;
 

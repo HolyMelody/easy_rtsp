@@ -45,6 +45,7 @@ public:
 
     // Helper to get packet info for details request
     PacketSummary getPacket(int row) const;
+    QString getRowText(int row) const; // New: Get full row as tab-separated text
 
     // Sliding window: only show last N packets to keep view responsive
     static const int MAX_VISIBLE_ROWS = 5000;

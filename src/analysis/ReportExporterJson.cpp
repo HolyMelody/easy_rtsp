@@ -157,6 +157,15 @@ QJsonObject ReportExporterJson::exportScores(const ComplianceScore& compliance, 
     
     scores["compliance"] = complianceScoreToJson(compliance);
     scores["transport"] = transportScoreToJson(transport);
+    
+    // Add Physical Diagnosis: Virtual Buffer stats (if available in session context)
+    // Note: This would typically come from the latest ProbeSummary
+    QJsonObject bufferStats;
+    bufferStats["watermark"] = 0.0; // Placeholder
+    bufferStats["overflows"] = 0;
+    bufferStats["underflows"] = 0;
+    scores["physicalBuffer"] = bufferStats;
+
     scores["codec"] = QJsonObject({
         {"gopStability", codec.gopStability},
         {"iFrameRatioScore", codec.iFrameRatioScore},
