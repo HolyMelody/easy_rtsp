@@ -682,6 +682,57 @@ void RTSPAnalysisPage::renderDetailTree(uint64_t frameId, const QString& json)
             } else {
                 item->setText(0, QString("%1: %2").arg(translated, it.value().toVariant().toString()));
             }
+
+            // [NEW] Deep Analysis for H.264 SPS (Enhanced Sniffing)
+            bool isSpsType = false;
+            QString rawSpsData;
+
+            // Path A: TShark already identified H.264 layers
+            if (key.contains("h264_h264_nal_unit_type") || key.contains("nal_unit_type")) {
+                QString typeVal = it.value().isString() ? it.value().toString() : it.value().toVariant().toString();
+                if (typeVal == "7") {
+                    isSpsType = true;
+                    if (o.contains("h264_h264_rbsp")) rawSpsData = o.value("h264_h264_rbsp").toVariant().toString();
+                    else if (o.contains("h264_rbsp")) rawSpsData = o.value("h264_rbsp").toVariant().toString();
+                }
+            }
+            
+            // Path B: TShark only identified RTP, manual sniff the first byte of payload
+            if (!isSpsType && (key == "rtp" || key.contains("rtp_raw"))) {
+                 QString rtpRaw = it.value().isString() ? it.value().toString() : it.value().toVariant().toString();
+                 if (rtpRaw.length() > 24) { // RTP Header is 12 bytes (24 hex chars)
+                     QString payloadStart = rtpRaw.mid(24, 2); 
+                     bool ok;
+                     int firstByte = payloadStart.toInt(&ok, 16);
+                     if (ok && (firstByte & 0x1F) == 7) { // NAL Type 7 = SPS
+                         isSpsType = true;
+                         rawSpsData = rtpRaw.mid(24);
+                     }
+                 }
+            }
+
+            if (isSpsType && !rawSpsData.isEmpty()) {
+                QByteArray rawBytes = QByteArray::fromHex(rawSpsData.toUtf8().replace(":", ""));
+                MediaStreamInfo spsInfo = NALUParser::parseSPS(rawBytes);
+                
+                if (spsInfo.width > 0) {
+                    QTreeWidgetItem* deepItem = new QTreeWidgetItem(prnt);
+                    deepItem->setText(0, "✨ SPS Semantic Analysis (Deep)");
+                    deepItem->setForeground(0, QColor("#D4AF37")); // Golden color
+                    deepItem->setBackground(0, QBrush(QColor("#FFF9E6")));
+                    
+                    new QTreeWidgetItem(deepItem, {QString("Profile: %1").arg(spsInfo.profile)});
+                    new QTreeWidgetItem(deepItem, {QString("Level: %1").arg(spsInfo.level)});
+                    new QTreeWidgetItem(deepItem, {QString("Resolution: %1x%2").arg(spsInfo.width).arg(spsInfo.height)});
+                    
+                    QMapIterator<QString, QString> extraIt(spsInfo.extra);
+                    while (extraIt.hasNext()) {
+                        extraIt.next();
+                        new QTreeWidgetItem(deepItem, {QString("%1: %2").arg(extraIt.key(), extraIt.value())});
+                    }
+                    deepItem->setExpanded(true);
+                }
+            }
         }
     };
 
@@ -737,13 +788,19 @@ void RTSPAnalysisPage::reconnectProbeSignals()
                     summary.srcIp = pkt.source;
                     summary.dstIp = pkt.destination;
                     
-                    // 关键修复：从 rawDetails 中提取长度，如果不存在则估算
-                    summary.length = 0;
-                    if (pkt.rawDetails.contains("frame_len")) {
-                        summary.length = pkt.rawDetails.value("frame_len").toVariant().toULongLong();
-                    } else if (pkt.rawDetails.contains("frame")) {
-                        QJsonObject f = pkt.rawDetails.value("frame").toObject();
-                        if (f.contains("frame_len")) summary.length = f.value("frame_len").toVariant().toULongLong();
+                    // 关键修复：优先使用 TSharkPacket 的 length 字段
+                    summary.length = pkt.length;
+                    if (summary.length == 0) {
+                        if (pkt.rawDetails.contains("frame_len")) {
+                            summary.length = pkt.rawDetails.value("frame_len").toVariant().toULongLong();
+                        } else if (pkt.rawDetails.contains("frame")) {
+                            QJsonObject f = pkt.rawDetails.value("frame").toObject();
+                            if (f.contains("frame_len")) summary.length = f.value("frame_len").toVariant().toULongLong();
+                            else if (f.contains("len")) summary.length = f.value("len").toVariant().toULongLong();
+                            else if (f.contains("frame_frame_len")) summary.length = f.value("frame_frame_len").toVariant().toULongLong();
+                        } else if (pkt.rawDetails.contains("frame_frame_len")) {
+                            summary.length = pkt.rawDetails.value("frame_frame_len").toVariant().toULongLong();
+                        }
                     }
                     
                     if (m_tsharkDetailCache.size() > 5000) {
@@ -937,6 +994,32 @@ void RTSPAnalysisPage::onMetadataReady(int channelId, const nccs::StreamMetadata
         .arg(metadata.fps, 0, 'f', 1);
     
     m_metadataLabel->setText("流格式详情: " + info);
+
+    // Update Live Fingerprint in SDP View
+    if (m_liveFingerprintText) {
+        QString fingerprint = QString("=== Live H.264 SPS Analysis ===\n\n"
+                                      "Time: %1\n"
+                                      "Codec: %2\n"
+                                      "Resolution: %3 x %4\n"
+                                      "Profile ID: %5\n"
+                                      "Level: %6\n\n"
+                                      "--- Deep Parameters ---\n")
+                .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss"))
+                .arg(metadata.codec)
+                .arg(metadata.width)
+                .arg(metadata.height)
+                .arg(metadata.profile)
+                .arg(metadata.level > 0 ? QString::number(metadata.level / 10.0, 'f', 1) : "Unknown");
+        
+        // Append all extra params
+        QMapIterator<QString, QString> i(metadata.extra);
+        while (i.hasNext()) {
+            i.next();
+            fingerprint += QString("%1: %2\n").arg(i.key()).arg(i.value());
+        }
+        
+        m_liveFingerprintText->setText(fingerprint);
+    }
 }
 
 void RTSPAnalysisPage::updateLossLabels(const RTPStats& stats)
@@ -1555,29 +1638,34 @@ void RTSPAnalysisPage::setupSDPTranslationView()
 {
     qDebug() << "[RTSPAnalysisPage] Setting up SDP translation view";
     m_sdpTranslationWidget = new QWidget(this);
-    auto* layout = new QVBoxLayout(m_sdpTranslationWidget);
-    layout->setContentsMargins(10, 10, 10, 10);
+    auto* mainLayout = new QHBoxLayout(m_sdpTranslationWidget);
+    mainLayout->setContentsMargins(10, 10, 10, 10);
+    mainLayout->setSpacing(15);
 
-    // Create text edit for SDP translation
-    m_sdpTranslationText = new QTextEdit(m_sdpTranslationWidget);
-    qDebug() << "[RTSPAnalysisPage] Created SDP translation text edit:" << m_sdpTranslationText;
+    // Left Panel: Original SDP Translation
+    auto* leftGroup = new QGroupBox("SDP Session Declaration", m_sdpTranslationWidget);
+    auto* leftLayout = new QVBoxLayout(leftGroup);
+    m_sdpTranslationText = new QTextEdit(leftGroup);
     m_sdpTranslationText->setReadOnly(true);
-    m_sdpTranslationText->setLineWrapMode(QTextEdit::WidgetWidth);
     m_sdpTranslationText->setFont(QFont("Consolas", 10));
-    
-    // Style the text edit (light theme)
     m_sdpTranslationText->setStyleSheet(
-        "QTextEdit { "
-        "background-color: #FFFFFF; "
-        "color: #1A1A1A; "
-        "border: 1px solid #E5E5E5; "
-        "border-radius: 6px; "
-        "padding: 8px; "
-        "selection-background-color: #CFE8FF; "
-        "}"
+        "QTextEdit { background-color: #FFFFFF; color: #1A1A1A; border: 1px solid #E5E5E5; border-radius: 4px; padding: 5px; }"
     );
-    
-    layout->addWidget(m_sdpTranslationText);
+    leftLayout->addWidget(m_sdpTranslationText);
+    mainLayout->addWidget(leftGroup, 3);
+
+    // Right Panel: Live SPS Fingerprint
+    auto* rightGroup = new QGroupBox("Live SPS Fingerprint (from Bitstream)", m_sdpTranslationWidget);
+    auto* rightLayout = new QVBoxLayout(rightGroup);
+    m_liveFingerprintText = new QTextEdit(rightGroup);
+    m_liveFingerprintText->setReadOnly(true);
+    m_liveFingerprintText->setFont(QFont("Consolas", 10));
+    m_liveFingerprintText->setStyleSheet(
+        "QTextEdit { background-color: #F8F9FA; color: #0066CC; border: 1px solid #E5E5E5; border-radius: 4px; padding: 5px; }"
+    );
+    m_liveFingerprintText->setPlaceholderText("Waiting for in-stream SPS NALUs...");
+    rightLayout->addWidget(m_liveFingerprintText);
+    mainLayout->addWidget(rightGroup, 2);
 }
 
 void RTSPAnalysisPage::setupQoSCharts()

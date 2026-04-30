@@ -2,6 +2,8 @@
 #include "infrastructure/logging/FileLogger.h"
 #include "analysis/SDPTranslator.h"
 #include "analysis/SDPParser.h"
+#include "analysis/NALUParser.h"
+#include <QDateTime>
 
 #include <iostream>
 #include <memory>
@@ -948,10 +950,41 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                                 int bitstreamSize = packet->size;
 
                                 bool isKeyFrame = (frame->flags & AV_FRAME_FLAG_KEY);
+
+                                // Deep parse SPS if found in packet
+                                if (m_impl->codecCtx->codec_id == AV_CODEC_ID_H264 && packet->size > 5) {
+                                    const uint8_t* p = packet->data;
+                                    int pSize = packet->size;
+                                    for (int i = 0; i < pSize - 4; ++i) {
+                                        if (p[i] == 0 && p[i+1] == 0 && p[i+2] == 0 && p[i+3] == 1) {
+                                            uint8_t type = p[i+4] & 0x1F;
+                                            if (type == 7) {
+                                                int spsStart = i + 4;
+                                                int spsEnd = pSize;
+                                                for (int j = spsStart + 1; j < pSize - 3; ++j) {
+                                                    if (p[j] == 0 && p[j+1] == 0 && (p[j+2] == 1 || (p[j+2] == 0 && p[j+3] == 1))) {
+                                                        spsEnd = j;
+                                                        break;
+                                                    }
+                                                }
+                                                QByteArray spsData((const char*)(p + spsStart), spsEnd - spsStart);
+                                                MediaStreamInfo spsInfo = NALUParser::parseSPS(spsData);
+                                                if (spsInfo.width > 0 && m_impl->metadataCallback) {
+                                                    StreamMetadata meta;
+                                                    meta.width = spsInfo.width;
+                                                    meta.height = spsInfo.height;
+                                                    meta.codec = spsInfo.codec;
+                                                    meta.profile = spsInfo.profile;
+                                                    meta.level = static_cast<int>(spsInfo.level.toDouble() * 10);
+                                                    meta.extra = spsInfo.extra;
+                                                    meta.lastUpdateMs = QDateTime::currentMSecsSinceEpoch();
+                                                    m_impl->metadataCallback(m_impl->channelId, meta);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 
-                                // Convert PTS from stream time_base to milliseconds
-                                // RTSP streams typically use 90kHz clock (pts ~3003 per frame at 30fps)
-                                // Without this conversion, PTS intervals are ~3003 which fails the <1000 check
                                 qint64 ptsMs = -1;
                                 if (frame->pts != AV_NOPTS_VALUE && videoStreamIndex >= 0) {
                                     AVRational msTimeBase = {1, 1000};
@@ -974,8 +1007,6 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                             } catch (...) {
                                 // Ignore callback errors
                             }
-                        } else {
-                            std::cout << "[RTSP] WARNING: videoFrameCallback is NULL!" << std::endl;
                         }
                         
                         av_frame_free(&rgbFrame);

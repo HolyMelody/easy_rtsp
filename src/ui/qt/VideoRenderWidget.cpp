@@ -13,6 +13,7 @@ VideoRenderWidget::VideoRenderWidget(QWidget* parent, int index)
     : QWidget(parent)
     , m_index(index)
     , m_videoContainer(nullptr)
+    , m_metadataLabel(nullptr)
     , m_player(nullptr)
     , m_updateTimer(nullptr)
 {
@@ -29,6 +30,14 @@ VideoRenderWidget::VideoRenderWidget(QWidget* parent, int index)
         m_videoContainer->setScaledContents(true);
         
         layout->addWidget(m_videoContainer);
+
+        // Metadata overlay label
+        m_metadataLabel = new QLabel(this);
+        m_metadataLabel->setStyleSheet("background-color: rgba(0, 0, 0, 160); color: #00FF00; padding: 5px; border-radius: 3px; font-family: 'Consolas'; font-size: 11px;");
+        m_metadataLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        m_metadataLabel->setText("SPS Metadata: Waiting...");
+        m_metadataLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_metadataLabel->hide(); // Hide initially
         
         // Don't initialize player here - do it lazily when play is called
         // This avoids potential FFmpeg initialization issues during UI construction
@@ -40,6 +49,7 @@ VideoRenderWidget::VideoRenderWidget(QWidget* parent, int index)
         
         // Connect frame signal to slot
         connect(this, &VideoRenderWidget::frameReceived, this, &VideoRenderWidget::handleFrameReceived);
+        connect(this, &VideoRenderWidget::metadataReceived, this, &VideoRenderWidget::handleMetadataReceived);
         
         LOG_INFO("VideoRenderWidget constructor completed successfully");
     } catch (const std::exception& e) {
@@ -183,6 +193,32 @@ void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int wid
     } catch (...) {
         std::cerr << "[VideoRenderWidget] Unknown exception in handleFrameReceived" << std::endl;
     }
+}
+
+void VideoRenderWidget::handleMetadataReceived(int channelId, const nccs::StreamMetadata& metadata)
+{
+    if (channelId != m_index) return;
+    
+    QString text = QString("<b>[Live SPS Stats]</b><br/>"
+                           "Codec: %1<br/>"
+                           "Profile: %2<br/>"
+                           "Level: %3<br/>"
+                           "Resolution: %4x%5<br/>"
+                           "Ref Frames: %6")
+            .arg(metadata.codec)
+            .arg(metadata.profile)
+            .arg(QString::number(metadata.level / 10.0, 'f', 1))
+            .arg(metadata.width)
+            .arg(metadata.height)
+            .arg(metadata.extra.value("max_num_ref_frames", "N/A"));
+    
+    m_metadataLabel->setText(text);
+    m_metadataLabel->show();
+    
+    // Position the label at top-left
+    m_metadataLabel->raise();
+    m_metadataLabel->move(10, 10);
+    m_metadataLabel->adjustSize();
 }
 
 void VideoRenderWidget::updateFrame()

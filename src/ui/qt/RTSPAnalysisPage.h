@@ -228,6 +228,7 @@ private:
     
     // SDP translation view
     QTextEdit* m_sdpTranslationText;
+    QTextEdit* m_liveFingerprintText;
     
     // QoS Charts
     QCustomPlot* m_lossChart;

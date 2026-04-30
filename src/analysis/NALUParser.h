@@ -20,6 +20,9 @@ public:
     // Parse H.265 NALU from RTP payload (handles FU)
     NALUInfo parseH265(const uint8_t* payload, int size, bool marker, qint64 timestampMs);
 
+    // Deep parse SPS to get resolution, profile, level
+    static MediaStreamInfo parseSPS(const QByteArray& spsData);
+
     static QString naluTypeToString(NALUType type);
 
     // Check if currently in a fragmented unit sequence

@@ -19,6 +19,7 @@ struct StreamMetadata {
     QString pixelFormat;        // e.g., "yuv420p"
     double fps = 0.0;
     QByteArray extradata;       // Raw SPS/PPS/VPS
+    QMap<QString, QString> extra; // Additional parameters (e.g., max_num_ref_frames)
     qint64 lastUpdateMs = 0;
 };
 

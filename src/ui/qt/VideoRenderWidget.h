@@ -31,6 +31,7 @@ private slots:
     void onStatusChanged(const std::string& status);
     void onErrorOccurred(const std::string& error);
     void handleFrameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize);
+    void handleMetadataReceived(int channelId, const nccs::StreamMetadata& metadata);
 
 signals:
     void frameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize);
@@ -40,6 +41,7 @@ signals:
 private:
     int m_index;
     QLabel* m_videoContainer;
+    QLabel* m_metadataLabel;
     RTSPPlayerController* m_player;
     QImage m_currentFrame;
     QTimer* m_updateTimer;

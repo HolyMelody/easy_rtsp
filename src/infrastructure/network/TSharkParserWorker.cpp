@@ -95,6 +95,12 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
     pkt.relativeTime = getNestedField("frame", "frame.time_relative").toDouble();
     pkt.protocol = getNestedField("frame", "frame.protocols");
     
+    // Fix Length: Try multiple common TShark EK field names for length
+    QString lenStr = getNestedField("frame", "frame.len");
+    if (lenStr.isEmpty()) lenStr = getNestedField("frame", "frame_len");
+    if (lenStr.isEmpty()) lenStr = getNestedField("frame", "len");
+    pkt.length = lenStr.toUInt();
+    
     // IP handling
     pkt.source = getNestedField("ip", "ip.src");
     pkt.destination = getNestedField("ip", "ip.dst");
@@ -174,6 +180,18 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
             QJsonObject dataObj;
             dataObj.insert("data_data_data", dataRaw);
             layers.insert("data", dataObj);
+        }
+    } else if (layers.value("data").isObject()) {
+        // Ensure nested data_data_data exists for RTSPAnalysisPage
+        QJsonObject dataObj = layers.value("data").toObject();
+        if (!dataObj.contains("data_data_data")) {
+            for (const QString& k : dataObj.keys()) {
+                if (k.contains("data")) {
+                    dataObj.insert("data_data_data", dataObj.value(k));
+                    layers.insert("data", dataObj);
+                    break;
+                }
+            }
         }
     } else if (layers.contains("data_data")) {
         // Flat EK fallback

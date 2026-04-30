@@ -22,6 +22,7 @@ struct TSharkPacket {
     QString protocol;
     QString source;
     QString destination;
+    uint32_t length;
     QString info;
     QJsonObject rawDetails;
     

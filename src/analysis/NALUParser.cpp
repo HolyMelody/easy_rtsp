@@ -1,4 +1,5 @@
 #include "NALUParser.h"
+#include "BitReader.h"
 #include <QDebug>
 
 namespace nccs {
@@ -191,6 +192,106 @@ QString NALUParser::naluTypeToString(NALUType type)
         case NALUType::Other: return "Other";
         default:              return "Unknown";
     }
+}
+
+MediaStreamInfo NALUParser::parseSPS(const QByteArray& spsData)
+{
+    if (spsData.size() < 4) return {};
+
+    MediaStreamInfo info;
+    info.codec = "H.264";
+
+    // Remove emulation prevention bytes
+    std::vector<uint8_t> rbsp = removeEmulationPrevention(
+        reinterpret_cast<const uint8_t*>(spsData.constData()), spsData.size());
+    
+    // Skip NALU header (1 byte)
+    BitReader reader(rbsp.data() + 1, rbsp.size() - 1);
+
+    uint8_t profileIdc = reader.readBits(8);
+    reader.skipBits(1); // constraint_set0_flag
+    reader.skipBits(1); // constraint_set1_flag
+    reader.skipBits(1); // constraint_set2_flag
+    reader.skipBits(1); // constraint_set3_flag
+    reader.skipBits(1); // constraint_set4_flag
+    reader.skipBits(1); // constraint_set5_flag
+    reader.skipBits(2); // reserved_zero_2bits
+    uint8_t levelIdc = reader.readBits(8);
+    reader.readUE(); // seq_parameter_set_id
+
+    info.profile = QString::number(profileIdc);
+    info.level = QString::number(levelIdc / 10.0, 'f', 1);
+
+    if (profileIdc == 100 || profileIdc == 110 || profileIdc == 122 || 
+        profileIdc == 244 || profileIdc == 44 || profileIdc == 83 || 
+        profileIdc == 86 || profileIdc == 118 || profileIdc == 128) {
+        uint32_t chromaFormatIdc = reader.readUE();
+        if (chromaFormatIdc == 3) {
+            reader.skipBits(1); // separate_colour_plane_flag
+        }
+        reader.readUE(); // bit_depth_luma_minus8
+        reader.readUE(); // bit_depth_chroma_minus8
+        reader.skipBits(1); // qpprime_y_zero_transform_bypass_flag
+        if (reader.readBit()) { // seq_scaling_matrix_present_flag
+            int count = (chromaFormatIdc != 3) ? 8 : 12;
+            for (int i = 0; i < count; i++) {
+                if (reader.readBit()) { // seq_scaling_list_present_flag
+                    // Skip scaling list
+                    int size = (i < 6) ? 16 : 64;
+                    int lastScale = 8, nextScale = 8;
+                    for (int j = 0; j < size; j++) {
+                        if (nextScale != 0) {
+                            int deltaScale = reader.readSE();
+                            nextScale = (lastScale + deltaScale + 256) % 256;
+                        }
+                        lastScale = (nextScale == 0) ? lastScale : nextScale;
+                    }
+                }
+            }
+        }
+    }
+
+    reader.readUE(); // log2_max_frame_num_minus4
+    uint32_t picOrderCntType = reader.readUE();
+    if (picOrderCntType == 0) {
+        reader.readUE(); // log2_max_pic_order_cnt_lsb_minus4
+    } else if (picOrderCntType == 1) {
+        reader.skipBits(1); // delta_pic_order_always_zero_flag
+        reader.readSE(); // offset_for_non_ref_pic
+        reader.readSE(); // offset_for_top_to_bottom_field
+        uint32_t numRefFramesInPicOrderCntCycle = reader.readUE();
+        for (uint32_t i = 0; i < numRefFramesInPicOrderCntCycle; i++) {
+            reader.readSE(); // offset_for_ref_frame[i]
+        }
+    }
+
+    info.extra["max_num_ref_frames"] = QString::number(reader.readUE());
+    reader.skipBits(1); // gaps_in_frame_num_value_allowed_flag
+    
+    uint32_t picWidthInMbsMinus1 = reader.readUE();
+    uint32_t picHeightInMapUnitsMinus1 = reader.readUE();
+    bool frameMbsOnlyFlag = reader.readBit();
+    if (!frameMbsOnlyFlag) {
+        reader.skipBits(1); // mb_adaptive_frame_field_flag
+    }
+    reader.skipBits(1); // direct_8x8_inference_flag
+    
+    uint32_t frameCropLeftOffset = 0;
+    uint32_t frameCropRightOffset = 0;
+    uint32_t frameCropTopOffset = 0;
+    uint32_t frameCropBottomOffset = 0;
+
+    if (reader.readBit()) { // frame_cropping_flag
+        frameCropLeftOffset = reader.readUE();
+        frameCropRightOffset = reader.readUE();
+        frameCropTopOffset = reader.readUE();
+        frameCropBottomOffset = reader.readUE();
+    }
+
+    info.width = (picWidthInMbsMinus1 + 1) * 16 - (frameCropLeftOffset + frameCropRightOffset) * 2;
+    info.height = (2 - frameMbsOnlyFlag) * (picHeightInMapUnitsMinus1 + 1) * 16 - (frameCropTopOffset + frameCropBottomOffset) * 2;
+
+    return info;
 }
 
 } // namespace nccs
