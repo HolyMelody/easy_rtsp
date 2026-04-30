@@ -110,6 +110,7 @@ private slots:
     void checkNaluAutoScrollState();
     void onNaluTabChanged(int index);
     void updateGopBar();
+    void updateRefreshCountdown();
 
     // Probe/Linkage slots
     void onToggleProbeLinkage(bool enabled);
@@ -131,6 +132,7 @@ private:
     void setupScoreDashboard();
     void setupNaluTimelineArea();
     void setupDeepDiagnosisArea();
+    void renderDetailTree(uint64_t frameId, const QString& json);
     void setupDashboardPage(); // 合并首页
     void setupControlBar();
     void updateEnvironmentStatus();
@@ -170,7 +172,7 @@ private:
     QLabel* m_npcapStatusLabel;
     
     // UI Components
-    QGroupBox* m_controlPanel;
+    QWidget* m_controlPanel;
     QSplitter* m_mainSplitter;
     QSplitter* m_analysisSplitter;
     
@@ -257,7 +259,7 @@ private:
     
     // Analyzer
     class RTSPAnalyzerThread* m_analyzer;
-    class TSharkProcess* m_tshark;
+    class TSharkProcess* m_tshark = nullptr;
     
     // Scoring
     ComplianceScorer* m_complianceScorer;
@@ -286,6 +288,8 @@ private:
     // Deep Diagnosis Center components
     ExpertTableModel* m_expertModel = nullptr;
     PacketIndexManager* m_packetManager = nullptr;
+    QMap<uint64_t, QJsonObject> m_tsharkDetailCache; // Local cache for TShark packet details
+    uint64_t m_lastRequestedDetailFrame = 0; // 用于异步加载加固
     QTableView* m_packetTableView = nullptr;
     QTreeWidget* m_protocolTree = nullptr;
     QTextEdit* m_hexView = nullptr;
@@ -293,8 +297,14 @@ private:
     QLabel* m_hexTitle = nullptr;
     QTextEdit* m_infoDetailView = nullptr; // 用于显示 Info 列的完整内容，解决省略号问题
     QLabel* m_packetCountLabel = nullptr;
+    QLabel* m_batchCountdownLabel = nullptr; // 批处理刷新倒计时显示
     QPushButton* m_freezeBtn = nullptr;
     QPushButton* m_autoScrollBtn = nullptr;
+    
+    // 批处理监控
+    QElapsedTimer m_batchElapsedTimer;
+    QTimer* m_uiRefreshTimer = nullptr;
+    int m_targetBatchInterval = 200; 
     
     // 筛选器组件
     QLineEdit* m_filterSource;

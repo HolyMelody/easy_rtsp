@@ -172,6 +172,10 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     m_expertModel = new ExpertTableModel(this);
     m_expertModel->setManager(m_packetManager);
 
+    m_targetBatchInterval = 200;
+    if (m_tshark) m_tshark->setBatchInterval(m_targetBatchInterval);
+    m_batchElapsedTimer.start();
+
     // 关键修复：setupUi() 阶段 setupDeepDiagnosisArea() 可能已创建 m_packetTableView，
     // 但当时 m_expertModel 尚未 new，导致 View 绑定了空 model。这里必须重绑一次。
     if (m_packetTableView) {
@@ -179,7 +183,7 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 
         // 关键修复：在 setModel 之后再设置 Header 样式和列宽，防止 ASSERT "visual != -1"
         auto* header = m_packetTableView->horizontalHeader();
-        if (header) {
+        if (header && m_expertModel->columnCount() >= 7) {
             for (int c = 0; c < 7; ++c)
                 header->setSectionResizeMode(c, QHeaderView::Interactive);
                 
@@ -191,25 +195,36 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
             header->resizeSection(5, 60);
             header->resizeSection(6, 600);
         }
-
         // Selection -> request detail (强制同步：无论是否冻结，手动选择必须触发详情更新)
         if (m_packetTableView->selectionModel()) {
             connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
                     this, [this](const QModelIndex& current, const QModelIndex&) {
                 if (current.isValid() && m_expertModel) {
+                    // 关键修复：直接从模型获取数据，getPacket 内部已处理冻结和筛选逻辑
                     auto pkt = m_expertModel->getPacket(current.row());
+                    if (pkt.frameNumber == 0) return; // 无效数据
+                    
                     s_lastSelectedFrameForInfo = pkt.frameNumber;
                     
                     // 1. 同步清理旧视图，避免残留
                     m_protocolTree->clear();
                     m_hexView->clear();
-                    m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 正在请求详情...").arg(pkt.frameNumber));
                     
                     if (m_infoDetailView) {
                         m_infoDetailView->setPlainText(pkt.info);
                     }
 
-                    // 2. 发起异步请求
+                    // 2. 优先尝试本地 TShark 详情缓存 (M4.2 核心优化)
+                    if (m_tsharkDetailCache.contains(pkt.frameNumber)) {
+                        m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 来自本地实时引擎").arg(pkt.frameNumber));
+                        QJsonDocument doc(m_tsharkDetailCache.value(pkt.frameNumber));
+                        renderDetailTree(pkt.frameNumber, doc.toJson(QJsonDocument::Indented));
+                        return;
+                    }
+
+                    // 3. 缓存未命中，再发起异步远程请求 (Probe)
+                    m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 正在向后端请求详情...").arg(pkt.frameNumber));
+                    m_lastRequestedDetailFrame = pkt.frameNumber; // 记录当前请求的序号
                     if (m_probeClient) {
                         m_probeClient->requestPacketDetail(pkt.frameNumber);
                     }
@@ -225,6 +240,8 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 
             // 冻结：停止一切 UI 刷新（不受降频影响，立即生效）
             if (m_freezeBtn && m_freezeBtn->isChecked()) return;
+
+            m_batchElapsedTimer.restart();
 
             // 自动滚动（每次都执行，不受降频影响）
             if (m_autoScrollBtn && m_autoScrollBtn->isChecked()) {
@@ -289,29 +306,6 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
         ModernMessageDialog::showError(this, "TShark 分析错误", error);
     });
 
-    // 数据源整合：TShark packetsReceivedBatch → PacketSummary → PacketIndexManager
-    connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, [this](const QVector<nccs::TSharkPacket>& packets) {
-        if (!m_packetManager) return;
-        for (const auto& pkt : packets) {
-            nccs::PacketSummary summary;
-            summary.frameNumber = static_cast<uint64_t>(pkt.frameNumber);
-            summary.timestamp = pkt.relativeTime;
-            summary.srcIp = pkt.source;
-            summary.dstIp = pkt.destination;
-            
-            // 协议名清洗：从 eth:ip:udp:rtp 中提取最后一个关键协议
-            QString cleanProto = pkt.protocol;
-            if (cleanProto.contains(':')) {
-                cleanProto = cleanProto.section(':', -1);
-            }
-            summary.protocol = cleanProto.toUpper();
-            
-            summary.info = pkt.info;
-            m_packetManager->addPacket(summary);
-            m_discoveredProtocols.insert(summary.protocol);
-        }
-    });
-
     // Probe/Linkage client (必须在 connect 之前创建！)
     m_probeClient = new ProbeClient(this);
     m_probeReconnectTimer = new QTimer(this);
@@ -321,7 +315,6 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     connect(m_probeClient, &ProbeClient::connectionStatusChanged, this, &RTSPAnalysisPage::onProbeConnectionChanged);
     connect(m_probeClient, &ProbeClient::summaryReceived, this, &RTSPAnalysisPage::onProbeSummaryReceived);
     connect(m_probeClient, &ProbeClient::logMessage, this, &RTSPAnalysisPage::onProbeLogMessage);
-
     // 统一信号绑定：通过 reconnectProbeSignals() 集中管理数据信号
     // (包含 V3.0 全覆盖 Payload 提取引擎 + 8 层 JSON 防御)
     reconnectProbeSignals();
@@ -363,9 +356,33 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
             }
         });
     }
+    qDebug() << "[RTSPAnalysisPage] Constructor complete";
 }
 
-RTSPAnalysisPage::~RTSPAnalysisPage() = default;
+RTSPAnalysisPage::~RTSPAnalysisPage()
+{
+    qDebug() << "[RTSPAnalysisPage] Destructor called, cleaning up threads...";
+    
+    if (m_analyzer) {
+        m_analyzer->stopAnalysis();
+        if (!m_analyzer->wait(2000)) {
+            qDebug() << "[RTSPAnalysisPage] Analyzer thread wait timeout, terminating...";
+            m_analyzer->terminate();
+            m_analyzer->wait();
+        }
+    }
+    
+    if (m_tshark) {
+        m_tshark->stopCapture();
+        // TSharkProcess likely handles its own internal cleanup/wait
+    }
+
+    if (m_probeReconnectTimer) {
+        m_probeReconnectTimer->stop();
+    }
+    
+    qDebug() << "[RTSPAnalysisPage] Destructor complete";
+}
 
 void GopBarWidget::paintEvent(QPaintEvent* event)
 {
@@ -540,10 +557,11 @@ void RTSPAnalysisPage::onPlayClicked()
             m_probeClient->sendResetCapture();
         }
 
-        // 5. 延迟 500ms 等待后端清理完成并清空本地模型，再恢复信号连接
+        // 延迟 500ms 等待后端清理完成并清空本地模型，再恢复信号连接
         QTimer::singleShot(500, this, [this, url]() {
             // 彻底清空旧模型数据，防止索引错位
             if (m_packetManager) m_packetManager->clear();
+            m_tsharkDetailCache.clear(); // 物理重置详情缓存
             if (m_expertModel) {
                 m_expertModel->setFilter("", "", ""); 
                 // 内部已含清空逻辑
@@ -551,6 +569,12 @@ void RTSPAnalysisPage::onPlayClicked()
             
             // 重新绑定信号（此时环境已洁净）
             reconnectProbeSignals();
+            
+            // 序号对齐：当重新开始分析时，确保重置全局序号，并开启强制重写
+            if (m_packetManager) {
+                m_packetManager->resetSequence(0);
+                m_packetManager->setForceOverwriteSequence(true);
+            }
             
             // 继续执行正常的播放流程
             proceedWithPlay(url);
@@ -561,228 +585,201 @@ void RTSPAnalysisPage::onPlayClicked()
     proceedWithPlay(url);
 }
 
+void RTSPAnalysisPage::renderDetailTree(uint64_t frameId, const QString& json)
+{
+    if (!m_protocolTree || !m_hexView) return;
+
+    // 1. 同步清理
+    m_protocolTree->clear();
+    m_hexView->clear();
+
+    // 稳健性内核：JSON 碎纸机 V4.5 (智能正则翻译 + 序号强制覆盖)
+    QString cleanJson = json;
+    cleanJson.remove(QChar('\0')).trimmed();
+    
+    // 正则翻译引擎：剥离所有前缀，例如 eth_eth_src_resolved -> Source MAC
+    auto getDisplayName = [](const QString& key) -> QString {
+        static QMap<QString, QString> dict = {
+            {"method", "Request Method"}, {"status_code", "Status Code"},
+            {"seq", "RTP Sequence"}, {"timestamp", "RTP Timestamp"},
+            {"ssrc", "SSRC Identifier"}, {"payload", "Payload Type"},
+            {"marker", "Marker Bit"}, {"subprotocol", "RTCP Type"},
+            {"src", "Source IP"}, {"dst", "Destination IP"},
+            {"addr", "MAC Address"}, {"src_resolved", "Source MAC"},
+            {"dst_resolved", "Destination MAC"}, {"time_relative", "Relative Time"},
+            {"len", "Frame Length (Bytes)"}, {"srcport", "Source Port"},
+            {"dstport", "Destination Port"}, {"flags_str", "TCP Flags"}
+        };
+        
+        // 1. 提取核心 Key：取最后一个下划线或点号之后的段落，或者最后两段
+        // 例如：rtp_rtp_ssrc -> ssrc
+        QString coreKey = key;
+        if (key.contains('_')) coreKey = key.split('_').last();
+        else if (key.contains('.')) coreKey = key.split('.').last();
+        
+        if (dict.contains(coreKey)) return dict.value(coreKey);
+        
+        // 2. 尝试提取倒数两段（针对 src_resolved 这种）
+        QStringList parts = key.split(QRegularExpression("[\\._]"));
+        if (parts.size() >= 2) {
+            QString lastTwo = parts.at(parts.size()-2) + "_" + parts.last();
+            if (dict.contains(lastTwo)) return dict.value(lastTwo);
+        }
+        
+        return key;
+    };
+
+    auto repairMangledJson = [](QString input) -> QString {
+        if (!input.startsWith('{')) {
+            int firstBrace = input.indexOf('{');
+            if (firstBrace > 0) input = input.mid(firstBrace);
+            else if (input.contains(":")) input = "{\"mangled_root\":{" + input + "}}";
+        }
+        // 自动闭合括号逻辑
+        int braceDepth = input.count('{') - input.count('}');
+        int bracketDepth = input.count('[') - input.count(']');
+        while (bracketDepth-- > 0) input += "]";
+        while (braceDepth-- > 0) input += "}";
+        return input;
+    };
+
+    QJsonDocument doc = QJsonDocument::fromJson(cleanJson.toUtf8());
+    bool wasTruncated = false;
+    if (doc.isNull()) {
+        wasTruncated = true;
+        cleanJson = repairMangledJson(cleanJson);
+        doc = QJsonDocument::fromJson(cleanJson.toUtf8());
+    }
+
+    if (doc.isNull()) {
+        m_protocolTree->setHeaderLabel(QString(" 协议详情 (Frame %1): ⚠️ 数据损毁").arg(frameId));
+        return;
+    }
+
+    QJsonObject root = doc.object();
+    QJsonObject layers = root.contains("layers") ? root.value("layers").toObject() : root;
+    
+    // 强制序号对齐：用前端分配的序号覆盖 JSON 里的原始序号，解决 UI 上的视觉不一致
+    m_protocolTree->setHeaderLabel(QString(" 协议层级分层 (No. %1): %2").arg(frameId).arg(extractSummaryFromJson(layers)));
+
+    // 3. 呈现效果基线：逐级剥茧渲染
+    auto renderLevel = [&](auto self, QTreeWidgetItem* prnt, const QJsonObject& o) -> void {
+        for (auto it = o.begin(); it != o.end(); ++it) {
+            QString key = it.key();
+            if (key == "hex" || key == "frame_raw") continue;
+            
+            QTreeWidgetItem* item = new QTreeWidgetItem(prnt);
+            QString translated = getDisplayName(key); // 使用新的显示名称翻译引擎
+            
+            if (it.value().isObject()) {
+                item->setText(0, translated);
+                item->setForeground(0, QColor("#007AFF")); // 基线蓝色标识层级
+                self(self, item, it.value().toObject());
+            } else if (it.value().isArray()) {
+                QJsonArray arr = it.value().toArray();
+                QString val = arr.isEmpty() ? "" : arr.first().toVariant().toString();
+                item->setText(0, QString("%1: %2").arg(translated, val));
+            } else {
+                item->setText(0, QString("%1: %2").arg(translated, it.value().toVariant().toString()));
+            }
+        }
+    };
+
+    renderLevel(renderLevel, m_protocolTree->invisibleRootItem(), layers);
+    m_protocolTree->expandAll();
+
+    // 4. 十六进制实时联动 (神还原效果)
+    if (layers.contains("frame_raw") || layers.contains("data")) {
+        QString hex = layers.value("frame_raw").toString();
+        if (hex.isEmpty()) hex = layers.value("data").toObject().value("data_data_data").toString();
+        
+        QString formatted;
+        for (int i = 0; i < hex.length(); i += 2) {
+            formatted += hex.mid(i, 2) + " ";
+            if ((i + 2) % 32 == 0) formatted += "\n";
+        }
+        m_hexView->setPlainText(formatted.trimmed());
+    }
+}
+
 void RTSPAnalysisPage::reconnectProbeSignals()
 {
-    // 安全断开：防止重复连接导致同一信号触发多次
-    disconnect(m_probeClient, &ProbeClient::packetSummaryReceived, this, nullptr);
-    disconnect(m_probeClient, &ProbeClient::packetDetailReceived, this, nullptr);
-    disconnect(m_probeClient, &ProbeClient::summaryReceived, this, nullptr);
+    // 1. 彻底断开旧连接，防止信号重叠和多次触发
+    if (m_probeClient) {
+        disconnect(m_probeClient, &ProbeClient::packetSummaryReceived, nullptr, nullptr);
+        disconnect(m_probeClient, &ProbeClient::packetDetailReceived, nullptr, nullptr);
+        disconnect(m_probeClient, &ProbeClient::summaryReceived, nullptr, nullptr);
+    }
+    
+    if (m_tshark) {
+        disconnect(m_tshark, &TSharkProcess::packetsReceivedBatch, nullptr, nullptr);
+    }
 
-    // 重新连接被断开的信号
-    connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](const nccs::PacketSummary& pkt) {
-        if (m_packetManager) {
-            m_packetManager->addPacket(pkt);
-            m_discoveredProtocols.insert(pkt.protocol);
-        }
-    });
+        // 重新连接 TShark 数据信号 (归一化入口)
+        if (m_tshark) {
+            connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, [this](const QVector<nccs::TSharkPacket>& packets) {
+                if (!m_packetManager) return;
+                for (const auto& pkt : packets) {
+                    nccs::PacketSummary summary;
+                    summary.frameNumber = m_packetManager->getNextSequence();
+                    summary.timestamp = pkt.relativeTime;
+                    
+                    QString fullProto = pkt.protocol;
+                    if (fullProto.contains("rtp", Qt::CaseInsensitive)) summary.protocol = "RTP";
+                    else if (fullProto.contains("rtcp", Qt::CaseInsensitive)) summary.protocol = "RTCP";
+                    else if (fullProto.contains("rtsp", Qt::CaseInsensitive)) summary.protocol = "RTSP";
+                    else if (fullProto.contains("sdp", Qt::CaseInsensitive)) summary.protocol = "SDP";
+                    else if (fullProto.contains("tcp", Qt::CaseInsensitive)) summary.protocol = "TCP";
+                    else if (fullProto.contains("udp", Qt::CaseInsensitive)) summary.protocol = "UDP";
+                    else if (fullProto.contains("ip", Qt::CaseInsensitive)) summary.protocol = "IP";
+                    else summary.protocol = fullProto.split(':').last().toUpper();
 
-    connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t frameId, const QString& json) {
-        if (!m_protocolTree || !m_hexView) return;
-
-        // ===== 终极 JSON 防御引擎 (V3.2 碎纸机恢复版) =====
-        QString cleanJson = json;
-        cleanJson.remove(QChar('\0'));
-        cleanJson = cleanJson.trimmed();
-        if (cleanJson.isEmpty()) return;
-
-        // 处理完全没有 JSON 结构的原始数据 (Case 2)
-        if (!cleanJson.contains('{') && !cleanJson.contains('}')) {
-            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ⚠️ 未识别数据").arg(frameId));
-            m_hexView->setPlainText(QString("[非标准协议数据流]\nRaw: %1").arg(cleanJson));
-            return;
-        }
-
-        // 核心辅助函数：万能截断修复器 (V3.2 深度碎裂修复)
-        auto repairMangledJson = [](QString input) -> QString {
-            // A. 前向修复：如果开头残缺 (Case 3, 4, 5)
-            if (!input.startsWith('{')) {
-                int firstBrace = input.indexOf('{');
-                if (firstBrace > 0) {
-                    input = input.mid(firstBrace);
-                } else if (input.contains(":")) {
-                    // 如果完全没有大括号但有冒号，尝试补齐伪根部
-                    input = "{\"mangled_data\":{" + input;
-                }
-            }
-
-            // B. 碎屑清理：切掉最后一个逗号后的不完整部分
-            // 例如: "key":"val", "truncated_k... -> 切到最后一个逗号
-            int lastComma = -1;
-            bool inStr = false; bool esc = false;
-            for (int i = 0; i < input.length(); ++i) {
-                QChar c = input[i];
-                if (esc) { esc = false; continue; }
-                if (c == '\\') { esc = true; continue; }
-                if (c == '"') { inStr = !inStr; continue; }
-                if (!inStr && c == ',') lastComma = i;
-            }
-            // 如果最后一部分明显没写完 (没有冒号或没有闭合引号)
-            if (lastComma > 0 && input.length() - lastComma < 50) {
-                 QString tail = input.mid(lastComma + 1);
-                 if (!tail.contains(':') || (tail.count('"') % 2 != 0)) {
-                     input = input.left(lastComma);
-                 }
-            }
-
-            // C. 强行闭合
-            bool inString = false;
-            int objDepth = 0; int arrDepth = 0;
-            bool hasColon = false; bool lastTokenKey = false;
-            for (int i = 0; i < input.length(); ++i) {
-                QChar c = input[i];
-                if (c == '"' && (i == 0 || input[i-1] != '\\')) {
-                    inString = !inString;
-                    if (!inString) {
-                        hasColon = false;
-                        for (int j = i + 1; j < input.length(); ++j) {
-                            if (input[j].isSpace()) continue;
-                            if (input[j] == ':') { hasColon = true; lastTokenKey = true; }
-                            else { lastTokenKey = false; }
-                            break;
-                        }
+                    summary.srcIp = pkt.source;
+                    summary.dstIp = pkt.destination;
+                    
+                    // 关键修复：从 rawDetails 中提取长度，如果不存在则估算
+                    summary.length = 0;
+                    if (pkt.rawDetails.contains("frame_len")) {
+                        summary.length = pkt.rawDetails.value("frame_len").toVariant().toULongLong();
+                    } else if (pkt.rawDetails.contains("frame")) {
+                        QJsonObject f = pkt.rawDetails.value("frame").toObject();
+                        if (f.contains("frame_len")) summary.length = f.value("frame_len").toVariant().toULongLong();
                     }
-                }
-                if (!inString) {
-                    if (c == '{') objDepth++;
-                    if (c == '}') objDepth--;
-                    if (c == '[') arrDepth++;
-                    if (c == ']') arrDepth--;
-                    if (c == ':') hasColon = true;
-                    if (c == ',') { lastTokenKey = false; hasColon = false; }
-                }
-            }
-            if (inString) {
-                input += "\"";
-                if (!hasColon) input += ":null";
-            }
-            if (lastTokenKey && hasColon && !inString) input += "null";
-            while (arrDepth-- > 0) input += "]";
-            while (objDepth-- > 0) input += "}";
-            return input;
-        };
+                    
+                    if (m_tsharkDetailCache.size() > 5000) {
+                        m_tsharkDetailCache.remove(m_tsharkDetailCache.firstKey());
+                    }
+                    m_tsharkDetailCache.insert(summary.frameNumber, pkt.rawDetails);
 
-        bool wasTruncated = false;
-        QJsonDocument doc;
-        QJsonParseError parseError;
-
-        // 层级 1: 原始尝试
-        doc = QJsonDocument::fromJson(cleanJson.toUtf8(), &parseError);
-
-        // 层级 2: 深度碎裂修复
-        if (doc.isNull()) {
-            wasTruncated = true;
-            QString repaired = repairMangledJson(cleanJson);
-            doc = QJsonDocument::fromJson(repaired.toUtf8());
-            
-            // 层级 3: 暴力裁剪尝试
-            if (doc.isNull()) {
-                int lastBrace = cleanJson.lastIndexOf('}');
-                if (lastBrace > 10) {
-                    doc = QJsonDocument::fromJson(cleanJson.left(lastBrace + 1).toUtf8());
+                    summary.info = pkt.info;
+                    m_packetManager->addPacket(summary);
+                    m_discoveredProtocols.insert(summary.protocol);
                 }
-            }
-            
-            // 层级 4: 头部残缺 + 尾部裁剪组合
-            if (doc.isNull()) {
-                int firstBrace = cleanJson.indexOf('{');
-                if (firstBrace >= 0) {
-                    QString sub = cleanJson.mid(firstBrace);
-                    QString subRepaired = repairMangledJson(sub);
-                    doc = QJsonDocument::fromJson(subRepaired.toUtf8());
-                }
-            }
+            });
         }
 
-        if (doc.isNull()) {
-            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ⚠️ 数据损毁").arg(frameId));
-            m_hexView->setPlainText(QString("[错误] JSON 结构极度损毁，无法自动修复\n原始数据预览:\n%1").arg(cleanJson.left(1000)));
-            return;
-        }
-
-        QJsonObject root = doc.object();
-        QJsonObject layers = root;
-        if (root.contains("layers")) layers = root.value("layers").toObject();
-
-        // 统一刷新标题：如果发生截断，红色高亮警告
-        QString summary = extractSummaryFromJson(layers);
-        if (wasTruncated) {
-            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ⚠️ [数据不完整] %2").arg(frameId).arg(summary));
-            s_smartInfoCache[frameId] = "⚠️ [截断] " + summary;
-        } else {
-            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): %2").arg(frameId).arg(summary));
-            s_smartInfoCache[frameId] = summary;
-        }
-        if (s_smartInfoCache.size() > 2000) s_smartInfoCache.erase(s_smartInfoCache.begin());
-
-        m_protocolTree->clear();
-        auto renderLevel = [&](auto self, QTreeWidgetItem* prnt, const QJsonObject& o) -> void {
-            for (auto it = o.begin(); it != o.end(); ++it) {
-                QString key = it.key();
-                if (key == "hex" || key == "frame_number") continue;
-                QTreeWidgetItem* item = new QTreeWidgetItem(prnt);
-                if (it.value().isObject()) {
-                    item->setText(0, key);
-                    item->setForeground(0, QColor("#005a9e"));
-                    self(self, item, it.value().toObject());
-                } else if (it.value().isArray()) {
-                    QJsonArray arr = it.value().toArray();
-                    item->setText(0, QString("%1: %2").arg(key).arg(arr.isEmpty() ? "" : arr.first().toVariant().toString()));
-                } else {
-                    item->setText(0, QString("%1: %2").arg(key).arg(it.value().toVariant().toString()));
-                }
+    // 3. 重新连接 Probe 数据信号
+    if (m_probeClient) {
+        connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](nccs::PacketSummary pkt) {
+            if (m_packetManager) {
+                pkt.frameNumber = m_packetManager->getNextSequence();
+                m_packetManager->addPacket(pkt);
+                m_discoveredProtocols.insert(pkt.protocol);
             }
-        };
-        renderLevel(renderLevel, m_protocolTree->invisibleRootItem(), layers);
-        m_protocolTree->expandAll();
+        });
 
-        // 使用全覆盖引擎提取载荷
-        auto extractPayload = [](const QJsonObject& layers) -> std::pair<QString, QString> {
-            // RTSP/SDP Control Payload
-            if (layers.contains("rtsp")) {
-                QJsonObject o = layers.value("rtsp").toObject();
-                return {"CONTROL", o.value("rtsp_rtsp_method").toString()};
+        connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t frameId, const QString& json) {
+            // 异步详情加载加固：确保只渲染最后一次请求的结果
+            if (frameId != m_lastRequestedDetailFrame) {
+                qDebug() << "[RTSPAnalysisPage] Ignoring outdated detail response for frame" << frameId 
+                         << "current expected is" << m_lastRequestedDetailFrame;
+                return;
             }
-            if (layers.contains("sdp")) return {"CONTROL", "SDP Payload"};
+            renderDetailTree(frameId, json);
+        });
 
-            // RTP Data
-            if (layers.contains("rtp")) {
-                QJsonObject o = layers.value("rtp").toObject();
-                return {"DATA", o.value("rtp_rtp_payload").toString()};
-            }
-
-            // Default
-            if (layers.contains("data")) {
-                QJsonObject o = layers.value("data").toObject();
-                return {"DATA", o.value("data_data_data").toString()};
-            }
-            return {"NONE", ""};
-        };
-        auto [field, hexPayload] = extractPayload(layers);
-        if (field == "CONTROL") {
-            m_hexView->setPlainText(hexPayload);
-        } else if (!hexPayload.isEmpty()) {
-            QString omittedInfo;
-            QRegularExpression omitRe("\\[Omitted (\\d+) bytes\\]");
-            QRegularExpressionMatch omitMatch = omitRe.match(hexPayload);
-            if (omitMatch.hasMatch()) omittedInfo = QString("\n\n... [剩余 %1 字节已省略 — 为保障传输稳定性，仅展示前 680 字节载荷]").arg(omitMatch.captured(1));
-            
-            hexPayload.remove(QRegularExpression("\\[Omitted[^\\]]*\\]"));
-            QString clean = hexPayload.replace(":", "").remove(QRegularExpression("[^0-9a-fA-F]"));
-            QString formatted;
-            for (int i = 0; i < clean.length(); i += 2) {
-                formatted += clean.mid(i, 2).toUpper() + " ";
-                if (((i / 2) + 1) % 8 == 0) formatted += " ";
-                if (((i / 2) + 1) % 16 == 0) formatted += "\n";
-            }
-            m_hexView->setPlainText(formatted.trimmed() + omittedInfo);
-        } else {
-            m_hexView->setPlainText("[未探测到应用层载荷数据]");
-        }
-
-        if (m_expertModel) m_expertModel->updateRow(frameId);
-    });
-
-    connect(m_probeClient, &ProbeClient::summaryReceived, this, &RTSPAnalysisPage::onProbeSummaryReceived);
+        connect(m_probeClient, &ProbeClient::summaryReceived, this, &RTSPAnalysisPage::onProbeSummaryReceived);
+    }
 }
 
 void RTSPAnalysisPage::proceedWithPlay(const QString& url)
@@ -1343,10 +1340,26 @@ void RTSPAnalysisPage::onExportMarkdown()
 
 void RTSPAnalysisPage::setupUi()
 {
-    qDebug() << "[RTSPAnalysisPage] Setting up UI";
+    qDebug() << "[RTSPAnalysisPage] Setting up UI - Performing Physical Cleanup";
+    
+    // 物理级强力清扫：彻底销毁所有已有的子控件，防止旧版本的幽灵组件残留
+    QList<QWidget*> legacyWidgets = findChildren<QWidget*>();
+    for (QWidget* w : legacyWidgets) {
+        // 特别针对可能导致色块的旧状态标签和 Panel
+        if (w->objectName().contains("statusLabel", Qt::CaseInsensitive) || 
+            w->objectName().contains("envPanel", Qt::CaseInsensitive)) {
+            w->setParent(nullptr);
+            w->deleteLater();
+        }
+    }
+    
+    if (layout()) {
+        delete layout();
+    }
+    
     auto* mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(0, 0, 0, 0);
-    mainLayout->setSpacing(16);
+    mainLayout->setSpacing(0);
 
     setupControlBar();
     mainLayout->addWidget(m_controlPanel);
@@ -1446,6 +1459,7 @@ void RTSPAnalysisPage::setupAnalysisArea()
     m_analysisTabs->addTab(m_sequenceDiagramWidget, "序列图");
     m_analysisTabs->addTab(m_signalingViewWidget, "信令记录");
     m_analysisTabs->addTab(m_sdpTranslationWidget, "SDP翻译");
+    m_analysisTabs->addTab(m_naluTimelineWidget, "GOP/NALU");
     m_analysisTabs->addTab(m_deepDiagnosisWidget, "深度诊断");
     m_analysisTabs->addTab(m_qosChartsWidget, "QoS图表");
     m_analysisTabs->addTab(m_scoreDashboardWidget, "评估仪表盘");
@@ -2112,18 +2126,27 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
 
 void RTSPAnalysisPage::setupControlBar()
 {
-    m_controlPanel = new QGroupBox(this);
-    m_controlPanel->setFixedHeight(70);
-    m_controlPanel->setStyleSheet("QGroupBox { border: none; background-color: #FFFFFF; margin: 0; padding: 0; }");
-    auto* controlLayout = new QHBoxLayout(m_controlPanel);
-    controlLayout->setContentsMargins(24, 0, 24, 0);
+    // 物理隔离：使用一个透明且无样式的 Widget 包裹 GroupBox，防止全局样式溢出
+    m_controlPanel = new QWidget(this);
+    m_controlPanel->setFixedHeight(80);
+    m_controlPanel->setObjectName("controlPanelRoot");
+    m_controlPanel->setStyleSheet("QWidget#controlPanelRoot { background-color: #F5F5F7; border-bottom: 1px solid #E5E5E5; }");
+    
+    auto* rootLayout = new QVBoxLayout(m_controlPanel);
+    rootLayout->setContentsMargins(12, 10, 12, 10);
+    rootLayout->setSpacing(0);
+
+    auto* groupBox = new QGroupBox(m_controlPanel);
+    groupBox->setStyleSheet("QGroupBox { border: none; background: transparent; margin: 0; padding: 0; }");
+    auto* controlLayout = new QHBoxLayout(groupBox);
+    controlLayout->setContentsMargins(20, 0, 20, 0);
     controlLayout->setSpacing(16);
     
     // RTSP地址
-    auto* urlLabel = new QLabel("RTSP地址:", m_controlPanel);
-    urlLabel->setStyleSheet("font-size: 14px; color: #1D1D1F; font-weight: 600;");
+    auto* urlLabel = new QLabel("RTSP地址:", groupBox);
+    urlLabel->setStyleSheet("font-size: 14px; color: #1D1D1F; font-weight: 600; background: transparent;");
     
-    m_urlInput = new QLineEdit(m_controlPanel);
+    m_urlInput = new QLineEdit(groupBox);
     m_urlInput->setPlaceholderText("rtsp://example.com/stream");
     m_urlInput->setMinimumWidth(500);
     m_urlInput->setStyleSheet(R"(
@@ -2135,7 +2158,7 @@ void RTSPAnalysisPage::setupControlBar()
     )");
     
     // 播放按钮
-    m_playButton = new QPushButton("▶ 开始分析", m_controlPanel);
+    m_playButton = new QPushButton("▶ 开始分析", groupBox);
     m_playButton->setFixedSize(110, 36);
     m_playButton->setStyleSheet(R"(
         QPushButton {
@@ -2145,13 +2168,13 @@ void RTSPAnalysisPage::setupControlBar()
     )");
     
     // 暂停按钮
-    m_pauseButton = new QPushButton("⏸ 暂停", m_controlPanel);
+    m_pauseButton = new QPushButton("⏸ 暂停", groupBox);
     m_pauseButton->setFixedSize(90, 36);
     m_pauseButton->setStyleSheet("QPushButton { background-color: #8E8E93; color: white; border: none; border-radius: 8px; font-weight: 600; }");
     
     // 状态
-    m_statusLabel = new QLabel("就绪", m_controlPanel);
-    m_statusLabel->setStyleSheet("font-size: 13px; color: #86868B; font-weight: 500; margin-left: 10px;");
+    m_statusLabel = new QLabel("就绪", groupBox);
+    m_statusLabel->setStyleSheet("font-size: 13px; color: #86868B; font-weight: 500; margin-left: 10px; background: transparent;");
     
     controlLayout->addWidget(urlLabel);
     controlLayout->addWidget(m_urlInput);
@@ -2160,6 +2183,8 @@ void RTSPAnalysisPage::setupControlBar()
     controlLayout->addWidget(m_statusLabel);
     controlLayout->addStretch();
     
+    rootLayout->addWidget(groupBox);
+
     connect(m_playButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPlayClicked);
     connect(m_pauseButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPauseClicked);
 }
@@ -2303,6 +2328,30 @@ void RTSPAnalysisPage::onRefreshEnvironment()
 void RTSPAnalysisPage::updateGopBar()
 {
     if (m_gopBarWidget) m_gopBarWidget->updateData(m_gopHistory);
+}
+
+void RTSPAnalysisPage::updateRefreshCountdown()
+{
+    if (!m_batchCountdownLabel) return;
+
+    qint64 elapsed = m_batchElapsedTimer.elapsed();
+    int remaining = qMax(0, m_targetBatchInterval - static_cast<int>(elapsed));
+    
+    // 如果没有正在分析的数据，或者 TShark 没开，显示静止状态
+    if (!m_isAnalyzing) {
+        m_batchCountdownLabel->setText("刷新倒计时: --ms");
+        m_batchCountdownLabel->setStyleSheet("color: #666; font-weight: normal;");
+        return;
+    }
+
+    m_batchCountdownLabel->setText(QString("刷新倒计时: %1ms").arg(remaining));
+    
+    // 进度条颜色感官
+    if (remaining < 50) {
+        m_batchCountdownLabel->setStyleSheet("color: #FF3B30; font-weight: bold;"); // 红色表示即将刷新
+    } else {
+        m_batchCountdownLabel->setStyleSheet("color: #007AFF; font-weight: bold;"); // 蓝色表示等待中
+    }
 }
 
 void RTSPAnalysisPage::setupDeepDiagnosisArea()

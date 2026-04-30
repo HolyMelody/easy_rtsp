@@ -21,15 +21,12 @@ void TSharkParserWorker::processData(const QByteArray& data) {
 
         // Robustness check: Ensure line starts with '{' and ends with '}'
         if (!line.startsWith('{') || !line.endsWith('}')) {
-            // If it's a partial JSON, we might have split it incorrectly or it's malformed
-            // In EK mode, one line should be one complete object.
             continue; 
         }
 
         QJsonParseError parseError{};
         QJsonDocument doc = QJsonDocument::fromJson(line, &parseError);
         if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-            // qDebug() << "[TSharkParserWorker] JSON parse error:" << parseError.errorString() << "Line snippet:" << line.left(50);
             continue;
         }
 
@@ -55,21 +52,61 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
     }
 
     auto getFirst = [](const QJsonValue& val) -> QString {
-        if (val.isArray()) return val.toArray().first().toString();
-        return val.toString();
+        if (val.isArray()) return val.toArray().first().toVariant().toString();
+        return val.toVariant().toString();
     };
 
-    pkt.frameNumber = getFirst(layers.value("frame_number")).toInt();
-    pkt.relativeTime = getFirst(layers.value("frame_time_relative")).toDouble();
-    pkt.protocol = getFirst(layers.value("frame_protocols"));
-    pkt.source = getFirst(layers.value("ip_src"));
-    pkt.destination = getFirst(layers.value("ip_dst"));
+    // Try nested structure (full JSON) first, then flat structure (EK format)
+    auto getNestedField = [&](const QString& layerName, const QString& fieldName) -> QString {
+        // EK format: fieldName with dots replaced by underscores, e.g. "frame.number" -> "frame_number"
+        QString flatKey = QString(fieldName).replace('.', '_');
+        
+        // 1. Try inside layers[layerName] sub-object (EK nested format)
+        //    e.g. layers["frame"]["frame_number"] or layers["frame"]["frame_frame_number"]
+        if (layers.contains(layerName)) {
+            QJsonObject layer = layers.value(layerName).toObject();
+            // Try exact key first
+            if (layer.contains(fieldName)) {
+                return getFirst(layer.value(fieldName));
+            }
+            // Try flat key (frame_number)
+            if (layer.contains(flatKey)) {
+                return getFirst(layer.value(flatKey));
+            }
+            // Try double-prefixed flat key (frame_frame_number inside frame object)
+            QString prefixedKey = layerName + "_" + flatKey;
+            if (layer.contains(prefixedKey)) {
+                return getFirst(layer.value(prefixedKey));
+            }
+        }
+        // 2. Fallback to flat EK-style key at top level (e.g. layers["frame_number"])
+        if (layers.contains(flatKey)) {
+            return getFirst(layers.value(flatKey));
+        }
+        // 3. Try double-prefixed at top level (e.g. layers["frame_frame_number"])
+        QString doubleKey = layerName + "_" + flatKey;
+        if (layers.contains(doubleKey)) {
+            return getFirst(layers.value(doubleKey));
+        }
+        return "";
+    };
+
+    pkt.frameNumber = getNestedField("frame", "frame.number").toInt();
+    pkt.relativeTime = getNestedField("frame", "frame.time_relative").toDouble();
+    pkt.protocol = getNestedField("frame", "frame.protocols");
     
-    // RTP handling
-    if (layers.contains("rtp_seq") || layers.contains("rtp_ssrc")) {
+    // IP handling
+    pkt.source = getNestedField("ip", "ip.src");
+    pkt.destination = getNestedField("ip", "ip.dst");
+    
+    // RTP handling (nested or flat)
+    QString rtpSeqStr = getNestedField("rtp", "rtp.seq");
+    QString rtpSsrcStr = getNestedField("rtp", "rtp.ssrc");
+
+    if (!rtpSeqStr.isEmpty() || !rtpSsrcStr.isEmpty()) {
         pkt.hasRtp = true;
-        pkt.rtpSeq = (uint32_t)getFirst(layers.value("rtp_seq")).toULong();
-        pkt.rtpSsrc = (uint32_t)getFirst(layers.value("rtp_ssrc")).toULong();
+        pkt.rtpSeq = (uint32_t)rtpSeqStr.toULong();
+        pkt.rtpSsrc = (uint32_t)rtpSsrcStr.toULong();
         
         if (pkt.rtpSsrc != 0) {
             auto& state = m_rtpStates[pkt.rtpSsrc];
@@ -104,6 +141,47 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
         }
     }
     
+    // Preserve original tshark keys, but also provide compatibility aliases
+    // for RTSPAnalysisPage::renderDetailTree which expects layers["frame_raw"] or layers["data"]["data_data_data"]
+    
+    // 1. Frame RAW mapping
+    if (!layers.contains("frame_raw")) {
+        // TShark EK mode with -x: 
+        // 1. Full hex is usually at layers["frame_raw"]
+        // 2. Or inside layers["frame"]["frame_raw"]
+        // 3. Or as a flat key "frame_raw" in layers
+        QString raw = getNestedField("frame", "frame.raw");
+        if (raw.isEmpty()) {
+            raw = getNestedField("frame", "frame_raw");
+        }
+        if (raw.isEmpty() && layers.contains("frame_raw")) {
+            raw = getFirst(layers.value("frame_raw"));
+        }
+        
+        if (!raw.isEmpty()) {
+            layers.insert("frame_raw", raw);
+        }
+    }
+
+    // 2. Data mapping (nested structure for HEX view)
+    if (!layers.contains("data")) {
+        QString dataRaw = getNestedField("data", "data.data");
+        if (dataRaw.isEmpty()) {
+            dataRaw = getNestedField("data", "data_data");
+        }
+        
+        if (!dataRaw.isEmpty()) {
+            QJsonObject dataObj;
+            dataObj.insert("data_data_data", dataRaw);
+            layers.insert("data", dataObj);
+        }
+    } else if (layers.contains("data_data")) {
+        // Flat EK fallback
+        QJsonObject dataObj;
+        dataObj.insert("data_data_data", layers.value("data_data"));
+        layers.insert("data", dataObj);
+    }
+
     pkt.rawDetails = layers;
     return pkt;
 }

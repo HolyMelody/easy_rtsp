@@ -38,8 +38,20 @@ RTSPAnalyzerThread::RTSPAnalyzerThread(QObject* parent)
 
 RTSPAnalyzerThread::~RTSPAnalyzerThread()
 {
-    stopAnalysis();
-    wait();
+    {
+        QMutexLocker locker(&m_mutex);
+        m_stopRequested = true;
+    }
+    m_waitCondition.wakeAll();
+    
+    // 确保线程安全退出，避免 QThread: Destroyed while thread is still running
+    if (isRunning()) {
+        quit();
+        if (!wait(2000)) { // 给 2 秒时间退出
+            terminate();
+            wait();
+        }
+    }
 }
 
 void RTSPAnalyzerThread::startAnalysis(const QString& url)
@@ -232,33 +244,43 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
         }
         s_lastArrivalTime = now;
 
-    // 3. NALU & GOP Analysis
+    // 3. NALU & GOP Analysis (Enhanced Phase 2)
         NALUInfo nalu;
-        if (m_videoCodec == "h264" || m_videoCodec == "H264") {
-            // We don't have the raw payload here in recordFrameData (it's called from VideoRenderWidget)
-            // but we can infer basic type from pictType if parser is not available
-            nalu.timestampMs = now - m_sessionStartTimeMs;
-            nalu.size = size;
-            nalu.isKeyFrame = isKeyFrame;
-            if (isKeyFrame) {
-                nalu.type = (size < 1000) ? NALUType::SPS : NALUType::IDR;
-            } else {
-                nalu.type = (pictType == 3) ? NALUType::B_Slice : NALUType::P_Slice;
-            }
-        } else {
-            // Default inference
-            nalu.timestampMs = now - m_sessionStartTimeMs;
-            nalu.size = size;
-            nalu.isKeyFrame = isKeyFrame;
+        nalu.timestampMs = now - m_sessionStartTimeMs;
+        nalu.size = size;
+        nalu.isKeyFrame = isKeyFrame;
+        
+        // 增强 NALU 类型推导 (基于 pictType 和 RFC 6184/7798)
+        if (m_videoCodec.toLower() == "h264") {
             if (isKeyFrame) {
                 nalu.type = NALUType::IDR;
             } else {
-                nalu.type = (pictType == 3) ? NALUType::B_Slice : NALUType::P_Slice;
+                switch (pictType) {
+                    case 1: nalu.type = NALUType::IDR; break; // I
+                    case 2: nalu.type = NALUType::P_Slice; break; // P
+                    case 3: nalu.type = NALUType::B_Slice; break; // B
+                    default: nalu.type = NALUType::Slice; break;
+                }
             }
+        } else if (m_videoCodec.toLower() == "h265" || m_videoCodec.toLower() == "hevc") {
+            if (isKeyFrame) {
+                nalu.type = NALUType::IDR; // H.265 IDR_W_RADL etc.
+            } else {
+                switch (pictType) {
+                    case 1: nalu.type = NALUType::IDR; break;
+                    case 2: nalu.type = NALUType::P_Slice; break;
+                    case 3: nalu.type = NALUType::B_Slice; break;
+                    default: nalu.type = NALUType::Slice; break;
+                }
+            }
+        } else {
+            nalu.type = isKeyFrame ? NALUType::IDR : NALUType::Slice;
         }
+
         nalu.typeName = NALUParser::naluTypeToString(nalu.type);
         
-        if (nalu.type == NALUType::IDR) {
+        // GOP Metrics logic improved
+        if (nalu.type == NALUType::IDR || (isKeyFrame && m_gopMetrics.gopFrameCount > 10)) {
             if (m_gopMetrics.lastIFrameTime > 0) {
                 m_gopMetrics.gopDurationMs = now - m_gopMetrics.lastIFrameTime;
                 

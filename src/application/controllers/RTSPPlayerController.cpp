@@ -751,15 +751,28 @@ bool RTSPPlayerController::playSelfResearch()
     LOG_INFO("[RTSP] Allocating codec context...");
     m_impl->codecCtx = avcodec_alloc_context3(codec);
     avcodec_parameters_to_context(m_impl->codecCtx, codecpar);
+    
+    // Quality-oriented decoding settings (V4.1 Fix)
+    // Avoid LOW_DELAY and FAST as they cause artifacts in jittery network streams
+    m_impl->codecCtx->flags &= ~AV_CODEC_FLAG_LOW_DELAY;
+    m_impl->codecCtx->flags2 &= ~AV_CODEC_FLAG2_FAST;
+    
+    // Enable error concealment and robustness
+    m_impl->codecCtx->err_recognition = AV_EF_CAREFUL | AV_EF_EXPLODE; 
+    m_impl->codecCtx->error_concealment = FF_EC_GUESS_MVS | FF_EC_DEBLOCK;
+    
+    // Multi-threading for performance without sacrificing quality
+    m_impl->codecCtx->thread_count = 0; // Auto threads
+    m_impl->codecCtx->thread_type = FF_THREAD_FRAME; // Frame-level parallelism is more stable
+    
+    // Do NOT skip loop filter/IDCT as it causes blocking artifacts
+    m_impl->codecCtx->skip_loop_filter = AVDISCARD_DEFAULT;
+    m_impl->codecCtx->skip_idct = AVDISCARD_DEFAULT;
+    m_impl->codecCtx->skip_frame = AVDISCARD_DEFAULT;
+
     LOG_INFO(std::string("[RTSP] codecpar extradata_size=") + std::to_string(codecpar ? codecpar->extradata_size : 0) +
              " width=" + std::to_string(codecpar ? codecpar->width : 0) +
              " height=" + std::to_string(codecpar ? codecpar->height : 0));
-    
-    // 简化编解码器配置
-    // m_impl->codecCtx->flags |= AV_CODEC_FLAG_LOW_DELAY;
-    // m_impl->codecCtx->flags2 |= AV_CODEC_FLAG2_FAST;
-    m_impl->codecCtx->thread_count = 4;  // 使用多线程
-    m_impl->codecCtx->thread_type = FF_THREAD_FRAME;
     
     LOG_INFO("[RTSP] Opening codec...");
     int openRet = avcodec_open2(m_impl->codecCtx, codec, nullptr);

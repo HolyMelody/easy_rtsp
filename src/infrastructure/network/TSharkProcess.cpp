@@ -50,7 +50,7 @@ TSharkProcess::TSharkProcess(QObject* parent)
     int interval = qApp->property("expert.batch.interval_ms").toInt();
     if (interval <= 0) interval = 80;
     m_batchTimer.setInterval(interval);
-    m_batchTimer.setTimerType(Qt::CoarseTimer);
+    m_batchTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_batchTimer, &QTimer::timeout, this, &TSharkProcess::flushPending);
 
     // 注意：m_batchTimer 不在构造函数中启动，改为 startLiveCapture() 中启动
@@ -105,14 +105,7 @@ bool TSharkProcess::analyzePcap(const QString& filePath, const QString& filter)
         arguments << "-Y" << filter;
     }
     arguments << "-T" << "json";
-    // Limit fields to improve performance
-    arguments << "-e" << "frame.number"
-              << "-e" << "frame.time_relative"
-              << "-e" << "frame.protocols"
-              << "-e" << "ip.src"
-              << "-e" << "ip.dst"
-              << "-e" << "_ws.col.Info";
-
+    
     qDebug() << "[TShark] Starting offline analysis:" << arguments.join(" ");
     m_process->start(m_tsharkPath, arguments);
     
@@ -304,22 +297,16 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
         arguments << "-w" << savePath;
         arguments << "-P" << "-V" << "-T" << "ek"; 
     } else {
-        // For live JSON, we use -l (line-buffered) and EK format for performance
-        arguments << "-l" << "-T" << "ek"; 
+        // For live JSON, we use -l (line-buffered) and EK format for performance.
+        // -x added to include hex raw data for the Hex View.
+        arguments << "-l" << "-T" << "ek" << "-x"; 
     }
     
     // Force dissection of RTSP and RTP even on non-standard ports
-    arguments << "-d" << "tcp.port==554,rtsp"
+    // Using -o to enable heuristic RTP and -d for explicit port mapping
+    arguments << "-o" << "rtp.heuristic_rtp:TRUE"
+              << "-d" << "tcp.port==554,rtsp"
               << "-d" << "udp.port==1000-65535,rtp";
-
-    arguments << "-e" << "frame.number"
-              << "-e" << "frame.time_relative"
-              << "-e" << "frame.protocols"
-              << "-e" << "ip.src"
-              << "-e" << "ip.dst"
-              << "-e" << "_ws.col.Info"
-              << "-e" << "rtp.seq"
-              << "-e" << "rtp.ssrc";
 
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
     m_process->start(m_tsharkPath, arguments);
@@ -340,12 +327,16 @@ void TSharkProcess::stopCapture()
     if (m_process->state() != QProcess::NotRunning) {
         m_userStopped = true; 
         
-        // ASYNC STOP: Don't wait in UI thread.
-        // TShark will flush and exit on its own.
+        qDebug() << "[TShark] Stopping capture process...";
         m_process->terminate();
         
-        // We set a shorter timeout or just let it run until it finishes.
-        // If it still hasn't finished after a while, the next startLiveCapture will kill it.
+        // Windows 下 terminate() 有时不够强力，等待一会后强制 kill
+        if (!m_process->waitForFinished(1000)) {
+            qDebug() << "[TShark] Terminate failed, killing process...";
+            m_process->kill();
+            m_process->waitForFinished(500);
+        }
+        qDebug() << "[TShark] Capture process stopped.";
     }
 }
 

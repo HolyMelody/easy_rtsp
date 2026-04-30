@@ -97,13 +97,20 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
                  << "frame=" << (qulonglong)pkt.frameNumber;
     }
 
-    if (role == Qt::BackgroundRole) return QVariant(); 
+    if (role == Qt::BackgroundRole) {
+        // 协议背景染色，提高可读性
+        if (pkt.protocol == "RTSP") return QBrush(QColor("#E1F5FE")); // 浅蓝
+        if (pkt.protocol == "SDP")  return QBrush(QColor("#F3E5F5")); // 浅紫
+        if (pkt.protocol == "RTCP") return QBrush(QColor("#FFF3E0")); // 浅橙
+        return QVariant();
+    }
+    
     if (role == Qt::ForegroundRole) {
-        if (index.column() == 4) { // Protocol coloring
-            if (pkt.protocol == "RTSP") return QBrush(QColor("#0078D4"));
-            if (pkt.protocol == "RTP") return QBrush(QColor("#107C10"));
-            if (pkt.protocol == "RTCP") return QBrush(QColor("#D13438"));
-            if (pkt.protocol == "SDP") return QBrush(QColor("#68217A"));
+        if (index.column() == 4) { // Protocol coloring (文字颜色)
+            if (pkt.protocol == "RTSP") return QBrush(QColor("#0288D1"));
+            if (pkt.protocol == "RTP")  return QBrush(QColor("#2E7D32"));
+            if (pkt.protocol == "RTCP") return QBrush(QColor("#E64A19"));
+            if (pkt.protocol == "SDP")  return QBrush(QColor("#7B1FA2"));
         }
         return QVariant();
     }

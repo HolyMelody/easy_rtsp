@@ -12,9 +12,15 @@ PacketIndexManager::~PacketIndexManager()
 {
 }
 
-void PacketIndexManager::addPacket(const PacketSummary& packet)
+void PacketIndexManager::addPacket(PacketSummary& packet)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
+    
+    // Assign global sequence (序号归一化)
+    // 如果开启了强制重写，或者原序号为 0，则重新编号
+    if (m_forceOverwrite || packet.frameNumber == 0) {
+        packet.frameNumber = ++m_globalSequence;
+    }
     
     if (m_packets.size() >= m_capacity) {
         m_packets.pop_front();
@@ -29,7 +35,26 @@ void PacketIndexManager::clear()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_packets.clear();
+    m_globalSequence = 0;
     emit bufferCleared();
+}
+
+uint64_t PacketIndexManager::getNextSequence()
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return ++m_globalSequence;
+}
+
+void PacketIndexManager::resetSequence(uint64_t startValue)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_globalSequence = startValue;
+}
+
+void PacketIndexManager::setForceOverwriteSequence(bool enable)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_forceOverwrite = enable;
 }
 
 size_t PacketIndexManager::count() const
