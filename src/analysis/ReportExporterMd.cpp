@@ -17,13 +17,15 @@ QString ReportExporterMd::exportReport(const QString& targetUrl,
                                       const TransportHealthScore& transportScore,
                                       const QVector<NALUInfo>& naluRecords,
                                       const QMap<QString, double>& protocolDistribution,
-                                      const CodecScore& codecScore)
+                                      const CodecScore& codecScore,
+                                      const QVector<PacketSummary>& expertPackets)
 {
     QString report;
     report += generateHeader(targetUrl);
     report += generateComplianceSection(complianceScore, transportScore);
     report += generateCodecSection(codecScore);
     report += generateSignalingSequence(signalingRecords);
+    report += generateExpertPacketsSection(expertPackets); // 插入专家报文快照
     report += generateNaluTimeline(naluRecords);
     report += generateKeyframePayloads(naluRecords);
     report += generateSDPSection(sdpInfo);
@@ -263,6 +265,49 @@ QString ReportExporterMd::generateQoSSection(const QVector<RTPStats>& samples)
             .arg(s.jitterMs, 0, 'f', 2).arg(s.decodedFrames);
     }
     section += "\n";
+    return section;
+}
+
+QString ReportExporterMd::generateExpertPacketsSection(const QVector<PacketSummary>& packets)
+{
+    if (packets.isEmpty()) return "";
+
+    QString section = "## 2.1 Expert Packet Snapshot (Physical Layers)\n\n";
+    section += "> **Note:** To prevent huge file size, only signaling and sampled RTP/RTCP packets are shown.\n\n";
+    
+    section += "| No. | Time | Protocol | Source | Destination | Info |\n";
+    section += "| :--- | :--- | :--- | :--- | :--- | :--- |\n";
+
+    int total = packets.size();
+    int exportedCount = 0;
+
+    for (int i = 0; i < total; ++i) {
+        const PacketSummary& p = packets[i];
+        bool isCritical = p.protocol.contains("RTSP") || p.protocol.contains("RTCP") || p.protocol.contains("SDP") || p.protocol.contains("TCP");
+        
+        // Sampling logic for massive data
+        bool shouldExport = false;
+        if (isCritical) {
+            shouldExport = true;
+        } else if (i < 100 || i > total - 100) { // Keep head and tail
+            shouldExport = true;
+        } else if (i % 500 == 0) { // Sample every 500th non-critical packet
+            shouldExport = true;
+        }
+
+        if (shouldExport) {
+            section += QString("| %1 | %2 | %3 | %4 | %5 | %6 |\n")
+                .arg(p.frameNumber)
+                .arg(p.timestamp, 0, 'f', 6)
+                .arg(p.protocol)
+                .arg(p.srcIp)
+                .arg(p.dstIp)
+                .arg(escapeMd(p.info));
+            exportedCount++;
+        }
+    }
+
+    section += QString("\n*Exported %1 out of %2 captured packets.*\n\n").arg(exportedCount).arg(total);
     return section;
 }
 

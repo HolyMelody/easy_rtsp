@@ -243,14 +243,26 @@ void ExpertTableModel::setFilter(const QString& src, const QString& dst, const Q
         m_filteredIndices.clear();
         if (m_manager) {
             int total = static_cast<int>(m_manager->count());
-            // Only filter the last 10000 packets to keep it fast
-            int start = qMax(0, total - 10000);
-            for (int i = start; i < total; ++i) {
+            // 全量筛选，确保历史关键信令（如 OPTIONS/DESCRIBE）不被漏掉
+            for (int i = 0; i < total; ++i) {
                 PacketSummary pkt = m_manager->getAt(i);
                 bool match = true;
-                if (!m_filterSrc.isEmpty() && !pkt.srcIp.contains(m_filterSrc, Qt::CaseInsensitive)) match = false;
-                if (match && !m_filterDst.isEmpty() && !pkt.dstIp.contains(m_filterDst, Qt::CaseInsensitive)) match = false;
-                if (match && !m_filterProto.isEmpty() && !pkt.protocol.contains(m_filterProto, Qt::CaseInsensitive)) match = false;
+                
+                // 严格方向匹配逻辑 (源地址匹配)
+                if (!m_filterSrc.isEmpty()) {
+                    if (pkt.srcIp != m_filterSrc && !pkt.srcIp.contains(m_filterSrc)) {
+                        match = false;
+                    }
+                }
+                // 严格方向匹配逻辑 (目的地址匹配)
+                if (match && !m_filterDst.isEmpty()) {
+                    if (pkt.dstIp != m_filterDst && !pkt.dstIp.contains(m_filterDst)) {
+                        match = false;
+                    }
+                }
+                if (match && !m_filterProto.isEmpty() && !pkt.protocol.contains(m_filterProto, Qt::CaseInsensitive)) {
+                    match = false;
+                }
                 
                 if (match) {
                     m_filteredIndices.append(i);
@@ -258,6 +270,9 @@ void ExpertTableModel::setFilter(const QString& src, const QString& dst, const Q
             }
         }
     }
+    
+    qDebug() << "[ExpertModel] Filter Result: isFiltering=" << m_isFiltering 
+             << "matchedCount=" << m_filteredIndices.size();
     
     beginResetModel();
     endResetModel();
@@ -274,16 +289,44 @@ void ExpertTableModel::processBatchUpdates()
         return;
     }
 
-    // 使用 layoutAboutToBeChanged/layoutChanged 这种更轻量但更强制的方式通知 View
-    // 它会强制 View 重新调用 rowCount() 和 data()
+    // 关键修复：即便正在筛选，也要发射信号，以便 UI 更新报文总数和饼图
+    if (m_isFiltering) {
+        size_t totalCount = m_manager->count();
+        size_t newCount = m_pendingPackets.size();
+        int startIdx = static_cast<int>(totalCount - newCount);
+        
+        for (int i = 0; i < static_cast<int>(newCount); ++i) {
+            int actualIdx = startIdx + i;
+            PacketSummary pkt = m_manager->getAt(actualIdx);
+            
+            bool match = true;
+            // 严格方向匹配逻辑
+            if (!m_filterSrc.isEmpty()) {
+                if (pkt.srcIp != m_filterSrc && !pkt.srcIp.contains(m_filterSrc)) {
+                    match = false;
+                }
+            }
+            if (match && !m_filterDst.isEmpty()) {
+                if (pkt.dstIp != m_filterDst && !pkt.dstIp.contains(m_filterDst)) {
+                    match = false;
+                }
+            }
+            if (match && !m_filterProto.isEmpty() && !pkt.protocol.contains(m_filterProto, Qt::CaseInsensitive)) match = false;
+            
+            if (match) {
+                m_filteredIndices.append(actualIdx);
+            }
+        }
+        
+        // 注意：不返回，继续执行下面的信号发射
+    }
+
+    // 使用 layoutAboutToBeChanged/layoutChanged 强制 View 重新加载可见区域
     emit layoutAboutToBeChanged();
     m_pendingPackets.clear(); 
     emit layoutChanged();
     
     emit packetsUpdated();
-
-    // 筛选模式下的自动滚动：如果正在筛选且视图在底部，手动触发滚动
-    // (因为 layoutChanged 有时不会触发 TableView 的内部自动滚动逻辑)
 }
 
 PacketSummary ExpertTableModel::getPacket(int row) const

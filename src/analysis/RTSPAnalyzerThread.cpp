@@ -56,20 +56,31 @@ RTSPAnalyzerThread::~RTSPAnalyzerThread()
 
 void RTSPAnalyzerThread::startAnalysis(const QString& url)
 {
+    // Fix: Add a local mutex locker or atomic gate to prevent re-entry crashes
+    static std::mutex s_startMutex;
+    std::lock_guard<std::mutex> lock(s_startMutex);
+
+    qDebug() << "[RTSPAnalyzerThread] startAnalysis requested for:" << url;
+
+    // If already starting, ignore to prevent race conditions
+    if (m_starting.load()) {
+        qDebug() << "[RTSPAnalyzerThread] Already in starting process, ignoring request.";
+        return;
+    }
+
+    // Stop existing analysis if running
+    if (isRunning()) {
+        qDebug() << "[RTSPAnalyzerThread] Stopping current analysis before restart...";
+        stopAnalysis();
+        wait(2000); // Wait for thread to finish
+    }
+
     // Make startAnalysis asynchronous to avoid blocking UI thread
-    // This is crucial because wait() can block for a long time
     std::thread([this, url]() {
         if (m_starting.exchange(true)) return;
 
         {
             QMutexLocker locker(&m_mutex);
-            if (m_running) {
-                m_stopRequested = true;
-                locker.unlock();
-                wait(); // Wait for the QThread to finish
-                locker.relock();
-            }
-
             m_session.url = url;
             m_session.state = RTSPSessionState::Idle;
             m_sessionStartTimeMs = QDateTime::currentMSecsSinceEpoch();
@@ -96,6 +107,7 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
         
         m_starting = false;
         start(); // Start the QThread
+        qDebug() << "[RTSPAnalyzerThread] Thread started for analysis.";
     }).detach();
 }
 

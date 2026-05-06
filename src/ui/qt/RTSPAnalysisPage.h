@@ -18,7 +18,16 @@
 #include <QScrollArea>
 #include <QTimer>
 #include <QElapsedTimer>
-#include <memory>
+#include <QDateTime>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QPointer>
+#include <QMap>
+#include <QVector>
+#include <QSet>
+#include <QListWidget>
+
 #include "analysis/RTSPDataModels.h"
 #include "analysis/NALUParser.h"
 
@@ -73,6 +82,32 @@ private:
     double m_panOffsetPx = 0.0; // 0 = anchor right (latest). Increase to pan left (older frames)
     bool m_dragging = false;
     QPoint m_lastMousePos;
+};
+
+// High-performance custom widget for Jitter Buffer Water Level (De-jitter Visualization)
+class JitterWaterLevelWidget : public QWidget {
+    Q_OBJECT
+public:
+    explicit JitterWaterLevelWidget(QWidget* parent = nullptr) : QWidget(parent) {
+        setMinimumHeight(120);
+    }
+    
+    void updateLevel(double jitterMs, double maxBufferMs = 500.0) {
+        m_jitterMs = jitterMs;
+        m_maxBufferMs = maxBufferMs;
+        // Logic: More jitter = more buffer consumption/stress
+        // We simulate "water level" as remaining safe capacity
+        m_level = qBound(0.0, (maxBufferMs - jitterMs) / maxBufferMs, 1.0);
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    double m_level = 1.0; // 1.0 = Full/Safe, 0.0 = Empty/Stutter
+    double m_jitterMs = 0.0;
+    double m_maxBufferMs = 500.0;
 };
 
 class RTSPAnalysisPage : public QWidget
@@ -130,6 +165,7 @@ private:
     void setupSDPTranslationView();
     void setupQoSCharts();
     void setupScoreDashboard();
+    void setupDeductionContextMenu(); // [NEW] Context menu for deductions
     void setupNaluTimelineArea();
     void setupDeepDiagnosisArea();
     void renderDetailTree(uint64_t frameId, const QString& json);
@@ -156,6 +192,9 @@ private:
     
     // Scoring
     void updateScores();
+    void copyDeductionsToClipboard(); // [NEW] Copy all deductions
+    void setDeductions(const QMap<QString, QString>& activeDeductions);
+    void exportDashboardMarkdown();
     void enterSilentMode();
     void exitSilentMode();
 
@@ -205,6 +244,7 @@ private:
 
     // GOP visualization labels
     QLabel* m_gopHealthLabel;   // Stability, Length, Duration
+    QLabel* m_naluComplianceLabel; // [NEW] NALU Compliance status in NALU tab
     QLabel* m_gopIntervalLabel; // Min/Max/Avg Interval
     QLabel* m_gopCountLabel;    // IDR/P/B/SPS/PPS counts
     QLabel* m_gopPatternLabel;
@@ -239,6 +279,8 @@ private:
     QCPGraph* m_bitrateGraph;
     QCPGraph* m_jitterGraph;
     
+    JitterWaterLevelWidget* m_jitterWaterLevel;
+    
     // Control bar
     QLineEdit* m_urlInput;
     QPushButton* m_playButton;
@@ -251,13 +293,16 @@ private:
     QLabel* m_overallScoreLabel;
     QLabel* m_scoreCategoryLabel;
     QLabel* m_complianceScoreLabel;
-    QLabel* m_complianceDeductionLabel;
+    class QListWidget* m_deductionList; // New: Scrolling list for deductions
     QLabel* m_transportScoreLabel;
     QLabel* m_transportConfidenceLabel;
     QLabel* m_codecScoreLabel;
     QLabel* m_codecScoreLabel2; // Split row for codec health
     QLabel* m_codecDetailsLabel;
     
+    QSet<QString> m_historicalDeductionKeys; // Track all deductions seen
+    QMap<QString, QString> m_historicalDeductionDetails; // Store descriptions
+
     // Analyzer
     class RTSPAnalyzerThread* m_analyzer;
     class TSharkProcess* m_tshark = nullptr;

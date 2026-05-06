@@ -25,7 +25,8 @@ public:
                         const TransportHealthScore& transportScore,
                         const QVector<NALUInfo>& naluRecords = {},
                         const QMap<QString, double>& protocolDistribution = {},
-                        const CodecScore& codecScore = {});
+                        const CodecScore& codecScore = {},
+                        const QVector<PacketSummary>& expertPackets = {});
 
     // Save to file
     bool saveToFile(const QString& filePath, const QString& mdContent);
@@ -45,6 +46,7 @@ private:
     QString generateAnomalySection(const QVector<Anomaly>& anomalies);
     QString generateQoSSection(const QVector<RTPStats>& samples);
     QString generateProtocolDistributionSection(const QMap<QString, double>& protocolDistribution);
+    QString generateExpertPacketsSection(const QVector<PacketSummary>& packets);
     QString generateFooter();
 
     // Helpers
