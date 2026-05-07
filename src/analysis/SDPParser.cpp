@@ -293,10 +293,32 @@ void SDPParser::parseFmtpAttribute(const QString& value, SDPMediaDesc& media)
     }
     
     QString params = parts.mid(1).join(' ');
-    
-    // Parse H264/H265 specific parameters
-    media.profileLevelId = parseProfileLevelId(params);
-    media.spropParameterSets = parseSpropParameterSets(params);
+    QStringList paramList = params.split(';');
+
+    for (const QString& p : paramList) {
+        QString trimmed = p.trimmed();
+        int eqIdx = trimmed.indexOf('=');
+        if (eqIdx == -1) continue;
+
+        QString key = trimmed.left(eqIdx).toLower();
+        QString val = trimmed.mid(eqIdx + 1);
+
+        // Store all fmtp parameters in attributes for deep analysis
+        media.attributes[key] = val;
+
+        // Legacy/Direct Mapping
+        if (key == "profile-level-id") media.profileLevelId = val;
+        else if (key == "sprop-parameter-sets") media.spropParameterSets = val;
+        // H.265 HEVC Mapping
+        else if (key == "sprop-vps") media.attributes["sprop-vps"] = val;
+        else if (key == "sprop-sps") media.attributes["sprop-sps"] = val;
+        else if (key == "sprop-pps") media.attributes["sprop-pps"] = val;
+    }
+
+    // Fallback for H264 sprop-parameter-sets (ensure it's set even if not using attributes map elsewhere)
+    if (media.spropParameterSets.isEmpty() && media.attributes.contains("sprop-parameter-sets")) {
+        media.spropParameterSets = media.attributes["sprop-parameter-sets"];
+    }
 }
 
 void SDPParser::parseControlAttribute(const QString& value, SDPInfo& info, bool inMediaSection)

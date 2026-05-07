@@ -1120,8 +1120,7 @@ void RTSPAnalysisPage::onGopMetricsUpdated(const nccs::GOPMetrics& metrics)
     m_gopHealthLabel->setText(
         QString("GOP 健康度: %1% | 帧数: %2 | 时长: %3ms")
         .arg(QString::number(metrics.gopStability, 'f', 1))
-        .arg(displayCount)
-        .arg(QString::number(displayDuration, 'f', 0))
+        .arg(displayCount).arg(displayDuration)
     );
 }
 
@@ -1140,30 +1139,25 @@ void RTSPAnalysisPage::onMetadataReady(int channelId, const nccs::StreamMetadata
     
     m_metadataLabel->setText("流格式详情: " + info);
 
-    // Update Live Fingerprint in SDP View
-    if (m_liveFingerprintText) {
-        QString fingerprint = QString("=== Live H.264 SPS Analysis ===\n\n"
-                                      "Time: %1\n"
-                                      "Codec: %2\n"
-                                      "Resolution: %3 x %4\n"
-                                      "Profile ID: %5\n"
-                                      "Level: %6\n\n"
-                                      "--- Deep Parameters ---\n")
-                .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss"))
-                .arg(metadata.codec)
-                .arg(metadata.width)
-                .arg(metadata.height)
-                .arg(metadata.profile)
-                .arg(metadata.level > 0 ? QString::number(metadata.level / 10.0, 'f', 1) : "Unknown");
-        
-        // Append all extra params
-        QMapIterator<QString, QString> i(metadata.extra);
-        while (i.hasNext()) {
-            i.next();
-            fingerprint += QString("%1: %2\n").arg(i.key()).arg(i.value());
+    // --- Linkage Fix: Inject extradata (SPS/PPS) into analyzer ---
+    if (!metadata.extradata.isEmpty()) {
+        bool updated = false;
+        for (auto& stream : m_lastSdpInfo.mediaStreams) {
+            if (stream.mediaType == "video") {
+                QString newSprop = metadata.extradata.toBase64();
+                if (stream.spropParameterSets.isEmpty() || !stream.spropParameterSets.contains(newSprop)) {
+                    if (!stream.spropParameterSets.isEmpty()) stream.spropParameterSets += ",";
+                    stream.spropParameterSets += newSprop;
+                    updated = true;
+                }
+            }
         }
-        
-        m_liveFingerprintText->setText(fingerprint);
+
+        if (updated && m_analyzer) {
+            qDebug() << "[RTSPAnalysisPage] In-streaming parameters detected, linking to analyzer engine";
+            m_analyzer->updateSDPInfo(m_lastSdpInfo);
+            updateSDPTranslation(m_lastSdpInfo);
+        }
     }
 }
 
@@ -2131,25 +2125,46 @@ void RTSPAnalysisPage::onNaluBatchTimeout()
         m_naluTable->insertRow(row);
 
         auto* ptsItem = new QTableWidgetItem(QString::number(info.timestampMs));
-        QString typeName = info.typeName;
-        if (typeName.isEmpty()) {
-            typeName = NALUParser::naluTypeToString(info.type);
+        QString typeStr;
+        switch(info.type) {
+            case NALUType::IDR: typeStr = "IDR (关键帧)"; break;
+            case NALUType::SPS: typeStr = "SPS (序列参数)"; break;
+            case NALUType::PPS: typeStr = "PPS (图像参数)"; break;
+            case NALUType::VPS: typeStr = "VPS (视频参数)"; break;
+            case NALUType::SEI: typeStr = "SEI (增强信息)"; break;
+            default: typeStr = "Slice"; break;
         }
-        auto* typeItem = new QTableWidgetItem(typeName);
+        
+        if (!info.complianceValid) {
+            typeStr += QString(" [❌ %1]").arg(info.complianceError);
+        }
+
+        auto* typeItem = new QTableWidgetItem(typeStr);
         auto* sizeItem = new QTableWidgetItem(QString::number(info.size));
 
         ptsItem->setTextAlignment(Qt::AlignCenter);
         typeItem->setTextAlignment(Qt::AlignCenter);
         sizeItem->setTextAlignment(Qt::AlignCenter);
 
-        typeItem->setData(Qt::UserRole, QColor("#D13438"));
-        QFont font = typeItem->font();
-        font.setBold(true);
-        typeItem->setFont(font);
+        if (info.type == NALUType::IDR) {
+            typeItem->setForeground(QColor("#D13438"));
+            QFont font = typeItem->font();
+            font.setBold(true);
+            typeItem->setFont(font);
+        } else if (info.type == NALUType::SPS || info.type == NALUType::PPS) {
+            typeItem->setForeground(QColor("#107C10"));
+        }
 
         m_naluTable->setItem(row, 0, ptsItem);
         m_naluTable->setItem(row, 1, typeItem);
         m_naluTable->setItem(row, 2, sizeItem);
+
+        if (!info.complianceValid) {
+            for (int col = 0; col < 3; ++col) {
+                if (auto* it = m_naluTable->item(row, col))
+                    it->setBackground(QColor("#FDE7E9")); // Light red
+            }
+        }
     }
     m_naluTable->setUpdatesEnabled(true);
 
@@ -2179,7 +2194,6 @@ void RTSPAnalysisPage::checkNaluAutoScrollState()
         m_naluAutoScrollBtn->setText("\u2b07 Auto-scroll: OFF");
     }
 }
-
 
 void RTSPAnalysisPage::setupNaluTimelineArea()
 {

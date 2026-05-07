@@ -181,6 +181,12 @@ private:
     NALUParser m_naluParser;
     QVector<NALUInfo> m_naluRecords;
     QString m_videoCodec; // from SDP
+    
+    // [NEW] Compliance tracking state
+    bool m_hasSeenSps{false};
+    bool m_hasSeenPps{false};
+    bool m_hasSeenVps{false};
+    qint64 m_lastValidPts{-1};
 
     // RTCP state
     uint32_t m_lastRTCPNTPSeconds;

@@ -31,6 +31,10 @@ struct NALUInfo {
     bool isKeyFrame = false;
     QByteArray payload; // 关键帧载荷 (SPS/PPS/VPS/IDR)
 
+    // Compliance metadata
+    bool complianceValid = true;
+    QString complianceError;
+
     QString getFingerprint() const {
         if (payload.isEmpty()) return "";
         return QString(QCryptographicHash::hash(payload, QCryptographicHash::Md5).toHex().left(8)).toUpper();

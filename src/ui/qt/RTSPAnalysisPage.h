@@ -367,6 +367,7 @@ private:
     bool m_silentMode = false;
     bool m_useBackendTruth = false; // Shadow Signal: Preferred Backend vs FFmpeg Fallback
     qint64 m_lastBackendDataTime = 0;
+    SDPInfo m_lastSdpInfo; // [NEW] Keep track of latest SDP for injection
 };
 
 } // namespace nccs

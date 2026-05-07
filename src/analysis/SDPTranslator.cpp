@@ -1,4 +1,5 @@
 #include "SDPTranslator.h"
+#include "NALUParser.h"
 #include <QDebug>
 #include <QStringList>
 #include <QRegularExpression>
@@ -120,6 +121,9 @@ QString SDPTranslator::translateSingleMedia(const SDPMediaDesc& media)
     result += QString("载荷类型: %1\n").arg(media.payloadType);
     
     // Codec information
+    bool isH265 = media.codec.toUpper().contains("H265") || media.codec.toUpper().contains("HEVC");
+    bool isH264 = media.codec.toUpper().contains("H264") || media.codec.toUpper().contains("AVC");
+
     if (!media.codec.isEmpty()) {
         result += QString("编码格式: %1\n").arg(translateCodec(media.codec));
         result += QString("时钟频率: %1 Hz\n").arg(media.clockRate);
@@ -130,14 +134,47 @@ QString SDPTranslator::translateSingleMedia(const SDPMediaDesc& media)
         result += QString("配置档等级: %1\n").arg(translateProfileLevelId(media.profileLevelId));
     }
     
+    // Decode SPS for deep semantics if available
+    QString spsBase64;
+    if (isH265 && media.attributes.contains("sprop-sps")) {
+        spsBase64 = media.attributes["sprop-sps"];
+    } else if (isH264 && !media.spropParameterSets.isEmpty()) {
+        spsBase64 = media.spropParameterSets.split(',').first();
+    }
+
+    if (!spsBase64.isEmpty()) {
+        QByteArray spsData = QByteArray::fromBase64(spsBase64.toUtf8());
+        MediaStreamInfo deepInfo = NALUParser::parseSPS(spsData);
+        if (deepInfo.width > 0) {
+            result += QString("✨ SPS 深度解析:\n");
+            result += QString("  • 物理分辨率: %1 x %2\n").arg(deepInfo.width).arg(deepInfo.height);
+            result += QString("  • 配置档 (Profile): %1\n").arg(deepInfo.profile);
+            result += QString("  • 等级 (Level): %1\n").arg(deepInfo.level);
+            if (!deepInfo.extra.isEmpty()) {
+                for (auto it = deepInfo.extra.begin(); it != deepInfo.extra.end(); ++it) {
+                    result += QString("  • %1: %2\n").arg(it.key(), it.value());
+                }
+            }
+        }
+    }
+
     if (!media.spropParameterSets.isEmpty()) {
-        result += QString("参数集: %1\n").arg(formatBytes(media.spropParameterSets));
+        result += QString("参数集 (Sprop): %1\n").arg(formatBytes(media.spropParameterSets));
+    }
+
+    // H.265 Specific Attributes Display
+    if (isH265) {
+        if (media.attributes.contains("sprop-vps")) result += QString("VPS 原始数据: %1\n").arg(formatBytes(media.attributes["sprop-vps"]));
+        if (media.attributes.contains("sprop-sps")) result += QString("SPS 原始数据: %1\n").arg(formatBytes(media.attributes["sprop-sps"]));
+        if (media.attributes.contains("sprop-pps")) result += QString("PPS 原始数据: %1\n").arg(formatBytes(media.attributes["sprop-pps"]));
     }
     
     // Media attributes
     if (!media.attributes.isEmpty()) {
-        result += "媒体属性:\n";
+        result += "媒体原始属性:\n";
         for (auto it = media.attributes.begin(); it != media.attributes.end(); ++it) {
+            // Skip already processed HEVC fields to avoid redundancy
+            if (it.key().startsWith("sprop-")) continue;
             result += QString("  • %1: %2\n").arg(translateAttribute(it.key(), it.value()).trimmed());
         }
     }

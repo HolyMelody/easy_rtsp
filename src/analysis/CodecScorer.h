@@ -44,7 +44,18 @@ private:
     void checkSdpParameters(const SDPInfo& sdpInfo, CodecScore& score) {
         for (const auto& media : sdpInfo.mediaStreams) {
             if (media.mediaType == "video") {
-                if (!media.spropParameterSets.isEmpty() || !media.profileLevelId.isEmpty()) {
+                // Recognition logic: check for H.264 (sprop-parameter-sets) 
+                // OR H.265 (sprop-vps, sprop-sps) fields in media attributes
+                bool hasParams = !media.spropParameterSets.isEmpty();
+                
+                // Extra check for H.265 VPS/SPS in generic attributes map
+                if (!hasParams) {
+                    if (media.attributes.contains("sprop-vps") || media.attributes.contains("sprop-sps")) {
+                        hasParams = true;
+                    }
+                }
+
+                if (hasParams || !media.profileLevelId.isEmpty()) {
                     score.hasSdpParameters = true;
                     break;
                 }
@@ -93,31 +104,43 @@ private:
     void checkCompliance(const QVector<NALUInfo>& naluHistory, CodecScore& score) {
         bool hasInBandSps = false;
         bool hasInBandPps = false;
+        bool hasInBandVps = false;
+        int errorCount = 0;
         
         for (const auto& nalu : naluHistory) {
             if (nalu.type == NALUType::SPS) hasInBandSps = true;
             if (nalu.type == NALUType::PPS) hasInBandPps = true;
+            if (nalu.type == NALUType::VPS) hasInBandVps = true;
+            if (!nalu.complianceValid) errorCount++;
         }
 
         // Determine transmission mode
         if (hasInBandSps || hasInBandPps) {
-            if (score.hasSdpParameters) {
-                score.transmissionMode = ParameterSetMode::Hybrid;
-            } else {
-                score.transmissionMode = ParameterSetMode::InBand;
-            }
-            score.naluCompliance = 100.0;
-            score.missingSpsPpsCount = 0;
+            score.transmissionMode = score.hasSdpParameters ? ParameterSetMode::Hybrid : ParameterSetMode::InBand;
         } else if (score.hasSdpParameters) {
             score.transmissionMode = ParameterSetMode::OutOfBand;
-            // In OutOfBand mode, we don't penalize for missing in-band SPS/PPS
-            score.naluCompliance = 100.0; 
-            score.missingSpsPpsCount = 0;
         } else {
             score.transmissionMode = ParameterSetMode::Unknown;
-            score.naluCompliance = 0.0;
-            score.missingSpsPpsCount = 2;
         }
+
+        // Scoring Logic:
+        // 1. Unknown: 0 base score.
+        // 2. OutOfBand: 100 base score.
+        // 3. InBand/Hybrid: 100 base score.
+        double baseScore = (score.transmissionMode == ParameterSetMode::Unknown) ? 0.0 : 100.0;
+        
+        // Deductions: active errors in history are weighted heavily
+        double deduction = errorCount * 15.0; // Significant penalty per error
+        
+        score.naluCompliance = qMax(0.0, baseScore - deduction);
+        
+        // Final sanity check: if we have NO parameters at all after a history of frames, it's 0.
+        if (score.transmissionMode == ParameterSetMode::Unknown && naluHistory.size() > 50) {
+            score.naluCompliance = 0.0;
+        }
+
+        score.missingSpsPpsCount = (hasInBandSps ? 0 : 1) + (hasInBandPps ? 0 : 1);
+        if (score.hasSdpParameters) score.missingSpsPpsCount = 0; // Overridden by SDP
     }
 };
 

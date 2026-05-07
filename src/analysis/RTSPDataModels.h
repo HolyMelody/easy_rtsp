@@ -6,6 +6,7 @@
 #include <QVector>
 #include <QByteArray>
 #include <QMetaType>
+#include "common/Types.h"
 
 namespace nccs {
 

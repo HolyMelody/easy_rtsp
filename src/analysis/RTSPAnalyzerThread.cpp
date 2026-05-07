@@ -99,6 +99,11 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
             m_currentRtspMessage.clear();
             m_cseqTimestamps.clear();
 
+            m_hasSeenSps = false;
+            m_hasSeenPps = false;
+            m_hasSeenVps = false;
+            m_lastValidPts = -1;
+
             setupFFmpegLogCallback();
 
             m_running = true;
@@ -293,6 +298,59 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
 
         nalu.typeName = NALUParser::naluTypeToString(nalu.type);
         
+        // --- [FIX] Enhanced NALU Compliance Checks (Linked to SDP Facts) ---
+        // 1. Identify Parameter Sets
+        if (nalu.type == NALUType::SPS) m_hasSeenSps = true;
+        if (nalu.type == NALUType::PPS) m_hasSeenPps = true;
+        if (nalu.type == NALUType::VPS) m_hasSeenVps = true;
+
+        // 2. Resolve Parameters (SDP vs In-Band)
+        bool sdpHasParams = false;
+        bool isH265 = (m_videoCodec.toLower() == "h265" || m_videoCodec.toLower() == "hevc");
+        
+        for (const auto& media : m_sdpInfo.mediaStreams) {
+            if (media.mediaType == "video") {
+                if (!media.spropParameterSets.isEmpty() || 
+                    media.attributes.contains("sprop-vps") || 
+                    media.attributes.contains("sprop-sps")) {
+                    sdpHasParams = true;
+                }
+                break;
+            }
+        }
+
+        // 3. IDR Compliance Check
+        if (nalu.type == NALUType::IDR) {
+            bool missingAny = false;
+            if (isH265) {
+                // HEVC requires VPS, SPS, and PPS
+                if (!sdpHasParams && (!m_hasSeenVps || !m_hasSeenSps || !m_hasSeenPps)) missingAny = true;
+            } else {
+                // H.264 requires SPS and PPS
+                if (!sdpHasParams && (!m_hasSeenSps || !m_hasSeenPps)) missingAny = true;
+            }
+
+            if (missingAny) {
+                nalu.complianceValid = false;
+                nalu.complianceError = "Missing Param Sets (SDP or In-Band) before IDR";
+            }
+        }
+
+        // 4. Timing & Size Checks
+        if (pts >= 0) {
+            if (m_lastValidPts != -1 && pts < m_lastValidPts) {
+                nalu.complianceValid = false;
+                nalu.complianceError = QString("PTS non-monotonic: %1 < %2").arg(pts).arg(m_lastValidPts);
+            }
+            m_lastValidPts = pts;
+        }
+
+        if (size > 2 * 1024 * 1024) {
+            nalu.complianceValid = false;
+            nalu.complianceError = "Oversized NALU (>2MB)";
+        }
+        // -------------------------------------
+
         // GOP Metrics logic improved
         if (nalu.type == NALUType::IDR || (isKeyFrame && m_gopMetrics.gopFrameCount > 10)) {
             if (m_gopMetrics.lastIFrameTime > 0) {

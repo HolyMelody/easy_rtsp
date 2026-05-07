@@ -632,52 +632,111 @@ bool RTSPPlayerController::playSelfResearch()
                     media.codec = avcodec_get_name(stream->codecpar->codec_id);
                 }
                 
-                // Extract profile-level-id and sprop-parameter-sets from extradata
-                if (stream->codecpar->extradata_size > 4 && stream->codecpar->extradata[0] == 1) {
-                    // AVCC format extradata
-                    uint8_t profile = stream->codecpar->extradata[1];
-                    uint8_t compat = stream->codecpar->extradata[2];
-                    uint8_t level = stream->codecpar->extradata[3];
-                    
-                    char plid[8];
-                    snprintf(plid, sizeof(plid), "%02X%02X%02X", profile, compat, level);
-                    media.profileLevelId = plid;
-                    
-                    // Parse SPS/PPS from AVCC extradata for sprop-parameter-sets
-                    int naluLengthSize = (stream->codecpar->extradata[4] & 0x03) + 1;
-                    int spsCount = stream->codecpar->extradata[5] & 0x1F;
-                    int offset = 6;
-                    QString spropSets;
-                    
-                    for (int j = 0; j < spsCount && offset + 2 <= stream->codecpar->extradata_size; j++) {
-                        int spsLen = (stream->codecpar->extradata[offset] << 8) | stream->codecpar->extradata[offset + 1];
-                        offset += 2;
-                        if (offset + spsLen <= stream->codecpar->extradata_size) {
-                            QByteArray spsNalu((const char*)(stream->codecpar->extradata + offset), spsLen);
-                            if (!spropSets.isEmpty()) spropSets += ",";
-                            // Prepend start code for raw NALU, then base64 encode without start code
-                            spropSets += spsNalu.toBase64();
-                        }
-                        offset += spsLen;
-                    }
-                    
-                    // Parse PPS
-                    if (offset < stream->codecpar->extradata_size) {
-                        int ppsCount = stream->codecpar->extradata[offset];
-                        offset++;
-                        for (int j = 0; j < ppsCount && offset + 2 <= stream->codecpar->extradata_size; j++) {
-                            int ppsLen = (stream->codecpar->extradata[offset] << 8) | stream->codecpar->extradata[offset + 1];
-                            offset += 2;
-                            if (offset + ppsLen <= stream->codecpar->extradata_size) {
-                                QByteArray ppsNalu((const char*)(stream->codecpar->extradata + offset), ppsLen);
-                                if (!spropSets.isEmpty()) spropSets += ",";
-                                spropSets += ppsNalu.toBase64();
+                // [H265/H264] Universal Metadata Extraction (Supports HVCC, AVCC, and AnnexB)
+                if (stream->codecpar->extradata_size > 4) {
+                    const uint8_t* ex = stream->codecpar->extradata;
+                    int exSize = stream->codecpar->extradata_size;
+
+                    if (stream->codecpar->codec_id == AV_CODEC_ID_H264) {
+                        if (ex[0] == 1) { // AVCC format
+                            uint8_t profile = ex[1];
+                            uint8_t compat = ex[2];
+                            uint8_t level = ex[3];
+                            char plid[8];
+                            snprintf(plid, sizeof(plid), "%02X%02X%02X", profile, compat, level);
+                            media.profileLevelId = plid;
+
+                            int spsCount = ex[5] & 0x1F;
+                            int offset = 6;
+                            QString spropSets;
+                            for (int j = 0; j < spsCount && offset + 2 <= exSize; j++) {
+                                int spsLen = (ex[offset] << 8) | ex[offset + 1];
+                                offset += 2;
+                                if (offset + spsLen <= exSize) {
+                                    QByteArray nal((const char*)(ex + offset), spsLen);
+                                    if (!spropSets.isEmpty()) spropSets += ",";
+                                    spropSets += nal.toBase64();
+                                }
+                                offset += spsLen;
                             }
-                            offset += ppsLen;
+                            if (offset < exSize) {
+                                int ppsCount = ex[offset++];
+                                for (int j = 0; j < ppsCount && offset + 2 <= exSize; j++) {
+                                    int ppsLen = (ex[offset] << 8) | ex[offset + 1];
+                                    offset += 2;
+                                    if (offset + ppsLen <= exSize) {
+                                        QByteArray nal((const char*)(ex + offset), ppsLen);
+                                        if (!spropSets.isEmpty()) spropSets += ",";
+                                        spropSets += nal.toBase64();
+                                    }
+                                    offset += ppsLen;
+                                }
+                            }
+                            media.spropParameterSets = spropSets;
+                        } else { // AnnexB format for H264
+                            QString spropSets;
+                            for (int i = 0; i < exSize - 4; ++i) {
+                                if (ex[i] == 0 && ex[i+1] == 0 && ex[i+2] == 0 && ex[i+3] == 1) {
+                                    int start = i + 4;
+                                    int end = exSize;
+                                    for (int j = start; j < exSize - 3; ++j) {
+                                        if (ex[j] == 0 && ex[j+1] == 0 && (ex[j+2] == 1 || (ex[j+2] == 0 && ex[j+3] == 1))) {
+                                            end = j; break;
+                                        }
+                                    }
+                                    QByteArray nal((const char*)(ex + start), end - start);
+                                    if (!spropSets.isEmpty()) spropSets += ",";
+                                    spropSets += nal.toBase64();
+                                    i = end - 1;
+                                }
+                            }
+                            media.spropParameterSets = spropSets;
                         }
+                    } else if (stream->codecpar->codec_id == AV_CODEC_ID_HEVC) {
+                        QString vpsB64, spsB64, ppsB64;
+                        if (ex[0] == 1) { // HVCC Mode
+                            int offset = 23;
+                            if (offset < exSize) {
+                                uint8_t numOfArrays = ex[offset++];
+                                for (uint8_t ai = 0; ai < numOfArrays && offset + 3 <= exSize; ++ai) {
+                                    uint8_t nalUnitType = ex[offset++] & 0x3F;
+                                    uint16_t numNalus = (static_cast<uint16_t>(ex[offset]) << 8) | ex[offset + 1];
+                                    offset += 2;
+                                    for (uint16_t ni = 0; ni < numNalus && offset + 2 <= exSize; ++ni) {
+                                        uint16_t nalLen = (static_cast<uint16_t>(ex[offset]) << 8) | ex[offset + 1];
+                                        offset += 2;
+                                        if (offset + nalLen > exSize) break;
+                                        QByteArray nal((const char*)(ex + offset), nalLen);
+                                        if (nalUnitType == 32) { if(!vpsB64.isEmpty()) vpsB64+=","; vpsB64 += nal.toBase64(); }
+                                        else if (nalUnitType == 33) { if(!spsB64.isEmpty()) spsB64+=","; spsB64 += nal.toBase64(); }
+                                        else if (nalUnitType == 34) { if(!ppsB64.isEmpty()) ppsB64+=","; ppsB64 += nal.toBase64(); }
+                                        offset += nalLen;
+                                    }
+                                }
+                            }
+                        } else { // AnnexB Mode for HEVC
+                            for (int i = 0; i < exSize - 5; ++i) {
+                                if (ex[i] == 0 && ex[i+1] == 0 && ex[i+2] == 0 && ex[i+3] == 1) {
+                                    uint8_t type = (ex[i+4] >> 1) & 0x3F;
+                                    int start = i + 4;
+                                    int end = exSize;
+                                    for (int j = start; j < exSize - 3; ++j) {
+                                        if (ex[j] == 0 && ex[j+1] == 0 && (ex[j+2] == 1 || (ex[j+2] == 0 && ex[j+3] == 1))) {
+                                            end = j; break;
+                                        }
+                                    }
+                                    QByteArray nal((const char*)(ex + start), end - start);
+                                    if (type == 32) { if(!vpsB64.isEmpty()) vpsB64+=","; vpsB64 += nal.toBase64(); }
+                                    else if (type == 33) { if(!spsB64.isEmpty()) spsB64+=","; spsB64 += nal.toBase64(); }
+                                    else if (type == 34) { if(!ppsB64.isEmpty()) ppsB64+=","; ppsB64 += nal.toBase64(); }
+                                    i = end - 1;
+                                }
+                            }
+                        }
+                        if (!vpsB64.isEmpty()) media.attributes["sprop-vps"] = vpsB64;
+                        if (!spsB64.isEmpty()) media.attributes["sprop-sps"] = spsB64;
+                        if (!ppsB64.isEmpty()) media.attributes["sprop-pps"] = ppsB64;
                     }
-                    
-                    media.spropParameterSets = spropSets;
                 }
                 
                 media.controlUrl = "trackID=1";
@@ -704,12 +763,29 @@ bool RTSPPlayerController::playSelfResearch()
         for (const auto& media : sdpInfo.mediaStreams) {
             rawSdp << QString("m=%1 %2 %3 %4").arg(media.mediaType).arg(media.port).arg(media.transport).arg(media.payloadType);
             rawSdp << QString("a=rtpmap:%1 %2/%3").arg(media.payloadType).arg(media.codec).arg(media.clockRate);
-            if (!media.profileLevelId.isEmpty() || !media.spropParameterSets.isEmpty()) {
-                QString fmtp = QString("a=fmtp:%1").arg(media.payloadType);
-                if (!media.profileLevelId.isEmpty()) fmtp += QString(" profile-level-id=%1").arg(media.profileLevelId);
-                if (!media.spropParameterSets.isEmpty()) fmtp += QString(";sprop-parameter-sets=%1").arg(media.spropParameterSets);
-                rawSdp << fmtp;
+            
+            QString fmtp = QString("a=fmtp:%1").arg(media.payloadType);
+            bool hasFmtp = false;
+
+            if (!media.profileLevelId.isEmpty()) {
+                fmtp += QString(" profile-level-id=%1").arg(media.profileLevelId);
+                hasFmtp = true;
             }
+
+            if (media.codec.toUpper() == "H265" || media.codec.toUpper() == "HEVC") {
+                // H.265 Specific reconstruction
+                if (media.attributes.contains("sprop-vps")) { fmtp += (hasFmtp ? ";" : " ") + QString("sprop-vps=%1").arg(media.attributes["sprop-vps"]); hasFmtp = true; }
+                if (media.attributes.contains("sprop-sps")) { fmtp += (hasFmtp ? ";" : " ") + QString("sprop-sps=%1").arg(media.attributes["sprop-sps"]); hasFmtp = true; }
+                if (media.attributes.contains("sprop-pps")) { fmtp += (hasFmtp ? ";" : " ") + QString("sprop-pps=%1").arg(media.attributes["sprop-pps"]); hasFmtp = true; }
+            } else {
+                // H.264 Fallback
+                if (!media.spropParameterSets.isEmpty()) {
+                    fmtp += (hasFmtp ? ";" : " ") + QString("sprop-parameter-sets=%1").arg(media.spropParameterSets);
+                    hasFmtp = true;
+                }
+            }
+
+            if (hasFmtp) rawSdp << fmtp;
             rawSdp << QString("a=control:%1").arg(media.controlUrl);
         }
         sdpInfo.rawLines = rawSdp;
@@ -951,55 +1027,54 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
 
                                 bool isKeyFrame = (frame->flags & AV_FRAME_FLAG_KEY);
 
-                                // Deep parse SPS if found in packet
-                                if (m_impl->codecCtx->codec_id == AV_CODEC_ID_H264 && packet->size > 5) {
+                                // [HEVC/H264] Universal NALU Sniffer (Supports Annex-B in bitstream)
+                                if (packet->size > 5) {
                                     const uint8_t* p = packet->data;
                                     int pSize = packet->size;
                                     for (int i = 0; i < pSize - 4; ++i) {
                                         if (p[i] == 0 && p[i+1] == 0 && p[i+2] == 0 && p[i+3] == 1) {
-                                            uint8_t type = p[i+4] & 0x1F;
-                                            if (type == 7) {
-                                                int spsStart = i + 4;
-                                                int spsEnd = pSize;
-                                                for (int j = spsStart + 1; j < pSize - 3; ++j) {
-                                                    if (p[j] == 0 && p[j+1] == 0 && (p[j+2] == 1 || (p[j+2] == 0 && p[j+3] == 1))) {
-                                                        spsEnd = j;
-                                                        break;
+                                            if (m_impl->codecCtx->codec_id == AV_CODEC_ID_H264) {
+                                                uint8_t type = p[i+4] & 0x1F;
+                                                if (type == 7 || type == 8) { // SPS=7, PPS=8
+                                                    // Extract NALU for deep parsing
+                                                    int start = i + 4;
+                                                    int end = pSize;
+                                                    for (int j = start; j < pSize - 3; ++j) {
+                                                        if (p[j] == 0 && p[j+1] == 0 && (p[j+2] == 1 || (p[j+2] == 0 && p[j+3] == 1))) {
+                                                            end = j; break;
+                                                        }
                                                     }
-                                                }
-                                                QByteArray spsData((const char*)(p + spsStart), spsEnd - spsStart);
-                                                MediaStreamInfo spsInfo = NALUParser::parseSPS(spsData);
-                                                // 1. Report Metadata (Original)
-                                                if (spsInfo.width > 0 && m_impl->metadataCallback) {
-                                                    StreamMetadata meta;
-                                                    meta.width = spsInfo.width;
-                                                    meta.height = spsInfo.height;
-                                                    meta.codec = spsInfo.codec;
-                                                    meta.profile = spsInfo.profile;
-                                                    meta.level = static_cast<int>(spsInfo.level.toDouble() * 10);
-                                                    meta.extra = spsInfo.extra;
-                                                    meta.lastUpdateMs = QDateTime::currentMSecsSinceEpoch();
-                                                    m_impl->metadataCallback(m_impl->channelId, meta);
-                                                }
+                                                    QByteArray naluData((const char*)(p + start), end - start);
+                                                    
+                                                    if (type == 7) {
+                                                        MediaStreamInfo spsInfo = NALUParser::parseSPS(naluData);
+                                                        if (spsInfo.width > 0 && m_impl->metadataCallback) {
+                                                            StreamMetadata meta;
+                                                            meta.width = spsInfo.width;
+                                                            meta.height = spsInfo.height;
+                                                            meta.codec = spsInfo.codec;
+                                                            meta.profile = spsInfo.profile;
+                                                            meta.level = static_cast<int>(spsInfo.level.toDouble() * 10);
+                                                            meta.extra = spsInfo.extra;
+                                                            meta.lastUpdateMs = QDateTime::currentMSecsSinceEpoch();
+                                                            m_impl->metadataCallback(m_impl->channelId, meta);
+                                                        }
+                                                    }
 
-                                                // 2. Report NALU for stats (New Fix: Fixes SPS/PPS count = 0)
-                                                if (m_impl->videoFrameCallback) {
-                                                    m_impl->videoFrameCallback(
-                                                        m_impl->channelId, nullptr, 0, 0, 0, 
-                                                        QDateTime::currentMSecsSinceEpoch(), // Use current time as fallback pts
-                                                        false, false, 7, // type 7 = SPS (hijacking pict_type for NALU reporting)
-                                                        spsData.size()
-                                                    );
+                                                    if (m_impl->videoFrameCallback) {
+                                                        m_impl->videoFrameCallback(m_impl->channelId, nullptr, 0, 0, 0, 
+                                                            QDateTime::currentMSecsSinceEpoch(), false, false, type, naluData.size());
+                                                    }
+                                                    i = end - 1;
                                                 }
-                                            } else if (type == 8) {
-                                                // PPS detected - Also report it
-                                                if (m_impl->videoFrameCallback) {
-                                                    m_impl->videoFrameCallback(
-                                                        m_impl->channelId, nullptr, 0, 0, 0, 
-                                                        QDateTime::currentMSecsSinceEpoch(),
-                                                        false, false, 8, // type 8 = PPS
-                                                        10 // Rough estimate if we didn't slice it
-                                                    );
+                                            } else if (m_impl->codecCtx->codec_id == AV_CODEC_ID_HEVC || m_impl->codecCtx->codec_id == AV_CODEC_ID_H265) {
+                                                uint8_t type = (p[i+4] >> 1) & 0x3F;
+                                                if (type == 32 || type == 33 || type == 34) { // VPS=32, SPS=33, PPS=34
+                                                    // Similar deep parse can be added for HEVC
+                                                    if (m_impl->videoFrameCallback) {
+                                                        m_impl->videoFrameCallback(m_impl->channelId, nullptr, 0, 0, 0, 
+                                                            QDateTime::currentMSecsSinceEpoch(), false, false, type, 10);
+                                                    }
                                                 }
                                             }
                                         }
