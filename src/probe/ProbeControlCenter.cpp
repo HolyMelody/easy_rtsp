@@ -561,6 +561,8 @@ void ProbeControlCenter::broadcastPacketIndex(const protocol::PacketIndex& index
     out << QString(index.protocol);
     out << (quint32)length;
     out << QString(index.info);
+    out << (quint8)index.status;
+    out << (quint16)index.rtp_seq;
 
     for (auto client : m_clients) {
         sendFrame(client, protocol::MessageType::PACKET_INDEX, data);

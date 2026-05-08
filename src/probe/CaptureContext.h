@@ -26,6 +26,8 @@ public:
     
     QString url() const { return m_url; }
     nccs::TSharkProcess* tshark() { return m_tshark; }
+    bool isH265() const { return m_isH265; }
+    QByteArray lastVps() const { return m_lastVps; }
     
     void setPushLoadFactor(int factor);
 
@@ -43,7 +45,9 @@ private slots:
 
 private:
     void analyzeSpsPps(const QByteArray& sps, const QByteArray& pps);
+    void analyzeSpsPpsH265(const QByteArray& vps, const QByteArray& sps, const QByteArray& pps);
     void checkMulticastAnomaly(const QString& info);
+    void detectCodecFromRtsp(const nccs::TSharkPacket& packet);
 
     QString m_url;
     nccs::TSharkProcess* m_tshark;
@@ -73,6 +77,8 @@ private:
     
     QByteArray m_lastSps;
     QByteArray m_lastPps;
+    QByteArray m_lastVps;  // H.265 VPS
+    bool m_isH265 = false;  // Auto-detected from SDP
     
     QVector<int> m_latencyBuckets; // [0-10, 10-20, 20-50, 50-100, 100-200, 200+]
     

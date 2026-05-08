@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QtEndian>
+#include <QJsonDocument>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -103,6 +104,8 @@ protocol::ProbeSummary CaptureContext::currentSummary() {
 }
 
 void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
+    if (packet.frameNumber <= 0) return; // Ignore invalid frames
+
     m_packetCount++;
     m_byteCount += packet.rawDetails.size(); // approximate byte count from raw details
 
@@ -127,22 +130,44 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
 
             if (packet.rawDetails.contains("rtp_payload")) {
                 QByteArray rtpPayload = QByteArray::fromHex(packet.rawDetails.value("rtp_payload").toString().toUtf8());
-                nccs::NALUInfo nalu = m_naluParser.parseH264(reinterpret_cast<const uint8_t*>(rtpPayload.constData()), rtpPayload.size(), false, 0);
+                nccs::NALUInfo nalu;
+                if (m_isH265) {
+                    nalu = m_naluParser.parseH265(reinterpret_cast<const uint8_t*>(rtpPayload.constData()), rtpPayload.size(), false, 0);
+                } else {
+                    nalu = m_naluParser.parseH264(reinterpret_cast<const uint8_t*>(rtpPayload.constData()), rtpPayload.size(), false, 0);
+                }
                 
-                // Physical Diagnosis: SPS Fingerprint & Semantic Analysis
-                if (nalu.type == nccs::NALUType::SPS) {
+                // Physical Diagnosis: SPS/PPS/VPS Fingerprint & Semantic Analysis
+                if (nalu.type == nccs::NALUType::VPS) {
+                    m_lastVps = nalu.payload;
+                    if (!m_lastSps.isEmpty() && !m_lastPps.isEmpty()) {
+                        analyzeSpsPpsH265(m_lastVps, m_lastSps, m_lastPps);
+                    }
+                } else if (nalu.type == nccs::NALUType::SPS) {
                     m_lastSps = nalu.payload;
-                    if (!m_lastPps.isEmpty()) {
-                        analyzeSpsPps(m_lastSps, m_lastPps);
-                        ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
-                        if (center) center->pushMediaInfo(this, m_lastSps, m_lastPps);
+                    if (m_isH265) {
+                        if (!m_lastPps.isEmpty()) {
+                            analyzeSpsPpsH265(m_lastVps, m_lastSps, m_lastPps);
+                        }
+                    } else {
+                        if (!m_lastPps.isEmpty()) {
+                            analyzeSpsPps(m_lastSps, m_lastPps);
+                            ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
+                            if (center) center->pushMediaInfo(this, m_lastSps, m_lastPps);
+                        }
                     }
                 } else if (nalu.type == nccs::NALUType::PPS) {
                     m_lastPps = nalu.payload;
-                    if (!m_lastSps.isEmpty()) {
-                        analyzeSpsPps(m_lastSps, m_lastPps);
-                        ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
-                        if (center) center->pushMediaInfo(this, m_lastSps, m_lastPps);
+                    if (m_isH265) {
+                        if (!m_lastSps.isEmpty()) {
+                            analyzeSpsPpsH265(m_lastVps, m_lastSps, m_lastPps);
+                        }
+                    } else {
+                        if (!m_lastSps.isEmpty()) {
+                            analyzeSpsPps(m_lastSps, m_lastPps);
+                            ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
+                            if (center) center->pushMediaInfo(this, m_lastSps, m_lastPps);
+                        }
                     }
                 } else if (nalu.type == nccs::NALUType::IDR) {
                     qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -163,6 +188,7 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
             m_lastPlayTime = QDateTime::currentMSecsSinceEpoch();
         }
         checkMulticastAnomaly(packet.info);
+        detectCodecFromRtsp(packet);
     }
 
     m_recentPackets.append(packet);
@@ -208,7 +234,9 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
     }
 
     QJsonDocument doc(slimDetails);
-    m_indexer.appendPacket(static_cast<quint64>(packet.frameNumber), doc.toJson(QJsonDocument::Compact));
+    if (!doc.isNull()) {
+        m_indexer.appendPacket(static_cast<quint64>(packet.frameNumber), doc.toJson(QJsonDocument::Compact));
+    }
 
     // 通知 ControlCenter 广播给所有 Hub 客户端
     m_skipCounter++;
@@ -254,6 +282,13 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
         idx.protocol[3] = 0;
     }
 
+    // [Sprint 4] 传递报文状态位
+    idx.status = 0;
+    if (packet.isLoss) idx.status = 1;
+    else if (packet.isDisorder) idx.status = 2;
+    
+    idx.rtp_seq = static_cast<uint16_t>(packet.rtpSeq);
+
     // 安全拷贝 info 字段
     QByteArray infoData = packet.info.toUtf8();
     memset(idx.info, 0, sizeof(idx.info));
@@ -287,10 +322,69 @@ void CaptureContext::analyzeSpsPps(const QByteArray& sps, const QByteArray& pps)
     ctx->extradata_size = extradata.size();
 
     if (avcodec_open2(ctx, codec, nullptr) >= 0) {
-        qInfo() << "[FFmpeg] [" << m_url << "] Profile:" << ctx->profile 
+        qInfo() << "[FFmpeg] [" << m_url << "] H.264 Profile:" << ctx->profile 
                 << "Resolution:" << ctx->width << "x" << ctx->height;
     }
     avcodec_free_context(&ctx);
+}
+
+void CaptureContext::analyzeSpsPpsH265(const QByteArray& vps, const QByteArray& sps, const QByteArray& pps) {
+    if (sps.isEmpty()) return;
+    const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_HEVC);
+    if (!codec) return;
+    AVCodecContext* ctx = avcodec_alloc_context3(codec);
+    if (!ctx) return;
+
+    QByteArray extradata;
+    const char startCode[] = {0, 0, 0, 1};
+    if (!vps.isEmpty()) { extradata.append(startCode, 4); extradata.append(vps); }
+    extradata.append(startCode, 4);
+    extradata.append(sps);
+    if (!pps.isEmpty()) { extradata.append(startCode, 4); extradata.append(pps); }
+
+    ctx->extradata = (uint8_t*)av_mallocz(extradata.size() + AV_INPUT_BUFFER_PADDING_SIZE);
+    memcpy(ctx->extradata, extradata.constData(), extradata.size());
+    ctx->extradata_size = extradata.size();
+
+    if (avcodec_open2(ctx, codec, nullptr) >= 0) {
+        qInfo() << "[FFmpeg] [" << m_url << "] H.265 Profile:" << ctx->profile 
+                << "Resolution:" << ctx->width << "x" << ctx->height;
+    }
+    avcodec_free_context(&ctx);
+}
+
+void CaptureContext::detectCodecFromRtsp(const nccs::TSharkPacket& packet) {
+    // Auto-detect H.265 from SDP in RTSP DESCRIBE response
+    if (m_isH265) return; // Already detected
+    
+    // Check rawDetails for H265/HEVC in rtpmap
+    if (packet.rawDetails.contains("rtpmap")) {
+        QString rtpmap = packet.rawDetails.value("rtpmap").toString();
+        if (rtpmap.contains("H265", Qt::CaseInsensitive) || rtpmap.contains("HEVC", Qt::CaseInsensitive)) {
+            m_isH265 = true;
+            qInfo() << "[CaptureContext] Auto-detected H.265/HEVC codec from SDP";
+        }
+    }
+    
+    // Also check info field for H265
+    if (packet.info.contains("H265", Qt::CaseInsensitive) || packet.info.contains("HEVC", Qt::CaseInsensitive)) {
+        m_isH265 = true;
+        qInfo() << "[CaptureContext] Auto-detected H.265/HEVC codec from RTSP info";
+    }
+    
+    // Check rawDetails for sdp-related fields
+    auto keys = packet.rawDetails.keys();
+    for (const QString& key : keys) {
+        QString val;
+        QJsonValue jv = packet.rawDetails.value(key);
+        if (jv.isString()) val = jv.toString();
+        else if (jv.isObject()) val = QJsonDocument(jv.toObject()).toJson(QJsonDocument::Compact);
+        if (val.contains("H265", Qt::CaseInsensitive) || val.contains("HEVC", Qt::CaseInsensitive)) {
+            m_isH265 = true;
+            qInfo() << "[CaptureContext] Auto-detected H.265/HEVC from field:" << key;
+            break;
+        }
+    }
 }
 
 void CaptureContext::checkMulticastAnomaly(const QString& info) {

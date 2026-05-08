@@ -32,6 +32,7 @@ private:
     struct RtpState {
         uint32_t lastSeq = 0;
         bool initialized = false;
+        qint64 lastActiveTime = 0;
     };
     QMap<uint32_t, RtpState> m_rtpStates;
 };

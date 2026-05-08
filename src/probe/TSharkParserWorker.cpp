@@ -11,6 +11,26 @@ TSharkParserWorker::TSharkParserWorker(QObject* parent) : QObject(parent) {}
 void TSharkParserWorker::processData(const QByteArray& data) {
     m_lineBuffer.append(data);
 
+    // --- [NEW] 流中断超时检查 ---
+    static qint64 lastCheckTime = 0;
+    qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (now - lastCheckTime > 500) {
+        lastCheckTime = now;
+        for (auto it = m_rtpStates.begin(); it != m_rtpStates.end(); ++it) {
+            // 如果 1s 没收到包，且之前是活跃的
+            if (it.value().initialized && (now - it.value().lastActiveTime > 1000)) {
+                TSharkPacket timeoutPkt;
+                timeoutPkt.frameNumber = -1; // 虚拟包
+                timeoutPkt.protocol = "RTP";
+                timeoutPkt.isLoss = true;
+                timeoutPkt.info = QString("[TIMEOUT] SSRC %1 active stream lost").arg(QString::number(it.key(), 16));
+                emit packetParsed(timeoutPkt);
+                it.value().initialized = false; // 重置状态，等待重新激活
+            }
+        }
+    }
+    // -------------------------
+
     // EK format is LINE-BASED. Each line is a separate JSON object.
     while (m_lineBuffer.contains('\n')) {
         int newlineIdx = m_lineBuffer.indexOf('\n');
@@ -145,15 +165,30 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
 
                 if (actual != expected) {
                     int16_t diff = (int16_t)(actual - expected);
+                    
+                    // 1. 乱序判定: 序号回退在 100 以内 (int16 负数)
                     if (diff < 0 && diff > -100) {
                         pkt.isDisorder = true;
-                    } else if (diff > 0) {
+                        pkt.info += QString(" [Disorder: expect %1, got %2]").arg(expected).arg(actual);
+                    } 
+                    // 2. 丢包判定: 序号跳跃在正向范围内
+                    else if (diff > 0) {
                         pkt.isLoss = true;
+                        int missing = diff;
+                        pkt.info += QString(" [Loss: %1 packets]").arg(missing);
+                        qDebug() << "[PROBE] RTP Loss Detected: SSRC=" << QString::number(pkt.rtpSsrc, 16) 
+                                 << "expected=" << expected << "actual=" << actual << "missing=" << missing;
+                    }
+                    // 3. 大范围跳跃判定 (可能是流重启或严重丢包)
+                    else if (diff <= -100 || diff > 1000) {
+                        pkt.isLoss = true;
+                        pkt.info += " [Stream Gap/Reset]";
                     }
                 }
             }
             state.lastSeq = pkt.rtpSeq;
             state.initialized = true;
+            state.lastActiveTime = QDateTime::currentMSecsSinceEpoch();
         }
     }
 

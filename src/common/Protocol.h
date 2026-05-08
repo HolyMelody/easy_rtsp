@@ -55,6 +55,8 @@ struct PacketIndex {
     double timestamp;
     char protocol[64];
     char info[256];
+    uint8_t status;    // 0: Normal, 1: Loss, 2: Disorder, 3: Duplicate
+    uint16_t rtp_seq;  // Real RTP Sequence Number
 };
 
 struct MediaInfo {
