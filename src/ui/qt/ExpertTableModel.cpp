@@ -124,6 +124,9 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
     }
     
     if (role == Qt::ForegroundRole) {
+        if (pkt.status == 1) return QBrush(QColor(Qt::red)); // 丢包红色
+        if (pkt.status == 2) return QBrush(QColor(Qt::darkYellow)); // 乱序深黄
+        
         if (index.column() == 4) { // Protocol coloring (文字颜色)
             if (pkt.protocol == "RTSP") return QBrush(QColor("#0288D1"));
             if (pkt.protocol == "RTP")  return QBrush(QColor("#2E7D32"));
@@ -142,33 +145,38 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
             case 4: return pkt.protocol;
             case 5: return (qulonglong)pkt.length;
             case 6: {
+                QString prefix = "";
+                if (pkt.status == 1) prefix = "[L] ";
+                else if (pkt.status == 2) prefix = "[D] ";
+                else if (pkt.status == 3) prefix = "[Duplicate] ";
+
                 // 1. 优先显示详情解析缓存
                 if (s_smartInfoCache.contains(pkt.frameNumber)) {
-                    return s_smartInfoCache[pkt.frameNumber];
+                    return prefix + s_smartInfoCache[pkt.frameNumber];
                 }
                 
     // 2. 如果没有详情 Cache，根据协议和长度进行“人话”自推导
                 QString proto = pkt.protocol.toUpper();
                 uint64_t len = pkt.length;
 
-                if (proto == "RTSP") return "RTSP Signaling";
-                if (proto == "SDP")  return "SDP Description";
-                if (proto == "RTCP") return "RTCP Quality Report";
+                if (proto == "RTSP") return prefix + "RTSP Signaling";
+                if (proto == "SDP")  return prefix + "SDP Description";
+                if (proto == "RTCP") return prefix + "RTCP Quality Report";
                 
                 if (proto == "RTP" || proto == "UDP") {
-                    if (len > 1000) return QString("[Stream] Video Payload (%1B)").arg(len);
-                    if (len > 200)  return QString("[Stream] Media/Audio (%1B)").arg(len);
-                    if (len < 100)  return "[Stream] Control/Keepalive";
-                    return "Media Transport";
+                    if (len > 1000) return prefix + QString("[Stream] Video Payload (%1B)").arg(len);
+                    if (len > 200)  return prefix + QString("[Stream] Media/Audio (%1B)").arg(len);
+                    if (len < 100)  return prefix + "[Stream] Control/Keepalive";
+                    return prefix + "Media Transport";
                 }
 
                 if (proto == "TCP") {
-                    if (len <= 60) return "TCP Control [ACK]";
-                    if (len > 500) return "TCP Signaling/Data";
-                    return "TCP Transport";
+                    if (len <= 60) return prefix + "TCP Control [ACK]";
+                    if (len > 500) return prefix + "TCP Signaling/Data";
+                    return prefix + "TCP Transport";
                 }
                 
-                return proto + " Activity";
+                return prefix + proto + " Activity";
             }
         }
     } else if (role == Qt::TextAlignmentRole) {

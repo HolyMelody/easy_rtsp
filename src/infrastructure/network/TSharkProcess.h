@@ -30,6 +30,7 @@ struct TSharkPacket {
     bool hasRtp = false;
     uint32_t rtpSeq = 0;
     uint32_t rtpSsrc = 0;
+    uint32_t srcPort = 0; // Sprint 4: For stream identification
     bool isLoss = false;
     bool isDisorder = false;
 };

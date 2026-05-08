@@ -52,7 +52,8 @@ void ProbeClient::connectToProbe(const QString& host, quint16 port)
         return;
     }
 
-    // 自动拉起后端探针 (RTSPProbe.exe)
+    // 关键优化：增加接收缓冲区，防止超大报文详情 (JSON) 导致的截断
+    m_socket->setReadBufferSize(1024 * 1024); // 1MB buffer
     if (host == "127.0.0.1" || host == "localhost") {
         if (m_probeProcess->state() == QProcess::NotRunning) {
             // 先尝试结束可能存在的僵尸进程
@@ -142,7 +143,7 @@ bool ProbeClient::isConnecting() const
         || m_socket->state() == QAbstractSocket::HostLookupState;
 }
 
-void ProbeClient::sendStartCapture(const QString& url)
+void ProbeClient::sendStartCapture(const QString& url, const QString& interfaceName)
 {
     if (!isConnected()) {
         qDebug() << "[ProbeClient] sendStartCapture SKIPPED - not connected!";
@@ -153,20 +154,27 @@ void ProbeClient::sendStartCapture(const QString& url)
     QDataStream out(&block, QIODevice::WriteOnly);
     out.setVersion(QDataStream::Qt_6_0);
 
-    // 后端期待的是 UTF-8 编码的原始字节流，而非 QDataStream 序列化后的 QString (带长度前缀和UTF-16)
     QByteArray urlBytes = url.toUtf8();
+    QByteArray ifaceBytes = interfaceName.toUtf8();
     
-    // 协议头: [TotalSize(4B)] [MsgType(4B)] [UrlLen(4B)] [UrlBytes...]
+    // 协议头: [TotalSize(4B)] [MsgType(4B)] [UrlLen(4B)] [UrlBytes...] [IfaceLen(4B)] [IfaceBytes...]
     quint32 msgType = (quint32)ProbeMessageType::START_CAPTURE;
     quint32 urlLen = (quint32)urlBytes.size();
-    quint32 totalSize = sizeof(quint32) + sizeof(quint32) + urlLen;
+    quint32 ifaceLen = (quint32)ifaceBytes.size();
+    
+    // TotalSize = MsgType(4) + UrlLen(4) + urlBytes + IfaceLen(4) + ifaceBytes
+    quint32 totalSize = sizeof(quint32) + sizeof(quint32) + urlLen + sizeof(quint32) + ifaceLen;
 
     out << totalSize << msgType << urlLen;
     out.writeRawData(urlBytes.constData(), urlLen);
+    out << ifaceLen;
+    if (ifaceLen > 0) {
+        out.writeRawData(ifaceBytes.constData(), ifaceLen);
+    }
 
     m_socket->write(block);
-    qDebug() << "[ProbeClient] SENT START_CAPTURE for" << url << "blockSize:" << block.size();
-    emit logMessage(QString("Sent START_CAPTURE for %1").arg(url), "CMD");
+    qDebug() << "[ProbeClient] SENT START_CAPTURE for" << url << "on interface" << interfaceName << "blockSize:" << block.size();
+    emit logMessage(QString("Sent START_CAPTURE for %1 (Interface: %2)").arg(url, interfaceName.isEmpty() ? "AUTO" : interfaceName), "CMD");
 }
 
 void ProbeClient::sendStopCapture()
@@ -238,13 +246,23 @@ void ProbeClient::onReadyRead()
             QDataStream in(m_socket);
             in.setVersion(QDataStream::Qt_6_0);
             in >> m_nextBlockSize;
+            
+            if (m_nextBlockSize > 10 * 1024 * 1024) { // 超过 10MB，保护性重置
+                qWarning() << "[ProbeClient] HUGE packet size detected:" << m_nextBlockSize << " resetting...";
+                m_nextBlockSize = 0;
+                m_socket->readAll(); // 丢弃异常数据
+                return;
+            }
         }
 
-        if (m_socket->bytesAvailable() < m_nextBlockSize) return;
+        if (m_socket->bytesAvailable() < m_nextBlockSize) {
+            // 数据未到齐，返回等待
+            return;
+        }
 
-        // 读取整个 payload，确保 Socket 流对齐
+        // 读取整个 payload
         QByteArray payload = m_socket->read(m_nextBlockSize);
-        m_nextBlockSize = 0; // 重置以处理下一个块
+        m_nextBlockSize = 0; 
 
         if (payload.size() < (int)sizeof(quint32)) continue;
 
@@ -258,7 +276,7 @@ void ProbeClient::onReadyRead()
             case ProbeMessageType::HEARTBEAT_ACK: {
                 if (!in.atEnd()) {
                     QString log;
-                    in >> log; // 后端发送的是字符串消息
+                    in >> log; 
                     if (!log.isEmpty()) emit logMessage(log, "SYS");
                 }
                 break;
@@ -272,7 +290,7 @@ void ProbeClient::onReadyRead()
             case ProbeMessageType::PACKET_INDEX: {
                 PacketSummary pkt;
                 in >> pkt.frameNumber >> pkt.timestamp >> pkt.srcIp >> pkt.dstIp 
-                   >> pkt.protocol >> pkt.length >> pkt.info;
+                   >> pkt.protocol >> pkt.length >> pkt.info >> pkt.status >> pkt.rtpSeq;
                 emit packetSummaryReceived(pkt);
                 break;
             }
@@ -280,6 +298,10 @@ void ProbeClient::onReadyRead()
                 uint64_t frameNum;
                 QString json;
                 in >> frameNum >> json;
+                // 日志记录超大 JSON
+                if (json.length() > 50000) {
+                    qDebug() << "[ProbeClient] Received LARGE packet detail for frame" << frameNum << "size:" << json.length();
+                }
                 emit packetDetailReceived(frameNum, json);
                 break;
             }

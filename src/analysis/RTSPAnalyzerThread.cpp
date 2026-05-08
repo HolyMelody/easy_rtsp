@@ -166,6 +166,22 @@ void RTSPAnalyzerThread::run()
         drainFfmpegRtspLogs();
 
         qint64 now = QDateTime::currentMSecsSinceEpoch();
+        
+        // --- [NEW] Shadow Signal Generator (Phase 4.1 Fallback) ---
+        // Emit shadow packets to keep Expert List alive when probe is absent
+        static qint64 lastShadowTime = 0;
+        if (now - lastShadowTime >= 100) { // 10Hz shadow rate
+            lastShadowTime = now;
+            nccs::PacketSummary shadowPkt;
+            shadowPkt.timestamp = static_cast<double>(now - m_sessionStartTimeMs) / 1000.0;
+            shadowPkt.protocol = "RTP";
+            shadowPkt.srcIp = "127.0.0.1";
+            shadowPkt.dstIp = "127.0.0.1";
+            shadowPkt.length = 1328;
+            shadowPkt.info = "Shadow Signal (Fallback)";
+            emit shadowPacketReceived(shadowPkt);
+        }
+
         if (now - lastQoSTime >= 1000) {
             QMutexLocker locker(&m_mutex);
             if (m_rtpStats.totalBytes > 0 && lastTotalBytes > 0) {
@@ -187,6 +203,13 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
 {
     qint64 now = QDateTime::currentMSecsSinceEpoch();
     QMutexLocker locker(&m_mutex);
+
+    static int rfdLogCount = 0;
+    if (++rfdLogCount <= 5) {
+        qDebug() << "[RTSPAnalyzerThread] recordFrameData #" << rfdLogCount
+                 << "size=" << size << "isAudio=" << isAudio << "isKeyFrame=" << isKeyFrame
+                 << "pictType=" << pictType << "m_videoCodec=" << m_videoCodec;
+    }
 
     if (isAudio) {
         m_rtpStats.lastAudioPTS = pts;

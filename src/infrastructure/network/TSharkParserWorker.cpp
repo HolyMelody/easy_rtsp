@@ -95,15 +95,20 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
     pkt.relativeTime = getNestedField("frame", "frame.time_relative").toDouble();
     pkt.protocol = getNestedField("frame", "frame.protocols");
     
+    // IP handling
+    pkt.source = getNestedField("ip", "ip.src");
+    pkt.destination = getNestedField("ip", "ip.dst");
+
+    // Sprint 4: Extract UDP/TCP Source Port for stream identification
+    QString udpSrc = getNestedField("udp", "udp.srcport");
+    if (udpSrc.isEmpty()) udpSrc = getNestedField("tcp", "tcp.srcport");
+    pkt.srcPort = udpSrc.toUInt();
+    
     // Fix Length: Try multiple common TShark EK field names for length
     QString lenStr = getNestedField("frame", "frame.len");
     if (lenStr.isEmpty()) lenStr = getNestedField("frame", "frame_len");
     if (lenStr.isEmpty()) lenStr = getNestedField("frame", "len");
     pkt.length = lenStr.toUInt();
-    
-    // IP handling
-    pkt.source = getNestedField("ip", "ip.src");
-    pkt.destination = getNestedField("ip", "ip.dst");
     
     // RTP handling (nested or flat)
     QString rtpSeqStr = getNestedField("rtp", "rtp.seq");

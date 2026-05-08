@@ -37,6 +37,8 @@ signals:
     void frameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize);
     void metadataReceived(int channelId, const nccs::StreamMetadata& metadata);
     void sdpInfoReceived(int channelId, const nccs::SDPInfo& sdpInfo);
+    void playbackStatusText(const QString& text);
+    void playbackErrorText(const QString& text);
 
 private:
     int m_index;

@@ -31,6 +31,9 @@ struct NALUInfo {
     bool isKeyFrame = false;
     QByteArray payload; // 关键帧载荷 (SPS/PPS/VPS/IDR)
 
+    // Sprint 4: GOP Mapping
+    uint64_t videoFrameNo = 0; 
+
     // Compliance metadata
     bool complianceValid = true;
     QString complianceError;

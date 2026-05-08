@@ -21,6 +21,10 @@ public:
     void addPacket(PacketSummary& packet);
     void clear();
     
+    // Mapping: FrameNo -> List<RTP Sequence Numbers> (Sprint 4)
+    void mapPacketToFrame(uint64_t packetId, uint64_t videoFrameNo);
+    QList<uint64_t> getPacketsForFrame(uint64_t videoFrameNo) const;
+    
     // Counter for global sequence mapping (归一化序号)
     uint64_t getNextSequence();
     void resetSequence(uint64_t startValue = 0);
@@ -28,6 +32,7 @@ public:
 
     size_t count() const;
     PacketSummary getAt(size_t index) const;
+    PacketSummary getById(uint64_t frameNumber) const;
 
     size_t capacity() const { return m_capacity; }
 
@@ -42,6 +47,9 @@ private:
     std::deque<PacketSummary> m_packets;
     mutable std::mutex m_mutex;
     bool m_forceOverwrite = false;
+
+    // Sprint 4: Frame Mapping
+    std::map<uint64_t, QList<uint64_t>> m_frameToPackets;
 };
 
 } // namespace nccs

@@ -17,12 +17,27 @@ void PacketIndexManager::addPacket(PacketSummary& packet)
     std::lock_guard<std::mutex> lock(m_mutex);
     
     // Assign global sequence (序号归一化)
-    // 如果开启了强制重写，或者原序号为 0，则重新编号
     if (m_forceOverwrite || packet.frameNumber == 0) {
         packet.frameNumber = ++m_globalSequence;
     }
     
+    // Sprint 4: 自动建立 Frame -> Packets 映射
+    if (packet.videoFrameNo > 0) {
+        m_frameToPackets[packet.videoFrameNo].append(packet.frameNumber);
+    }
+    
     if (m_packets.size() >= m_capacity) {
+        uint64_t removedId = m_packets.front().frameNumber;
+        uint64_t removedFrame = m_packets.front().videoFrameNo;
+        
+        // 清理映射表中的过期数据
+        if (removedFrame > 0 && m_frameToPackets.contains(removedFrame)) {
+            m_frameToPackets[removedFrame].removeAll(removedId);
+            if (m_frameToPackets[removedFrame].isEmpty()) {
+                m_frameToPackets.erase(removedFrame);
+            }
+        }
+        
         m_packets.pop_front();
         emit overflowOccurred();
     }
@@ -31,12 +46,44 @@ void PacketIndexManager::addPacket(PacketSummary& packet)
     emit packetAdded(packet);
 }
 
+void PacketIndexManager::mapPacketToFrame(uint64_t packetId, uint64_t videoFrameNo)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_frameToPackets[videoFrameNo].append(packetId);
+}
+
+QList<uint64_t> PacketIndexManager::getPacketsForFrame(uint64_t videoFrameNo) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    auto it = m_frameToPackets.find(videoFrameNo);
+    if (it != m_frameToPackets.end()) {
+        return it->second;
+    }
+    return QList<uint64_t>();
+}
+
 void PacketIndexManager::clear()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_packets.clear();
+    m_frameToPackets.clear();
     m_globalSequence = 0;
     emit bufferCleared();
+}
+
+PacketSummary PacketIndexManager::getById(uint64_t frameNumber) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    // Since packets are added with increasing frameNumber, we can use binary search
+    auto it = std::lower_bound(m_packets.begin(), m_packets.end(), frameNumber, 
+        [](const PacketSummary& a, uint64_t id) {
+            return a.frameNumber < id;
+        });
+    
+    if (it != m_packets.end() && it->frameNumber == frameNumber) {
+        return *it;
+    }
+    return PacketSummary();
 }
 
 uint64_t PacketIndexManager::getNextSequence()

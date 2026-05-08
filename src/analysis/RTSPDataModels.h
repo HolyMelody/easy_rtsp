@@ -261,14 +261,20 @@ struct PacketSummary {
     QString protocol;
     uint32_t length = 0;
     QString info;
+    
+    // Status bits (Sprint 4: Data Awareness)
+    // 0: Normal, 1: Loss, 2: Disorder, 3: Duplicate
+    uint8_t status = 0; 
+    uint16_t rtpSeq = 0;
+    uint64_t videoFrameNo = 0; // For GOP mapping
 };
 
 inline QDataStream& operator<<(QDataStream& out, const PacketSummary& s) {
-    out << s.frameNumber << s.timestamp << s.srcIp << s.dstIp << s.protocol << s.length << s.info;
+    out << s.frameNumber << s.timestamp << s.srcIp << s.dstIp << s.protocol << s.length << s.info << s.status << s.rtpSeq << s.videoFrameNo;
     return out;
 }
 inline QDataStream& operator>>(QDataStream& in, PacketSummary& s) {
-    in >> s.frameNumber >> s.timestamp >> s.srcIp >> s.dstIp >> s.protocol >> s.length >> s.info;
+    in >> s.frameNumber >> s.timestamp >> s.srcIp >> s.dstIp >> s.protocol >> s.length >> s.info >> s.status >> s.rtpSeq >> s.videoFrameNo;
     return in;
 }
 

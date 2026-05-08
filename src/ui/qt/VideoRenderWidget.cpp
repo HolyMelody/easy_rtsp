@@ -4,6 +4,7 @@
 #include <QLabel>
 #include <QVBoxLayout>
 #include <QPixmap>
+#include <QDebug>
 #include <thread>
 #include <iostream>
 
@@ -177,6 +178,12 @@ void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int wid
         if (!frameData.isEmpty() && width > 0 && height > 0) {
             // Audio frames don't update the video display
             if (isAudio) return;
+            static int uiFrameCount = 0;
+            uiFrameCount++;
+            if (uiFrameCount <= 5 || uiFrameCount % 100 == 0) {
+                qDebug() << "[VideoRenderWidget] frame #" << uiFrameCount
+                         << width << "x" << height << "key=" << isKeyFrame;
+            }
             // Create QImage from data - avoid full copy for performance
             QImage newFrame(reinterpret_cast<const unsigned char*>(frameData.constData()), 
                            width, height, QImage::Format_RGB888);
@@ -230,14 +237,20 @@ void VideoRenderWidget::updateFrame()
 
 void VideoRenderWidget::onStatusChanged(const std::string& status)
 {
+    const QString text = QString::fromStdString(status);
+    qDebug() << "[VideoRenderWidget] status:" << text;
+    emit playbackStatusText(text);
     if (m_currentFrame.isNull()) {
-        m_videoContainer->setText(QString::fromStdString(status));
+        m_videoContainer->setText(text);
     }
 }
 
 void VideoRenderWidget::onErrorOccurred(const std::string& error)
 {
-    m_videoContainer->setText(QString("错误: %1").arg(QString::fromStdString(error)));
+    const QString text = QString::fromStdString(error);
+    qDebug() << "[VideoRenderWidget] error:" << text;
+    emit playbackErrorText(text);
+    m_videoContainer->setText(QString("错误: %1").arg(text));
 }
 
 } // namespace nccs

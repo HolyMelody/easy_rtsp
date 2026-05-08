@@ -929,12 +929,38 @@ void RTSPAnalysisPage::reconnectProbeSignals()
         });
     }
 
+    // 处理影子信号 (由 AnalyzerThread 模拟 Hendrick 数据，当后端断开或超时时触发)
+    connect(m_analyzer, &RTSPAnalyzerThread::shadowPacketReceived, this, [this](nccs::PacketSummary pkt) {
+        if (m_packetManager) {
+            // 影子信号强制重新编号
+            pkt.frameNumber = m_packetManager->getNextSequence();
+            
+            // --- [接续逻辑] 确保时间轴连续 ---
+            qint64 now = QDateTime::currentMSecsSinceEpoch();
+            if (m_lastRealPacketTimestamp > 0.001) {
+                // 接续最后一个真实包的时间戳 + 自那以后的偏移
+                double offset = static_cast<double>(now - m_lastBackendDataTime) / 1000.0;
+                pkt.timestamp = m_lastRealPacketTimestamp + offset;
+            } else {
+                pkt.timestamp = static_cast<double>(now - m_sessionStartTimeMs) / 1000.0;
+            }
+            // -------------------------------
+            
+            m_packetManager->addPacket(pkt);
+        }
+    });
+
     // 3. 探针数据连接 (如有)
     if (m_probeClient) {
         connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](nccs::PacketSummary pkt) {
             if (m_packetManager) {
                 // 如果是后端推送的包，已经带了序号归一化逻辑，但为了安全这里可以再次确认
                 if (pkt.frameNumber == 0) pkt.frameNumber = m_packetManager->getNextSequence();
+                
+                // 记录最后一次真实数据的时间，用于影子信号接续
+                m_lastRealPacketTimestamp = pkt.timestamp;
+                m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
+                
                 m_packetManager->addPacket(pkt);
                 m_discoveredProtocols.insert(pkt.protocol);
             }
@@ -999,7 +1025,13 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url)
 
     // Auto-linkage
     if (m_probeClient && m_probeClient->isConnected() && m_probeLinkageToggle->isChecked()) {
-        m_probeClient->sendStartCapture(url);
+        QString host = QUrl(url).host();
+        QString iface = "";
+        if (m_tshark) {
+            m_tshark->cacheInterfaceList(); // 强制刷新一次缓存
+            iface = m_tshark->detectInterfaceForHost(host);
+        }
+        m_probeClient->sendStartCapture(url, iface);
     }
 
     // 数据源整合：手动控制，不再自动启动本地 TShark 实例

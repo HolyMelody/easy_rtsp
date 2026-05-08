@@ -28,7 +28,7 @@ public:
     bool isConnecting() const;
 
     // Outbound commands
-    void sendStartCapture(const QString& url);
+    void sendStartCapture(const QString& url, const QString& interfaceName = "");
     void sendStopCapture();
     void sendResetCapture(); // 发送强制重置指令
     void requestPacketDetail(uint64_t frameNumber);

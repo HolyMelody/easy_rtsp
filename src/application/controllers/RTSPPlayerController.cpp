@@ -413,7 +413,9 @@ bool RTSPPlayerController::playSelfResearch()
         av_dict_set(&options, "analyzeduration", "1000000", 0);  // 1秒
         av_dict_set(&options, "probesize", "5000000", 0);  // 5MB
         av_dict_set(&options, "stimeout", "5000000", 0);  // 5秒超时（微秒）
-        av_dict_set(&options, "rw_timeout", "5000000", 0);  // 读写超时5秒（微秒）
+        // [FIX] 移除 rw_timeout：5秒读写超时对持续 RTSP 流过于激进，
+        // 网络短暂波动即触发 AVERROR_EXIT。连接超时已由 interrupt callback 保证。
+        // av_dict_set(&options, "rw_timeout", "5000000", 0);
         av_dict_set(&options, "buffer_size", "327680", 0);  // 320KB
 
         std::cout << "[RTSP] Opening stream with transport="
@@ -442,6 +444,11 @@ bool RTSPPlayerController::playSelfResearch()
             char errBuf[128];
             av_strerror(outRet, errBuf, sizeof(errBuf));
             LOG_ERROR(std::string("[RTSP] avformat_open_input failed: ") + errBuf);
+        } else {
+            // [FIX] 连接成功后清除 interrupt callback，否则 5s 后回调仍会返回 1，
+            // 导致所有 av_read_frame 收到 AVERROR_EXIT ("Immediate exit requested")
+            m_impl->formatCtx->interrupt_callback.callback = nullptr;
+            m_impl->formatCtx->interrupt_callback.opaque = nullptr;
         }
         
         return outRet >= 0;
@@ -513,6 +520,12 @@ bool RTSPPlayerController::playSelfResearch()
     
     LOG_INFO("[RTSP] Stream opened successfully");
     std::cout << "[RTSP] Stream opened successfully" << std::endl;
+    
+    // [FIX] 连接成功后，禁用 interrupt callback：将 connectStartTime 设为 max，
+    // 使所有内部连接（AVIO/RTSP control connection）的 callback 永远返回 0。
+    // 否则 5 秒后 callback 返回 1，RTSP keep-alive 等内部操作被中断导致 AVERROR_EXIT。
+    connectStartTime = (std::chrono::steady_clock::time_point::max)();
+    std::cout << "[RTSP] Interrupt callback disabled (connectStartTime set to max)" << std::endl;
     
     LOG_INFO("[RTSP] Calling avformat_find_stream_info...");
     ret = avformat_find_stream_info(m_impl->formatCtx, nullptr);
@@ -831,8 +844,8 @@ bool RTSPPlayerController::playSelfResearch()
     m_impl->codecCtx->flags &= ~AV_CODEC_FLAG_LOW_DELAY;
     m_impl->codecCtx->flags2 &= ~AV_CODEC_FLAG2_FAST;
     
-    // Enable error concealment and robustness
-    m_impl->codecCtx->err_recognition = AV_EF_CAREFUL | AV_EF_EXPLODE; 
+    // Enable error concealment and robustness (AV_EF_EXPLODE removed - too aggressive for network streams)
+    m_impl->codecCtx->err_recognition = AV_EF_CAREFUL;
     m_impl->codecCtx->error_concealment = FF_EC_GUESS_MVS | FF_EC_DEBLOCK;
     
     // Multi-threading for performance without sacrificing quality
@@ -918,14 +931,43 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
     AVPacket* packet = av_packet_alloc();
     AVFrame* frame = av_frame_alloc();
     
+    int consecutiveErrors = 0;
+    const int MAX_CONSECUTIVE_ERRORS = 30; // ~3s at 100ms sleep
+
+    int frameReadCount = 0;
     while (!m_impl->shouldStop && m_impl->formatCtx) {
         int ret = av_read_frame(m_impl->formatCtx, packet);
         if (ret < 0) {
-            std::cout << "[RTSP] Read frame error: " << ret << std::endl;
-            break;
+            consecutiveErrors++;
+            char errBuf[128] = {0};
+            av_strerror(ret, errBuf, sizeof(errBuf));
+            std::cout << "[RTSP] read_frame error #" << consecutiveErrors
+                      << ": code=" << ret << " (" << errBuf << ")"
+                      << " shouldStop=" << m_impl->shouldStop.load()
+                      << " formatCtx=" << (m_impl->formatCtx ? "ok" : "null") << std::endl;
+            if (ret == AVERROR_EOF) {
+                std::cout << "[RTSP] EOF reached, stopping readLoop" << std::endl;
+                break;
+            }
+            if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                std::cout << "[RTSP] Too many consecutive read errors (" << consecutiveErrors << "), stopping" << std::endl;
+                break;
+            }
+            // Transient error: wait briefly and retry
+            av_packet_unref(packet);
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            continue;
         }
+        consecutiveErrors = 0; // Reset on successful read
         
         if (packet->stream_index == videoStreamIndex) {
+            frameReadCount++;
+            if (frameReadCount <= 5 || frameReadCount % 100 == 0) {
+                std::cout << "[RTSP] read_frame #" << frameReadCount
+                          << " size=" << packet->size
+                          << " key=" << ((packet->flags & AV_PKT_FLAG_KEY) ? 1 : 0)
+                          << std::endl;
+            }
             ret = avcodec_send_packet(m_impl->codecCtx, packet);
             if (ret < 0) {
                 av_packet_unref(packet);
@@ -937,6 +979,14 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                 if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) break;
                 else if (ret < 0) break;
 
+                static int decodedCount = 0;
+                decodedCount++;
+                if (decodedCount <= 3 || decodedCount % 100 == 0) {
+                    std::cout << "[RTSP] decoded #" << decodedCount
+                              << " " << frame->width << "x" << frame->height
+                              << " key=" << ((frame->flags & AV_FRAME_FLAG_KEY) ? 1 : 0)
+                              << std::endl;
+                }
                 if (m_impl->videoFrameCallback) {
                     if (m_impl->swsCtx && (m_impl->codecCtx->width != frame->width || m_impl->codecCtx->height != frame->height)) {
                         sws_freeContext(m_impl->swsCtx);
@@ -988,6 +1038,9 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
     }
     m_impl->isPlaying = false;
     m_impl->status = "Stopped";
+    std::cout << "[RTSP] readLoop EXITING: shouldStop=" << m_impl->shouldStop.load()
+              << " formatCtx=" << (m_impl->formatCtx ? "ok" : "null")
+              << " consecutiveErrors=" << consecutiveErrors << std::endl;
     if (m_impl->statusCallback) {
         m_impl->statusCallback(m_impl->status);
     }

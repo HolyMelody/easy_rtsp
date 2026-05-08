@@ -198,14 +198,16 @@ NALUInfo NALUParser::parseH265(const uint8_t* payload, int size, bool marker, qi
 QString NALUParser::naluTypeToString(NALUType type)
 {
     switch (type) {
-        case NALUType::IDR:   return "IDR (Key)";
-        case NALUType::SPS:   return "SPS";
-        case NALUType::PPS:   return "PPS";
-        case NALUType::VPS:   return "VPS";
-        case NALUType::Slice: return "P/B Slice";
-        case NALUType::SEI:   return "SEI";
-        case NALUType::Other: return "Other";
-        default:              return "Unknown";
+        case NALUType::IDR:     return "IDR (Key)";
+        case NALUType::SPS:     return "SPS";
+        case NALUType::PPS:     return "PPS";
+        case NALUType::VPS:     return "VPS";
+        case NALUType::Slice:   return "P/B Slice";
+        case NALUType::P_Slice: return "P Slice";
+        case NALUType::B_Slice: return "B Slice";
+        case NALUType::SEI:     return "SEI";
+        case NALUType::Other:   return "Other";
+        default:                return "Unknown";
     }
 }
 

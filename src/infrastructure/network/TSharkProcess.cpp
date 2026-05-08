@@ -188,51 +188,41 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
             quint32 mask   = entry.netmask().toIPv4Address();
 
             if ((local & mask) == (target & mask)) {
-                // Same subnet → try to match by MAC address against cached tshark -D list
-                QString mac = iface.hardwareAddress().toLower().remove(':').remove('-');
-                // Also try the raw name as GUID
-                QString rawName = iface.name().toLower();
-
-                // Try MAC match first
-                for (auto it = m_ifaceMacToIndex.constBegin(); it != m_ifaceMacToIndex.constEnd(); ++it) {
-                    // The GUID in tshark -D output doesn't directly match MAC or name
-                    // So we need a different approach: match by description
-                    Q_UNUSED(it);
-                }
-
-                // Fallback: match by human-readable name in tshark -D output
-                // Since we have the cached list with GUIDs, and QNetworkInterface doesn't expose GUID,
-                // let's just iterate tshark -D output and match by description
+                // Same subnet → try to match by GUID against cached tshark -D list
+                QString rawName = iface.name().toUpper(); // Windows GUIDs are usually uppercase in registry
+                
                 qDebug() << "[TShark] Subnet match:" << hostIp << "<->" << entry.ip().toString()
-                         << "on" << iface.humanReadableName() << "mac:" << mac << "rawName:" << rawName;
+                         << "on" << iface.humanReadableName() << "rawName:" << rawName;
 
-                // Try matching by rawName in GUID map
-                if (m_ifaceMacToIndex.contains(rawName)) {
-                    QString idx = m_ifaceMacToIndex[rawName];
-                    qDebug() << "[TShark] Matched by rawName -> index" << idx;
-                    return idx;
+                // Step A: Precise matching (iface.name() often contains the GUID)
+                for (auto it = m_ifaceMacToIndex.constBegin(); it != m_ifaceMacToIndex.constEnd(); ++it) {
+                    QString cachedGuid = it.key().toUpper();
+                    if (rawName.contains(cachedGuid) || cachedGuid.contains(rawName)) {
+                        QString idx = it.value();
+                        qDebug() << "[TShark] Matched by GUID similarity -> index" << idx;
+                        return idx;
+                    }
                 }
 
-                // Last resort: match by human-readable name
-                // Re-run tshark -D inline to find description match
+                // Step B: Fallback to human-readable name matching
                 QProcess listProc;
                 listProc.start(m_tsharkPath, QStringList{"-D"});
                 if (listProc.waitForStarted() && listProc.waitForFinished(5000)) {
                     QString output = QString::fromLocal8Bit(listProc.readAllStandardOutput());
                     QString humanName = iface.humanReadableName();
                     for (const QString& line : output.split('\n')) {
-                        if (line.contains(humanName)) {
+                        if (line.contains(humanName, Qt::CaseInsensitive)) {
                             int dotPos = line.trimmed().indexOf('.');
                             if (dotPos > 0) {
                                 QString idx = line.trimmed().left(dotPos).trimmed();
-                                qDebug() << "[TShark] Matched by description -> index" << idx;
+                                qDebug() << "[TShark] Matched by human-readable name -> index" << idx;
                                 return idx;
                             }
                         }
                     }
                 }
 
-                qDebug() << "[TShark] detectInterfaceForHost: no tshark interface match for" << iface.humanReadableName();
+                qDebug() << "[TShark] detectInterfaceForHost: still no match for" << iface.humanReadableName();
                 return QString();
             }
         }
