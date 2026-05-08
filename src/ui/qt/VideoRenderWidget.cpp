@@ -137,14 +137,11 @@ void VideoRenderWidget::play(const QString& url)
         
         LOG_INFO("Stopping existing playback...");
         LOG_INFO("Starting new playback...");
-        // Stop/play can block (join read thread, RTSP connect). Run them off the UI thread.
-        RTSPPlayerController* player = m_player;
-        std::string urlStr = url.toStdString();
-        std::thread([player, urlStr]() {
-            if (!player) return;
-            player->stop();
-            player->play(urlStr);
-        }).detach();
+        
+        // 直接同步调用，后端 play 内部会自己处理线程启动
+        m_player->stop();
+        m_player->play(url.toStdString());
+        
         m_videoContainer->setText(QString("正在连接: %1").arg(url));
         LOG_INFO("Playback started");
     } catch (const std::exception& e) {

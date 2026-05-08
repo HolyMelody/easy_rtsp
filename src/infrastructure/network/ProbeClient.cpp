@@ -23,6 +23,9 @@ ProbeClient::ProbeClient(QObject* parent)
     connect(m_socket, &QTcpSocket::readyRead, this, &ProbeClient::onReadyRead);
     connect(m_socket, &QTcpSocket::errorOccurred, this, &ProbeClient::onError);
 
+    connect(m_probeProcess, &QProcess::errorOccurred, this, &ProbeClient::onProbeProcessError);
+    connect(m_probeProcess, &QProcess::finished, this, &ProbeClient::onProbeProcessFinished);
+
     m_heartbeatTimer->setInterval(5000); // 5s heartbeat
     connect(m_heartbeatTimer, &QTimer::timeout, this, &ProbeClient::sendHeartbeat);
 
@@ -299,6 +302,29 @@ void ProbeClient::onError(QAbstractSocket::SocketError socketError)
     Q_UNUSED(socketError);
     emit logMessage(QString("Socket error: %1").arg(m_socket->errorString()), "ERROR");
     m_reconnectTimer->start();
+}
+
+void ProbeClient::onProbeProcessError(QProcess::ProcessError error)
+{
+    QString errStr;
+    switch (error) {
+        case QProcess::FailedToStart: errStr = "Failed to start (binary missing or permission denied)"; break;
+        case QProcess::Crashed: errStr = "Crashed (Segmentation fault or heap corruption)"; break;
+        case QProcess::Timedout: errStr = "Timed out"; break;
+        case QProcess::WriteError: errStr = "Write error"; break;
+        case QProcess::ReadError: errStr = "Read error"; break;
+        default: errStr = "Unknown error"; break;
+    }
+    emit logMessage(QString("Backend Probe Process Error: %1").arg(errStr), "ERROR");
+}
+
+void ProbeClient::onProbeProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
+{
+    if (exitStatus == QProcess::CrashExit) {
+        emit logMessage(QString("Backend Probe Process CRASHED with code %1").arg(exitCode), "ERROR");
+    } else {
+        emit logMessage(QString("Backend Probe Process exited normally with code %1").arg(exitCode), "INFO");
+    }
 }
 
 void ProbeClient::sendHeartbeat()

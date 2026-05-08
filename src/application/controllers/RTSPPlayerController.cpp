@@ -1,4 +1,5 @@
 #include "RTSPPlayerController.h"
+#include "infrastructure/logging/Logger.h"
 #include "infrastructure/logging/FileLogger.h"
 #include "analysis/SDPTranslator.h"
 #include "analysis/SDPParser.h"
@@ -157,47 +158,28 @@ void RTSPPlayerController::cleanup()
 
 bool RTSPPlayerController::play(const std::string& url, int channelId)
 {
-    LOG_INFO(std::string("RTSPPlayerController::play() called with URL: ") + url + ", channel: " + std::to_string(channelId));
+    std::cout << "\n[RTSP][UI_ENTRY] play(url, id) called! URL: " << url << " ID: " << channelId << std::endl;
     
-    // Serialize play/stop to avoid stop() freeing FFmpeg context while playSelfResearch() is still using it.
-    std::lock_guard<std::mutex> playStopLock(m_impl->playStopMutex);
-
-    std::cout << "[RTSPController] play() called with URL: " << url << ", channel: " << channelId << std::endl;
-
-    ErrorCallback errorCb;
-    {
-        std::lock_guard<std::mutex> lock(m_impl->mutex);
-
-        if (m_impl->isPlaying) {
-            std::cout << "[RTSPController] ERROR: Already playing, cannot start new playback" << std::endl;
-            errorCb = m_impl->errorCallback;
-            // fallthrough: return false below (outside lock)
-        } else {
-            m_impl->currentUrl = url;
-            m_impl->channelId = channelId;
-            m_impl->shouldStop = false;
-            // Mark playing early so that concurrent stop/play don't race while we connect.
-            m_impl->isPlaying = true;
+    // 标记旧线程停止
+    m_impl->shouldStop = true;
+    
+    m_impl->currentUrl = url;
+    m_impl->channelId = channelId;
+    m_impl->isPlaying = false;
+    
+    // 在后台线程执行：先等待旧线程结束，再启动新连接
+    // 这样 UI 线程完全不被阻塞
+    auto oldThread = std::move(m_impl->readThread);
+    m_impl->readThread = std::make_unique<std::thread>([this, oldThread = std::move(oldThread)]() mutable {
+        // 等待旧线程结束
+        if (oldThread && oldThread->joinable()) {
+            oldThread->join();
         }
-    }
-
-    if (errorCb) {
-        errorCb("Already playing");
-        return false;
-    }
-
-    LOG_INFO("[RTSP] Calling playSelfResearch in background thread...");
-    
-    // Run playSelfResearch in a separate thread to avoid blocking UI
-    bool* resultPtr = new bool(false);
-    std::thread playThread([this, resultPtr]() {
-        *resultPtr = playSelfResearch();
+        
+        m_impl->shouldStop = false; // 重置停止标志，允许新线程运行
+        playSelfResearch();
     });
-    playThread.detach();
     
-    // Don't wait for the thread to complete - return immediately
-    // The status callback will notify when connection succeeds or fails
-    LOG_INFO("[RTSP] playSelfResearch started in background");
     return true;
 }
 
@@ -394,12 +376,14 @@ RTSPPlayerController::StreamStats RTSPPlayerController::getStreamStats() const
     // Read atomic counters (no lock needed)
     stats.packetsReceived = m_impl->demuxedPackets.load(std::memory_order_relaxed);
     stats.packetsLost = m_impl->lostPackets.load(std::memory_order_relaxed);
-    stats.packetsDisordered = m_impl->corruptPackets.load(std::memory_order_relaxed);
+    stats.corruptPackets = m_impl->corruptPackets.load(std::memory_order_relaxed); // 修正：映射到损坏
+    stats.packetsDisordered = 0; // 暂时清零，避免误导
     stats.bytesReceived = m_impl->totalBytes.load(std::memory_order_relaxed);
     stats.frameCount = static_cast<int>(m_impl->decodedFrames.load(std::memory_order_relaxed));
     return stats;
 }
 
+// ... (其他代码保持不变)
 bool RTSPPlayerController::playSelfResearch()
 {
     LOG_INFO(std::string("[RTSP] Starting playback for URL: ") + m_impl->currentUrl);
@@ -413,7 +397,11 @@ bool RTSPPlayerController::playSelfResearch()
     LOG_INFO("[RTSP] Status updated to: Connecting...");
     
     // Open RTSP stream with FFmpeg
-    auto tryOpenWithTransport = [this](const char* transport, int& outRet) -> bool {
+    // 使用 interrupt callback 强制超时，因为 stimeout 在 Windows 上可能不生效
+    auto connectStartTime = std::chrono::steady_clock::now();
+    const int connectTimeoutSec = 5; // 5秒连接超时
+    
+    auto tryOpenWithTransport = [this, &connectStartTime, connectTimeoutSec](const char* transport, int& outRet) -> bool {
         LOG_INFO(std::string("[RTSP] Opening stream with transport=") + (transport && transport[0] != '\0' ? transport : "auto"));
         
         AVDictionary* options = nullptr;
@@ -434,9 +422,15 @@ bool RTSPPlayerController::playSelfResearch()
 
         LOG_INFO("[RTSP] Allocating format context...");
         m_impl->formatCtx = avformat_alloc_context();
-        // 移除可能导致问题的标志
-        // m_impl->formatCtx->flags |= AVFMT_FLAG_NOBUFFER;
-        // m_impl->formatCtx->flags |= AVFMT_FLAG_DISCARD_CORRUPT;
+        
+        // 设置 interrupt callback 强制超时
+        m_impl->formatCtx->interrupt_callback.opaque = &connectStartTime;
+        m_impl->formatCtx->interrupt_callback.callback = [](void* opaque) -> int {
+            auto* startTime = static_cast<std::chrono::steady_clock::time_point*>(opaque);
+            auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::steady_clock::now() - *startTime).count();
+            return (elapsed >= 5) ? 1 : 0; // 超过5秒返回1中断
+        };
 
         LOG_INFO("[RTSP] Calling avformat_open_input...");
         outRet = avformat_open_input(&m_impl->formatCtx, m_impl->currentUrl.c_str(), nullptr, &options);
@@ -470,6 +464,7 @@ bool RTSPPlayerController::playSelfResearch()
         }
 
         // 2) Force TCP
+        connectStartTime = std::chrono::steady_clock::now(); // 重置超时计时
         LOG_INFO("[RTSP] Trying TCP transport...");
         opened = tryOpenWithTransport("tcp", ret);
     }
@@ -486,6 +481,7 @@ bool RTSPPlayerController::playSelfResearch()
         }
 
         // 3) Force UDP
+        connectStartTime = std::chrono::steady_clock::now(); // 重置超时计时
         LOG_INFO("[RTSP] Trying UDP transport...");
         opened = tryOpenWithTransport("udp", ret);
     }
@@ -875,253 +871,128 @@ bool RTSPPlayerController::playSelfResearch()
     }
     
     LOG_INFO("[RTSP] Codec opened successfully");
+    std::cout << "[RTSP][DIAG] Codec opened successfully" << std::endl;
     LOG_INFO(std::string("[RTSP] Stream resolution: ") + std::to_string(m_impl->codecCtx->width) + "x" + std::to_string(m_impl->codecCtx->height));
-    std::cout << "[RTSP] Codec opened successfully" << std::endl;
-    std::cout << "[RTSP] Stream resolution: " << m_impl->codecCtx->width << "x" << m_impl->codecCtx->height << std::endl;
+    std::cout << "[RTSP][DIAG] Stream resolution: " << m_impl->codecCtx->width << "x" << m_impl->codecCtx->height << std::endl;
+    
+    // Find video stream
+    videoStreamIndex = -1;
+    for (unsigned int i = 0; i < m_impl->formatCtx->nb_streams; i++) {
+        if (m_impl->formatCtx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+            videoStreamIndex = i;
+            break;
+        }
+    }
+    
+    if (videoStreamIndex == -1) {
+        std::cout << "[RTSP] ERROR: No video stream found!" << std::endl;
+        avformat_close_input(&m_impl->formatCtx);
+        m_impl->formatCtx = nullptr;
+        m_impl->isPlaying = false;
+        return false;
+    }
+
+    std::cout << "[RTSP] Found video stream at index: " << videoStreamIndex << std::endl;
+
+    // codecpar and codec already declared above (line 785/790)
+    // Re-use the same variables - they are in the same function scope
     
     m_impl->isPlaying = true;
     m_impl->shouldStop = false;
     m_impl->status = "Playing";
     
-    LOG_INFO("[RTSP] Starting read thread...");
-    std::cout << "[RTSP] Starting read thread..." << std::endl;
-    
     if (m_impl->statusCallback) {
         m_impl->statusCallback(m_impl->status);
     }
     
-    // Start read thread
-    LOG_INFO("[RTSP] Creating read thread...");
-    m_impl->readThread = std::make_unique<std::thread>([this, videoStreamIndex]() {
-        readLoop(videoStreamIndex);
-    });
-    LOG_INFO("[RTSP] Read thread created");
-    
-    LOG_INFO("[RTSP] Playback started successfully");
-    std::cout << "[RTSP] Playback started successfully" << std::endl;
+    // playSelfResearch() 已在 readThread 中运行，直接调用 readLoop 即可
+    std::cout << "[RTSP] Starting readLoop (already in background thread)..." << std::endl;
+    readLoop(videoStreamIndex);
     
     return true;
 }
 
 void RTSPPlayerController::readLoop(int videoStreamIndex)
 {
-    LOG_INFO(std::string("[RTSP] Read loop started for stream index: ") + std::to_string(videoStreamIndex));
-    std::cout << "[RTSP] Read loop started for stream index: " << videoStreamIndex << std::endl;
-    
-    LOG_INFO("[RTSP] Allocating packet...");
+    std::cout << "[RTSP] >>> readLoop EXECUTING <<<" << std::endl;
     AVPacket* packet = av_packet_alloc();
-    int frameCount = 0;
-    int noFrameCount = 0;  // 连续无帧计数器
-    const int MAX_NO_FRAME_COUNT = 100;  // 连续100次无帧认为断线
+    AVFrame* frame = av_frame_alloc();
     
-    LOG_INFO("[RTSP] Entering read loop...");
     while (!m_impl->shouldStop && m_impl->formatCtx) {
         int ret = av_read_frame(m_impl->formatCtx, packet);
-        
-        if (frameCount % 30 == 0) {
-            LOG_INFO(std::string("[RTSP] Read frame ") + std::to_string(frameCount) + ", ret=" + std::to_string(ret));
-        }
-        frameCount++;
-        
         if (ret < 0) {
-            // Read error = lost packet at demux level
-            m_impl->lostPackets.fetch_add(1, std::memory_order_relaxed);
-            char errBuf[128];
-            av_strerror(ret, errBuf, sizeof(errBuf));
-            LOG_ERROR(std::string("[RTSP] Read frame failed: ") + errBuf + " (ret=" + std::to_string(ret) + ")");
-            std::cout << "[RTSP] Read frame failed: " << errBuf << " (ret=" << ret << ")" << std::endl;
-            
-            // 检测断线并在控制台明确打印
-            if (ret == AVERROR_EOF || avio_feof(m_impl->formatCtx->pb)) {
-                m_impl->status = "Connection lost (EOF)";
-                std::cout << "[RTSP] ERROR: Connection lost (EOF) for " << m_impl->currentUrl << std::endl;
-            } else {
-                m_impl->status = "Read error: " + std::string(errBuf);
-                std::cout << "[RTSP] ERROR: Read error: " << errBuf << " for " << m_impl->currentUrl << std::endl;
-            }
-
-            if (m_impl->statusCallback) {
-                m_impl->statusCallback(m_impl->status);
-            }
-
-            // 触发断开回调
-            DisconnectionCallback cb;
-            {
-                std::lock_guard<std::mutex> lock(m_impl->mutex);
-                cb = m_impl->disconnectionCallback;
-            }
-            if (cb) {
-                std::cout << "[RTSP] Triggering disconnection callback..." << std::endl;
-                cb();
-            }
-            break; 
-        }
-        
-        if (frameCount % 30 == 0) {
-            std::cout << "[RTSP] Read " << frameCount << " frames..." << std::endl;
+            std::cout << "[RTSP] Read frame error: " << ret << std::endl;
+            break;
         }
         
         if (packet->stream_index == videoStreamIndex) {
-            m_impl->demuxedPackets.fetch_add(1, std::memory_order_relaxed);
-            m_impl->totalBytes.fetch_add(packet->size, std::memory_order_relaxed);
-            try {
-                // Decode frame
-                ret = avcodec_send_packet(m_impl->codecCtx, packet);
-                if (ret < 0) {
-                    std::cout << "[RTSP] avcodec_send_packet failed: " << ret << std::endl;
-                    m_impl->corruptPackets.fetch_add(1, std::memory_order_relaxed);
-                    av_packet_unref(packet);
-                    continue;
-                }
-                
-                AVFrame* frame = av_frame_alloc();
-                int decodedFrameCount = 0;
-                while (ret >= 0) {
-                    ret = avcodec_receive_frame(m_impl->codecCtx, frame);
-                    if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
-                        break;
-                    } else if (ret < 0) {
-                        std::cout << "[RTSP] avcodec_receive_frame failed: " << ret << std::endl;
-                        av_frame_free(&frame);
-                        break;
-                    }
-                    
-                    decodedFrameCount++;
-                    m_impl->decodedFrames.fetch_add(1, std::memory_order_relaxed);
-                    if (decodedFrameCount % 30 == 0) {
-                        std::cout << "[RTSP] Decoded " << decodedFrameCount << " frames..." << std::endl;
-                    }
-                    
-                    // Convert to RGB
-                    // Check if resolution changed
+            ret = avcodec_send_packet(m_impl->codecCtx, packet);
+            if (ret < 0) {
+                av_packet_unref(packet);
+                continue;
+            }
+
+            while (ret >= 0) {
+                ret = avcodec_receive_frame(m_impl->codecCtx, frame);
+                if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) break;
+                else if (ret < 0) break;
+
+                if (m_impl->videoFrameCallback) {
                     if (m_impl->swsCtx && (m_impl->codecCtx->width != frame->width || m_impl->codecCtx->height != frame->height)) {
                         sws_freeContext(m_impl->swsCtx);
                         m_impl->swsCtx = nullptr;
                     }
 
                     if (!m_impl->swsCtx) {
-                        m_impl->swsCtx = sws_getContext(
-                            frame->width, frame->height, (AVPixelFormat)frame->format,
-                            frame->width, frame->height, AV_PIX_FMT_RGB24,
-                            SWS_BILINEAR, nullptr, nullptr, nullptr
-                        );
+                        m_impl->swsCtx = sws_getContext(m_impl->codecCtx->width, m_impl->codecCtx->height,
+                            m_impl->codecCtx->pix_fmt, m_impl->codecCtx->width, m_impl->codecCtx->height,
+                            AV_PIX_FMT_RGB24, SWS_BICUBIC, nullptr, nullptr, nullptr);
                     }
-                    
+
                     if (m_impl->swsCtx) {
-                        AVFrame* rgbFrame = av_frame_alloc();
-                        rgbFrame->width = frame->width;
-                        rgbFrame->height = frame->height;
-                        rgbFrame->format = AV_PIX_FMT_RGB24;
-                        av_frame_get_buffer(rgbFrame, 0);
-                        
-                        sws_scale(m_impl->swsCtx, frame->data, frame->linesize, 0, frame->height,
-                                  rgbFrame->data, rgbFrame->linesize);
-                        
-                        // Send RGB frame to UI via callback
-                        if (m_impl->videoFrameCallback) {
-                            try {
-                                // RGB buffer size for rendering
-                                int rgbSize = rgbFrame->linesize[0] * rgbFrame->height;
-                                // Compressed bitstream size for analysis
-                                int bitstreamSize = packet->size;
+                        int rgbSize = av_image_get_buffer_size(AV_PIX_FMT_RGB24, m_impl->codecCtx->width, m_impl->codecCtx->height, 1);
+                        uint8_t* rgbBuffer = (uint8_t*)av_malloc(rgbSize);
+                        uint8_t* dstData[4] = { rgbBuffer, nullptr, nullptr, nullptr };
+                        int dstLinesize[4] = { 3 * m_impl->codecCtx->width, 0, 0, 0 };
 
-                                bool isKeyFrame = (frame->flags & AV_FRAME_FLAG_KEY);
+                        sws_scale(m_impl->swsCtx, frame->data, frame->linesize, 0, m_impl->codecCtx->height, dstData, dstLinesize);
 
-                                // [HEVC/H264] Universal NALU Sniffer (Supports Annex-B in bitstream)
-                                if (packet->size > 5) {
-                                    const uint8_t* p = packet->data;
-                                    int pSize = packet->size;
-                                    for (int i = 0; i < pSize - 4; ++i) {
-                                        if (p[i] == 0 && p[i+1] == 0 && p[i+2] == 0 && p[i+3] == 1) {
-                                            if (m_impl->codecCtx->codec_id == AV_CODEC_ID_H264) {
-                                                uint8_t type = p[i+4] & 0x1F;
-                                                if (type == 7 || type == 8) { // SPS=7, PPS=8
-                                                    // Extract NALU for deep parsing
-                                                    int start = i + 4;
-                                                    int end = pSize;
-                                                    for (int j = start; j < pSize - 3; ++j) {
-                                                        if (p[j] == 0 && p[j+1] == 0 && (p[j+2] == 1 || (p[j+2] == 0 && p[j+3] == 1))) {
-                                                            end = j; break;
-                                                        }
-                                                    }
-                                                    QByteArray naluData((const char*)(p + start), end - start);
-                                                    
-                                                    if (type == 7) {
-                                                        MediaStreamInfo spsInfo = NALUParser::parseSPS(naluData);
-                                                        if (spsInfo.width > 0 && m_impl->metadataCallback) {
-                                                            StreamMetadata meta;
-                                                            meta.width = spsInfo.width;
-                                                            meta.height = spsInfo.height;
-                                                            meta.codec = spsInfo.codec;
-                                                            meta.profile = spsInfo.profile;
-                                                            meta.level = static_cast<int>(spsInfo.level.toDouble() * 10);
-                                                            meta.extra = spsInfo.extra;
-                                                            meta.lastUpdateMs = QDateTime::currentMSecsSinceEpoch();
-                                                            m_impl->metadataCallback(m_impl->channelId, meta);
-                                                        }
-                                                    }
-
-                                                    if (m_impl->videoFrameCallback) {
-                                                        m_impl->videoFrameCallback(m_impl->channelId, nullptr, 0, 0, 0, 
-                                                            QDateTime::currentMSecsSinceEpoch(), false, false, type, naluData.size());
-                                                    }
-                                                    i = end - 1;
-                                                }
-                                            } else if (m_impl->codecCtx->codec_id == AV_CODEC_ID_HEVC || m_impl->codecCtx->codec_id == AV_CODEC_ID_H265) {
-                                                uint8_t type = (p[i+4] >> 1) & 0x3F;
-                                                if (type == 32 || type == 33 || type == 34) { // VPS=32, SPS=33, PPS=34
-                                                    // Similar deep parse can be added for HEVC
-                                                    if (m_impl->videoFrameCallback) {
-                                                        m_impl->videoFrameCallback(m_impl->channelId, nullptr, 0, 0, 0, 
-                                                            QDateTime::currentMSecsSinceEpoch(), false, false, type, 10);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                
-                                qint64 ptsMs = -1;
-                                if (frame->pts != AV_NOPTS_VALUE && videoStreamIndex >= 0) {
-                                    AVRational msTimeBase = {1, 1000};
-                                    AVRational streamTimeBase = m_impl->formatCtx->streams[videoStreamIndex]->time_base;
-                                    ptsMs = av_rescale_q(frame->pts, streamTimeBase, msTimeBase);
-                                }
-                                
-                                m_impl->videoFrameCallback(
-                                    m_impl->channelId,
-                                    (const char*)rgbFrame->data[0],
-                                    rgbSize,
-                                    rgbFrame->width,
-                                    rgbFrame->height,
-                                    ptsMs,
-                                    false,
-                                    isKeyFrame,
-                                    frame->pict_type,
-                                    bitstreamSize
-                                );
-                            } catch (...) {
-                                // Ignore callback errors
-                            }
-                        }
+                        m_impl->videoFrameCallback(m_impl->channelId, (const char*)rgbBuffer, rgbSize,
+                            m_impl->codecCtx->width, m_impl->codecCtx->height, frame->pts, false,
+                            (frame->flags & AV_FRAME_FLAG_KEY) != 0, frame->pict_type, packet->size);
                         
-                        av_frame_free(&rgbFrame);
+                        av_free(rgbBuffer);
                     }
-                    
-                    av_frame_unref(frame);
                 }
-                
-                av_frame_free(&frame);
-            } catch (...) {
-                std::cout << "[RTSP] Exception in decode loop" << std::endl;
+                av_frame_unref(frame);
             }
         }
-        
         av_packet_unref(packet);
     }
     
-    LOG_INFO("[RTSP] Read loop ended");
+    av_frame_free(&frame);
     av_packet_free(&packet);
+    
+    // 清理播放状态和 FFmpeg 资源
+    if (m_impl->swsCtx) {
+        sws_freeContext(m_impl->swsCtx);
+        m_impl->swsCtx = nullptr;
+    }
+    if (m_impl->codecCtx) {
+        avcodec_free_context(&m_impl->codecCtx);
+        m_impl->codecCtx = nullptr;
+    }
+    if (m_impl->formatCtx) {
+        avformat_close_input(&m_impl->formatCtx);
+        m_impl->formatCtx = nullptr;
+    }
+    m_impl->isPlaying = false;
+    m_impl->status = "Stopped";
+    if (m_impl->statusCallback) {
+        m_impl->statusCallback(m_impl->status);
+    }
+    
+    std::cout << "[RTSP] readLoop FINISHED, resources cleaned up" << std::endl;
 }
 
 } // namespace nccs

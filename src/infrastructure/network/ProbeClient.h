@@ -47,6 +47,8 @@ private slots:
     void onReadyRead();
     void onError(QAbstractSocket::SocketError socketError);
     void sendHeartbeat();
+    void onProbeProcessError(QProcess::ProcessError error);
+    void onProbeProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
 
 private:
     void processIncomingData();

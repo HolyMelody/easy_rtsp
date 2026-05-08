@@ -45,8 +45,12 @@ void ExpertTableModel::setManager(PacketIndexManager* manager)
 
 int ExpertTableModel::visibleOffset() const
 {
-    if (m_frozen && m_frozenOffset >= 0) return m_frozenOffset;
-    if (m_isFiltering) return 0; // Filtering uses absolute indices from m_filteredIndices
+    // [暴力锁死] 冻结时强制返回快照偏移，绝对静止
+    if (m_frozen) {
+        return (m_frozenOffset >= 0) ? m_frozenOffset : 0;
+    }
+    
+    if (m_isFiltering) return 0; // 筛选模式不使用滑动偏移
     if (!m_manager) return 0;
     size_t total = m_manager->count();
     if (total <= MAX_VISIBLE_ROWS) return 0;
@@ -56,8 +60,13 @@ int ExpertTableModel::visibleOffset() const
 int ExpertTableModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid()) return 0;
+    
+    // [暴力锁死] 冻结时强制返回快照行数，无论是否在筛选
+    if (m_frozen) {
+        return (m_frozenRowCount >= 0) ? m_frozenRowCount : 0;
+    }
+    
     if (!m_manager) return 0;
-    if (m_frozen && m_frozenRowCount >= 0) return m_frozenRowCount;
     if (m_isFiltering) return m_filteredIndices.size();
     size_t total = m_manager->count();
     return static_cast<int>(qMin(total, static_cast<size_t>(MAX_VISIBLE_ROWS)));
@@ -76,24 +85,33 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
     int rowCountInView = rowCount();
     if (index.row() >= rowCountInView) return QVariant();
 
-    int actualRow;
-    if (m_isFiltering) {
-        if (index.row() >= m_filteredIndices.size()) return QVariant();
-        actualRow = m_filteredIndices[index.row()];
+    PacketSummary pkt;
+    // [终极锁死] 如果已冻结，直接从物理缓存中取数，完全无视底层 manager
+    if (m_frozen) {
+        if (index.row() < m_frozenDataCache.size()) {
+            pkt = m_frozenDataCache[index.row()];
+        } else {
+            return QVariant();
+        }
     } else {
-        actualRow = visibleOffset() + index.row();
+        int actualRow;
+        if (m_isFiltering) {
+            if (index.row() >= m_filteredIndices.size()) return QVariant();
+            actualRow = m_filteredIndices[index.row()];
+        } else {
+            actualRow = visibleOffset() + index.row();
+        }
+        
+        if (actualRow >= static_cast<int>(m_manager->count())) return QVariant();
+        pkt = m_manager->getAt(actualRow);
     }
-    
-    if (actualRow >= static_cast<int>(m_manager->count())) return QVariant();
-
-    PacketSummary pkt = m_manager->getAt(actualRow);
 
     static bool loggedOnce = false;
     if (!loggedOnce && role == Qt::DisplayRole) {
         loggedOnce = true;
         qDebug() << "[DeepDiagnosis][DBG] data() called, row=" << index.row()
                  << "col=" << index.column()
-                 << "actualRow=" << actualRow
+                 << "frozen=" << m_frozen
                  << "frame=" << (qulonglong)pkt.frameNumber;
     }
 
@@ -118,7 +136,7 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
     if (role == Qt::DisplayRole) {
         switch (index.column()) {
             case 0: return (qulonglong)pkt.frameNumber;
-            case 1: return QString::number(pkt.timestamp, 'f', 6);
+            case 1: return QString::number(pkt.timestamp, 'f', 3);
             case 2: return pkt.srcIp;
             case 3: return pkt.dstIp;
             case 4: return pkt.protocol;
@@ -218,16 +236,47 @@ void ExpertTableModel::updateRow(uint64_t frameNumber)
 void ExpertTableModel::setFrozen(bool frozen)
 {
     if (frozen && !m_frozen) {
-        // 冻结：锁定当前行数和偏移，View 不再变化
+        // 1. 物理镜像克隆当前可见的所有数据
+        m_frozenDataCache.clear();
+        m_frozenFilteredIndices.clear();
+        
+        // 获取当前视口的快照行数和偏移
         m_frozenRowCount = rowCount();
         m_frozenOffset = visibleOffset();
+
+        if (m_isFiltering) {
+            // 筛选模式下，row() 对应 m_filteredIndices 的下标
+            for (int i = 0; i < m_filteredIndices.size(); ++i) {
+                m_frozenDataCache.append(m_manager->getAt(m_filteredIndices[i]));
+            }
+        } else {
+            // 非筛选模式下，row() 对应 [m_frozenOffset, m_frozenOffset + m_frozenRowCount)
+            for (int i = 0; i < m_frozenRowCount; ++i) {
+                m_frozenDataCache.append(m_manager->getAt(m_frozenOffset + i));
+            }
+        }
+        
+        // 2. [关键] 断开信号连接，彻底停止后台数据流入 Model
+        if (m_manager) {
+            disconnect(m_manager, &PacketIndexManager::packetAdded, this, &ExpertTableModel::onPacketAdded);
+        }
+        
         m_frozen = true;
+        // 强制刷新一次，让 View 看到刚固化的数据
+        forceRefresh();
     } else if (!frozen && m_frozen) {
-        // 解冻：恢复动态模式
         m_frozen = false;
+        
+        // 1. 恢复信号连接
+        if (m_manager) {
+            connect(m_manager, &PacketIndexManager::packetAdded, this, &ExpertTableModel::onPacketAdded, Qt::QueuedConnection);
+        }
+        
         m_frozenRowCount = -1;
         m_frozenOffset = -1;
-        forceRefresh(); // 立即刷新到最新数据
+        m_frozenDataCache.clear();
+        m_frozenFilteredIndices.clear();
+        forceRefresh();
     }
 }
 
@@ -283,7 +332,7 @@ void ExpertTableModel::processBatchUpdates()
     std::lock_guard<std::mutex> lock(m_pendingMutex);
     if (m_pendingPackets.empty()) return;
 
-    // 冻结时：数据仍然累积在 manager 中，但不通知 View
+    // 核心修复：如果已冻结，严禁发射任何信号，彻底隔离 View
     if (m_frozen) {
         m_pendingPackets.clear();
         return;

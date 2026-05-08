@@ -131,6 +131,7 @@ private slots:
     
     // Analyzer slots
     void onSignalingRecordCaptured(const SignalingRecord& record);
+    void onAnomalyDetected(const QString& type, const QString& description); // Step 3 slot placeholder
     void onSdpParsed(const SDPInfo& sdpInfo);
     void onRtpStatsUpdated(const RTPStats& stats);
     void onNaluCaptured(const NALUInfo& info);
@@ -345,9 +346,14 @@ private:
     QLabel* m_hexTitle = nullptr;
     QTextEdit* m_infoDetailView = nullptr; // 用于显示 Info 列的完整内容，解决省略号问题
     QLabel* m_packetCountLabel = nullptr;
+    QLabel* m_totalGlobalCountLabel = nullptr; // 全量报文总数
     QLabel* m_batchCountdownLabel = nullptr; // 批处理刷新倒计时显示
     QPushButton* m_freezeBtn = nullptr;
     QPushButton* m_autoScrollBtn = nullptr;
+
+    // Shadow Reporting (Step 2 & 3)
+    QString m_signalingShadowLog;
+    QVector<QString> m_anomalySnapshots;
     
     // 批处理监控
     QElapsedTimer m_batchElapsedTimer;

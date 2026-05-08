@@ -84,6 +84,7 @@ public:
         int64_t packetsReceived = 0;   // Total RTP packets received
         int64_t packetsLost = 0;       // RTP packets lost (from RTCP)
         int64_t packetsDisordered = 0; // Out-of-order packets
+        int64_t corruptPackets = 0;    // Corrupt packets (Fix for stats misplacement)
         int64_t bytesReceived = 0;     // Total bytes received
         double rttMs = 0.0;            // Round-trip time
         int frameCount = 0;            // Frames decoded

@@ -110,12 +110,16 @@ QMap<uint64_t, QString> s_smartInfoCache;
 
 void RTSPAnalysisPage::startWithUrl(const QString& url)
 {
+    qDebug() << "[RTSPAnalysisPage] startWithUrl:" << url;
+
+    // Step 4 Preparation: Clear shadow logs for new session
+    m_signalingShadowLog.clear();
+    m_anomalySnapshots.clear();
+
     if (m_urlInput) {
         m_urlInput->setText(url);
     }
-    QMetaObject::invokeMethod(this, [this]() {
-        onPlayClicked();
-    }, Qt::QueuedConnection);
+    onPlayClicked();
 }
 
 RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
@@ -174,7 +178,7 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     m_transportScorer = new TransportHealthScorer();
     m_codecScorer = new CodecScorer();
 
-    m_packetManager = new PacketIndexManager(1000000, this);
+    m_packetManager = new PacketIndexManager(5000, this);
     m_expertModel = new ExpertTableModel(this);
     m_expertModel->setManager(m_packetManager);
 
@@ -230,8 +234,10 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
                     m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 正在向后端请求详情...").arg(frameId));
                     m_hexView->setPlaceholderText("Loading packet data from backend...");
                     m_lastRequestedDetailFrame = frameId; 
-                    if (m_probeClient) {
+                    if (m_probeClient && m_probeClient->isConnected()) {
                         m_probeClient->requestPacketDetail(frameId);
+                    } else {
+                        m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ❌ 探针未连接").arg(frameId));
                     }
                 }
             });
@@ -240,8 +246,18 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
         // packetsUpdated -> 冻结/滚动/饼图/抖动
         connect(m_expertModel, &ExpertTableModel::packetsUpdated, this, [this]() {
             if (!m_packetManager || !m_packetCountLabel) return;
-            int total = m_packetManager->count();
-            m_packetCountLabel->setText(QString("报文总数: %1").arg(total));
+            
+            // 当前窗口可见总数 (受容量限制，如 5000)
+            int currentVisible = m_packetManager->count();
+            
+            // 全量累计总数 (自分析开始)
+            // PacketIndexManager 内部有一个递增的 m_globalSequence
+            uint64_t totalGlobal = m_packetManager->getNextSequence() - 1; // getNextSequence 会自增，所以减1
+            
+            m_packetCountLabel->setText(QString("窗口报文: %1").arg(currentVisible));
+            if (m_totalGlobalCountLabel) {
+                m_totalGlobalCountLabel->setText(QString("累计总数: %1").arg(totalGlobal));
+            }
 
             // 冻结：停止一切 UI 刷新（不受降频影响，立即生效）
             if (m_freezeBtn && m_freezeBtn->isChecked()) return;
@@ -370,6 +386,20 @@ RTSPAnalysisPage::~RTSPAnalysisPage()
 {
     qDebug() << "[RTSPAnalysisPage] Destructor called, cleaning up threads...";
     
+    // 断开所有信号连接，防止异步回调访问已销毁的对象 (修复 Debug Error)
+    if (m_analyzer) {
+        disconnect(m_analyzer, nullptr, this, nullptr);
+    }
+    if (m_videoWidget) {
+        disconnect(m_videoWidget, nullptr, this, nullptr);
+    }
+    if (m_expertModel) {
+        disconnect(m_expertModel, nullptr, this, nullptr);
+    }
+    if (m_packetManager) {
+        disconnect(m_packetManager, nullptr, this, nullptr);
+    }
+
     if (m_analyzer) {
         m_analyzer->stopAnalysis();
         if (!m_analyzer->wait(2000)) {
@@ -723,7 +753,14 @@ void RTSPAnalysisPage::renderDetailTree(uint64_t frameId, const QString& json)
     }
 
     if (doc.isNull()) {
-        m_protocolTree->setHeaderLabel(QString(" 协议详情 (Frame %1): ⚠️ 数据损毁").arg(frameId));
+        m_protocolTree->setHeaderLabel(QString(" 协议详情 (Frame %1): ⚠️ 数据解析失败").arg(frameId));
+        m_protocolTree->clear();
+        QTreeWidgetItem* item = new QTreeWidgetItem(m_protocolTree);
+        item->setText(0, "Error: JSON parsing failed. The packet detail might be too large or malformed.");
+        item->setForeground(0, Qt::red);
+        
+        // 如果损坏了，至少把原始 JSON 塞进 HEX 视图，方便调试
+        m_hexView->setPlainText(json);
         return;
     }
 
@@ -926,22 +963,6 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url)
     m_playButton->setEnabled(true);
     m_playButton->setText("开始分析");
 
-    // Mode A: Gate Control (硬门槛阻断)
-    auto envStatus = EnvironmentChecker::checkAll();
-    if (m_probeLogView) m_probeLogView->append("[SYS] 执行 Gate Control 物理诊断...");
-    QStringList gateErrors;
-    if (!envStatus.isAdmin) gateErrors << "Admin Gate: 请以管理员权限运行程序以开启抓包模式。";
-    if (!envStatus.tsharkAvailable) gateErrors << "TShark Path Gate: 未检测到 TShark，请安装 Wireshark 并确保路径正确。";
-    if (!envStatus.npcapAvailable) gateErrors << "Interface Gate: 未检测到 Npcap 驱动，无法执行底层抓包。";
-
-    if (!gateErrors.isEmpty()) {
-        ModernMessageDialog::showError(this, "Gate Control 拦截", 
-            "当前环境未通过物理诊断门槛，无法进入深度诊断模式：\n\n" + gateErrors.join("\n"));
-        return;
-    }
-
-    // RTP Decode Gate (模拟 1s 探测，可选，此处先执行基础启动)
-    
     // Reset UI
     qDebug() << "[RTSPAnalysisPage] Proceeding with play for:" << url;
     m_signalingTable->setRowCount(0);
@@ -952,8 +973,20 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url)
     m_analyzer->startAnalysis(url);
 
     // [NEW] Dynamic RTP Port Discovery & TShark Injection
+    // Gate Control: 仅对抓包功能做环境检查，不影响视频播放
+    auto envStatus = EnvironmentChecker::checkAll();
+    bool captureReady = envStatus.isAdmin && envStatus.tsharkAvailable && envStatus.npcapAvailable;
+    if (!captureReady && m_probeLogView) {
+        QStringList gateWarnings;
+        if (!envStatus.isAdmin) gateWarnings << "非管理员权限";
+        if (!envStatus.tsharkAvailable) gateWarnings << "TShark 未安装";
+        if (!envStatus.npcapAvailable) gateWarnings << "Npcap 未安装";
+        m_probeLogView->append(QString("[SYS] 抓包环境不完整（%1），视频播放正常但深度抓包不可用").arg(gateWarnings.join("、")));
+    }
+
     int targetRtpPort = 0;
-    connect(m_analyzer, &RTSPAnalyzerThread::rtpPortDiscovered, this, [this, url, ifaceName = QString()](int port) {
+    connect(m_analyzer, &RTSPAnalyzerThread::rtpPortDiscovered, this, [this, url, captureReady, ifaceName = QString()](int port) {
+        if (!captureReady) return; // 抓包环境不满足，跳过 TShark
         if (port > 0 && m_tshark && !m_tshark->isRunning()) {
             QString host = QUrl(url).host();
             QString iface = m_tshark->detectInterfaceForHost(host);
@@ -1034,9 +1067,36 @@ void RTSPAnalysisPage::onPauseClicked()
 
 void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 {
+    // Step 2: Shadow Logging - Append to shadow log before UI logic
+    QString shadowEntry = QString("[%1] %2 %3\n")
+        .arg(QString::number(record.timestampMs))
+        .arg(record.direction);
+    
+    if (!record.method.isEmpty()) {
+        shadowEntry += record.method + "\n";
+    } else if (record.statusCode > 0) {
+        shadowEntry += QString("%1 %2\n").arg(QString::number(record.statusCode), record.statusText);
+    }
+    
+    // Append headers
+    for (auto it = record.headers.begin(); it != record.headers.end(); ++it) {
+        shadowEntry += it.key() + ": " + it.value() + "\n";
+    }
+    
+    if (!record.rawBody.isEmpty()) {
+        shadowEntry += "\n" + QString::fromUtf8(record.rawBody) + "\n";
+    }
+    shadowEntry += "----------------------------------------\n";
+    m_signalingShadowLog.append(shadowEntry);
+
     addSignalingToTable(record);
     // Debounce heavy UI updates - don't call them on every single signaling record
     // These will be updated by the periodic timer instead
+}
+
+void RTSPAnalysisPage::onAnomalyDetected(const QString& type, const QString& description)
+{
+    // Step 3: Placeholder for Anomaly Snapshot
 }
 
 void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
@@ -2643,8 +2703,11 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     m_autoScrollBtn->setFixedWidth(110);
     m_autoScrollBtn->setStyleSheet(m_freezeBtn->styleSheet());
 
-    m_packetCountLabel = new QLabel("报文总数: 0", this);
+    m_packetCountLabel = new QLabel("窗口报文: 0", this);
     m_packetCountLabel->setStyleSheet("font-weight: bold; color: #0078d4; font-size: 14px;");
+
+    m_totalGlobalCountLabel = new QLabel("累计总数: 0", this);
+    m_totalGlobalCountLabel->setStyleSheet("font-weight: bold; color: #2E7D32; font-size: 14px; margin-left: 10px;");
 
     QPushButton* exportBtn = new QPushButton("📂 导出 CSV", this);
     exportBtn->setStyleSheet("background: #6c757d; color: white; border: none; padding: 8px 18px; border-radius: 4px; font-weight: bold;");
@@ -2653,6 +2716,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     toolLayout->addWidget(m_freezeBtn);
     toolLayout->addWidget(m_autoScrollBtn);
     toolLayout->addWidget(m_packetCountLabel);
+    toolLayout->addWidget(m_totalGlobalCountLabel);
     toolLayout->addStretch();
     toolLayout->addWidget(exportBtn);
     mainLayout->addWidget(toolBar);
@@ -2695,6 +2759,8 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     m_protocolTree->setHeaderLabel("协议层级详细解析");
     m_protocolTree->setStyleSheet("QTreeWidget { background: white; font-family: 'Consolas'; }");
     m_protocolTree->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_protocolTree->setSelectionMode(QAbstractItemView::ExtendedSelection); // 启用多选
+    m_protocolTree->installEventFilter(this); // 安装过滤器以捕获 Ctrl+C
     vSplitter->addWidget(m_protocolTree);
 
     // HEX 视图
@@ -2786,13 +2852,49 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     auto copySelected = [this, itemTextLine]() {
         if (!m_protocolTree) return;
         QStringList lines;
-        for (auto* it : m_protocolTree->selectedItems()) if (it) lines << itemTextLine(it);
+        // 获取所有选中的条目
+        QList<QTreeWidgetItem*> selected = m_protocolTree->selectedItems();
+        if (selected.isEmpty()) return;
+
+        // 按照树中的视觉顺序排序（可选，但对复制逻辑更友好）
+        // 这里简单处理：直接按选中列表生成
+        for (auto* it : selected) {
+            if (it) lines << itemTextLine(it);
+        }
         QGuiApplication::clipboard()->setText(lines.join("\n"));
     };
-    connect(m_protocolTree, &QWidget::customContextMenuRequested, this, [this, copySelected](const QPoint& pos) {
+
+    auto copyAll = [this, itemTextLine]() {
+        if (!m_protocolTree) return;
+        QStringList lines;
+        
+        // 递归函数遍历整棵树
+        std::function<void(QTreeWidgetItem*)> traverse = [&](QTreeWidgetItem* item) {
+            if (!item) return;
+            lines << itemTextLine(item);
+            for (int i = 0; i < item->childCount(); ++i) {
+                traverse(item->child(i));
+            }
+        };
+
+        for (int i = 0; i < m_protocolTree->topLevelItemCount(); ++i) {
+            traverse(m_protocolTree->topLevelItem(i));
+        }
+        
+        if (!lines.isEmpty()) {
+            QGuiApplication::clipboard()->setText(lines.join("\n"));
+        }
+    };
+
+    connect(m_protocolTree, &QWidget::customContextMenuRequested, this, [this, copySelected, copyAll](const QPoint& pos) {
         QMenu menu(m_protocolTree);
-        menu.addAction("复制选中行", this, copySelected);
-        menu.exec(m_protocolTree->viewport()->mapToGlobal(pos));
+        QAction* actCopy = menu.addAction("复制选中行");
+        QAction* actCopyAll = menu.addAction("全选并复制全部");
+        
+        connect(actCopy, &QAction::triggered, copySelected);
+        connect(actCopyAll, &QAction::triggered, copyAll);
+        
+        menu.exec(m_protocolTree->mapToGlobal(pos));
     });
 
     if (m_freezeBtn) {
@@ -3080,6 +3182,24 @@ bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)
                 QStringList text; text << "No.\tTime\tSource\tDestination\tProtocol\tLength\tInfo";
                 for (const auto& idx : rows) text << m_expertModel->getRowText(idx.row());
                 QGuiApplication::clipboard()->setText(text.join("\n"));
+                return true;
+            }
+            if (watched == m_protocolTree && keyEvent->key() == Qt::Key_C) {
+                QList<QTreeWidgetItem*> selected = m_protocolTree->selectedItems();
+                if (selected.isEmpty()) return false;
+
+                auto treeItemDepth = [](QTreeWidgetItem* item) -> int {
+                    int d = 0; while (item && item->parent()) { ++d; item = item->parent(); } return d;
+                };
+                auto itemTextLine = [&](QTreeWidgetItem* item) -> QString {
+                    return QString(treeItemDepth(item) * 2, ' ') + item->text(0);
+                };
+
+                QStringList lines;
+                for (auto* it : selected) {
+                    if (it) lines << itemTextLine(it);
+                }
+                QGuiApplication::clipboard()->setText(lines.join("\n"));
                 return true;
             }
             QTableWidget* table = qobject_cast<QTableWidget*>(watched);

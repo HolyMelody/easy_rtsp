@@ -84,6 +84,8 @@ private:
     bool m_frozen = false;
     int m_frozenRowCount = -1;   // 冻结时锁定的行数，-1 表示动态
     int m_frozenOffset = -1;     // 冻结时锁定的偏移
+    QVector<PacketSummary> m_frozenDataCache; // 冻结数据物理快照
+    QVector<int> m_frozenFilteredIndices;    // 冻结筛选索引快照
     int m_lastVisibleCount = 0;
 
     // Filter state
