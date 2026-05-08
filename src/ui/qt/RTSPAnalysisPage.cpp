@@ -1096,7 +1096,29 @@ void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 
 void RTSPAnalysisPage::onAnomalyDetected(const QString& type, const QString& description)
 {
-    // Step 3: Placeholder for Anomaly Snapshot
+    // Step 3: Anomaly Snapshot
+    QString timestamp = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss.zzz");
+    QString snapshot = QString("### [异常快照] %1\n- **类型**: %2\n- **描述**: %3\n- **最近报文切片 (Expert Logic)**:\n").arg(timestamp, type, description);
+    
+    if (m_expertModel && m_packetManager) {
+        int total = m_expertModel->rowCount();
+        int count = 0;
+        // 抓取最后 5 条报文摘要
+        for (int i = total - 1; i >= 0 && count < 5; --i) {
+            snapshot += QString("  - Frame %1\n").arg(m_expertModel->getRowText(i));
+            count++;
+        }
+    }
+    snapshot += "\n";
+    m_anomalySnapshots.append(snapshot);
+    
+    // 如果快照过多，保留最近 20 条
+    if (m_anomalySnapshots.size() > 20) {
+        m_anomalySnapshots.removeFirst();
+    }
+
+    // 原有逻辑：显示在状态栏
+    m_statusLabel->setText(QString("⚠️ %1: %2").arg(type, description));
 }
 
 void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
@@ -1590,11 +1612,27 @@ void RTSPAnalysisPage::onExportMarkdown()
         expertPackets
     );
 
+    // [Step 4] 追加影子报告集成数据 (信令全量 + 异常快照)
+    mdContent += "\n\n## --- 影子报告 (Shadow Diagnostic Evidence) ---\n";
+    mdContent += "> 此章节包含未经过滤的底层证据，用于深度回溯分析。\n\n";
+
+    if (!m_signalingShadowLog.isEmpty()) {
+        mdContent += "### 1. 全量信令影子日志 (RAW Signaling Log)\n";
+        mdContent += "```text\n" + m_signalingShadowLog + "```\n\n";
+    }
+
+    if (!m_anomalySnapshots.isEmpty()) {
+        mdContent += "### 2. 异常现场快照 (Anomaly Snapshots)\n";
+        for (const QString& snapshot : m_anomalySnapshots) {
+            mdContent += snapshot;
+        }
+    }
+
     QFile file(filePath);
     if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         file.write(mdContent.toUtf8());
         file.close();
-        ModernMessageDialog::showInfo(this, "导出成功", "分析报告已保存至:\n" + filePath);
+        ModernMessageDialog::showInfo(this, "导出成功", "分析报告已保存至:\n" + filePath + "\n\n已集成影子诊断证据。");
     }
 }
 
