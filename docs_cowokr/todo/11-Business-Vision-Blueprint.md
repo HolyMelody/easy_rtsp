@@ -17,9 +17,13 @@
 
 #### 阶段 2：微观：GOP 联动丢包密度条 (Micro Strip) - [可验证点：花屏帧与红块对齐]
 1. **建立映射表**：在 `PacketIndexManager` 中建立 `FrameNo -> List<SequenceNo>` 的倒排索引。
-2. **开发 LossStripDelegate**：在 GOP 树条目中绘制 100px 宽的 Canvas。
-3. **亚像素绘制**：将一帧内的报文按比例映射。深绿为正常，亮红为丢失。
-4. **验证逻辑**：对比视频预览区域的“花屏时刻”与 GOP 树上的“红点”是否完全同步。
+2. **样式保留原则**：严格保留原有 Apple Style 的体积比例柱状图，不改变其配色和交互逻辑。
+3. **语义化诊断行 (New UI Perspective)**：
+   - 在 GOP Bar 下方新增独立的一行 **“网络健康状态带 (Network Health Ribbon)”**。
+   - **定性标识**：健康帧显示平滑浅绿，异常帧显示亮红。
+   - **文字标签**：在红块内直接标注 `[丢 N 包]`，解决单纯像素噪点“看不懂”的问题。
+   - **视觉警示三角**：在丢包位置绘制向上指的红色警示三角，建立底层网络丢包与上层视频帧损坏的物理视觉关联。
+4. **验证逻辑**：对比视频预览区域的“花屏时刻”与诊断行上的“红块/文字标签”是否完全同步。
 
 #### 阶段 3：宏观：RTP 全景拓扑矩阵 (Macro Matrix View) - [可验证点：模式识别结论]
 1. **全量像素映射**：开发独立视图，按 `X = seq % 100`, `Y = seq / 100` 渲染数万个报文的生存状态。
@@ -54,3 +58,28 @@
 ## 4. 报告形态升级
 - **结构化导出**：MD +（可选）JSON 两种形式。
 - **多会话对比**：同一份报告中按 URL 分章节，并提供横向对比摘要。
+
+## 5. 调试与修复记录 (2026-05-09)
+
+### A. 核心编译故障修复 (Compilation Fixed)
+- **问题现象**：编译器报大量 `C2597` (illegal reference to non-static member) 错误，指向 `proceedWithPlay` 函数内的成员变量。
+- **根本原因**：**头文件与实现文件签名不匹配**。`RTSPAnalysisPage.h` 声明为 1 个参数，而 `.cpp` 定义为 2 个参数。MSVC 因此误将 2 参数版本识别为类外部的“自由函数”，导致其无法访问 `this` 指针。
+- **修复方法**：同步 `RTSPAnalysisPage.h` 的声明，增加 `selectedIface` 参数：`void proceedWithPlay(const QString& url, const QString& selectedIface = "AUTO");`。
+- **验证结果**：项目已成功通过编译并完成链接，`RTSPAnalyzer.exe` 正常生成。
+
+### B. 探针详情显示修复 (Packet Detail Fix)
+- **问题现象**：Expert 列表中所有包均显示“探针未返回详情 (⚠️ 探针未返回详情)”。
+- **根本原因**：前端开启了 `setForceOverwriteSequence(true)`。这导致报文在 UI 显示时的序号被重写，而探针后端查询详情（`GET_DETAIL`）依赖捕获时的原始 `frameNumber`。序号不一致导致后端索引查询不到。
+- **修复方法**：在分析启动逻辑（`onPlayClicked` 和 `proceedWithPlay`）中强制设置 `m_packetManager->setForceOverwriteSequence(false)`。
+- **验证结果**：前后端序号恢复对齐，点击报文可正确触发详情解析，协议树显示正常。
+
+### C. 网卡选择透传优化 (Interface Selection)
+- **问题现象**：用户在 UI 选择特定的网卡（如 WLAN），但日志仍显示 `Interface: AUTO`。
+- **根本原因**：`onPlayClicked` 在执行“强力清理”的异步路径（`QTimer::singleShot`）时，未将提取到的 `iface` 变量捕获并传递给 `proceedWithPlay`。
+- **修复方法**：重构了 `onPlayClicked` 的 Lambda 闭包，确保 `iface` 参数能正确透传至 `proceedWithPlay` 并最终下发给 `sendStartCapture`。
+- **验证结果**：日志正确反映用户手动选择的物理网卡名（如 `[CMD] 探针抓包启动: 网卡=WLAN`）。
+
+### D. 探针超时警告压制 (Timeout Warning Throttling)
+- **问题现象**：探针未产生数据时，UI 频繁出现 `TIMEOUT` 警告且无法回退。
+- **修复方法**：增加了 2000ms 的警告节流逻辑，并确保在探针断开连接时立即重置 `m_useBackendTruth` 标志。
+- **验证结果**：警告信息不再刷屏，断开连接后状态恢复正常。
