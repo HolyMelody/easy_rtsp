@@ -83,3 +83,14 @@
 - **问题现象**：探针未产生数据时，UI 频繁出现 `TIMEOUT` 警告且无法回退。
 - **修复方法**：增加了 2000ms 的警告节流逻辑，并确保在探针断开连接时立即重置 `m_useBackendTruth` 标志。
 - **验证结果**：警告信息不再刷屏，断开连接后状态恢复正常。
+
+---
+
+## 6. 当前待办 (Urgent Pending)
+
+### A. 探针数据空洞排查 (Probe Data Gap)
+- **状态**：**调查中 (Critical)**
+- **关联文档**：`@[docs_cowokr/todo/12-Probe-Timeout-Diagnosis-Report.md]`
+- **目标**：解决探针虽然连接成功但无报文回调导致频繁触发 `Shadow Signal` 回退的问题。
+- **排查重点**：网卡 `AUTO` 锁定逻辑、Npcap 权限以及后端抓包进程的生命周期管理。
+
