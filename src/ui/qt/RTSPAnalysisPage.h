@@ -113,6 +113,7 @@ private:
 class RTSPAnalysisPage : public QWidget
 {
     Q_OBJECT
+    friend class GopBarWidget; // [NEW] 允许 GOP 密度条访问内部管理器进行高效渲染
 
 public:
     explicit RTSPAnalysisPage(QWidget* parent = nullptr);
@@ -120,8 +121,10 @@ public:
 
     void startWithUrl(const QString& url);
 
-    void proceedWithPlay(const QString& url);
+    void proceedWithPlay(const QString& url, const QString& selectedIface = "AUTO");
     void reconnectProbeSignals();
+
+    PacketIndexManager* packetManager() const { return m_packetManager; } // [NEW] 公有访问器
 
 private slots:
     void onPlayClicked();
@@ -284,6 +287,7 @@ private:
     
     // Control bar
     QLineEdit* m_urlInput;
+    class QComboBox* m_interfaceCombo; // [NEW] 首页网卡选择
     QPushButton* m_playButton;
     QPushButton* m_pauseButton;
     QPushButton* m_exportJsonButton;
