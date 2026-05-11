@@ -71,7 +71,22 @@ Successfully connected to external probe.
 - **类型匹配修复**：修复了 `pps` 字段在前端解析为 `qint64` 而后端发送 `double` 导致的流错位问题。
 - **字段顺序对齐**：统一了前后端 `PacketSummary` 和 `ProbeSummary` 的序列化顺序。
 
-## 6. 验证结论 (Verification)
-- **连接状态**：前端稳定显示“已连接”，不再频繁触发超时回退。
-- **报文流**：深度诊断列表可实时刷新后端捕获的 `PACKET_INDEX` 报文。
-- **协议树**：点击报文行可正确从后端拉取 JSON 详情并渲染为协议分层树，且具备缓存加速能力。
+## 7. 丢包可视化改进计划 (Loss Visualization Plan)
+
+为了更直观地体现 30% 等高丢包率对业务的影响，计划实施以下视觉强化措施：
+
+### A. 语义化诊断行 (Network Health Ribbon)
+- **视觉带状图**：在 GOP Bar 下方新增独立的一行“网络健康状态带”。
+- **定性染色**：
+    - **浅绿色**：完整接收的帧。
+    - **亮红色**：存在丢包或损坏的帧。
+- **文字标签**：在红块内直接标注 `[丢 N 包]`，解决单纯像素点“看不懂”的问题。
+- **警示三角**：在丢包位置绘制向上指的红色警示三角，建立底层网络丢包与上层视频帧损坏的物理视觉关联。
+
+### B. 协议层级深度标注
+- **RTP 头部增强**：在协议树详情中，显式标注序列号跳变：`Sequence Number: 1234 (Expected: 1230, Missing: 4)`。
+- **载荷完整性警告**：对于 FU-A 等分片报文，若检测到分片缺失，在协议树顶部增加 `[⚠️ Incomplete Frame: Slice data truncated due to loss]`。
+
+### C. 业务影响推断
+- **花屏风险预测**：若丢失关键 I 帧分片，前端通过气泡或图标提示 `[CRITICAL] I-Frame packet loss detected! Expected video artifacting`。
+- **同步验证**：对比视频预览区域的“花屏时刻”与诊断行上的“红块/标签”是否完全同步。
