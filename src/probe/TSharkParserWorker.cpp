@@ -1,4 +1,4 @@
-#include "TSharkParserWorker.h"
+﻿#include "TSharkParserWorker.h"
 #include "engine/NALUParser.h"
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -11,22 +11,20 @@ TSharkParserWorker::TSharkParserWorker(QObject* parent) : QObject(parent) {}
 void TSharkParserWorker::processData(const QByteArray& data) {
     m_lineBuffer.append(data);
 
-    // --- [NEW] 流中断超时检查 ---
+    // --- [NEW] 娴佷腑鏂秴鏃舵鏌?---
     static qint64 lastCheckTime = 0;
     qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (now - lastCheckTime > 500) {
         lastCheckTime = now;
         for (auto it = m_rtpStates.begin(); it != m_rtpStates.end(); ++it) {
-            // 如果 1s 没收到包，且之前是活跃的
+            // 濡傛灉 1s 娌℃敹鍒板寘锛屼笖涔嬪墠鏄椿璺冪殑
             if (it.value().initialized && (now - it.value().lastActiveTime > 1000)) {
                 TSharkPacket timeoutPkt;
-                timeoutPkt.frameNumber = -1; // 虚拟包
-                timeoutPkt.protocol = "RTP";
+                timeoutPkt.frameNumber = -1; // 铏氭嫙鍖?                timeoutPkt.protocol = "RTP";
                 timeoutPkt.isLoss = true;
                 timeoutPkt.info = QString("[TIMEOUT] SSRC %1 active stream lost").arg(QString::number(it.key(), 16));
                 emit packetParsed(timeoutPkt);
-                it.value().initialized = false; // 重置状态，等待重新激活
-            }
+                it.value().initialized = false; // 閲嶇疆鐘舵€侊紝绛夊緟閲嶆柊婵€娲?            }
         }
     }
     // -------------------------
@@ -98,7 +96,7 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
     pkt.relativeTime = findField("frame", "frame_frame_time_relative", "frame_time_relative").toDouble();
     
     // Protocol: extract highest-level protocol from the colon-separated stack
-    // e.g. "eth:ethertype:ip:tcp:rtp" → "RTP", "eth:ethertype:ip:tcp:rtsp" → "RTSP"
+    // e.g. "eth:ethertype:ip:tcp:rtp" 鈫?"RTP", "eth:ethertype:ip:tcp:rtsp" 鈫?"RTSP"
     QString protoStack = findField("frame", "frame_frame_protocols", "frame_protocols");
     if (!protoStack.isEmpty()) {
         QStringList parts = protoStack.split(":");
@@ -144,7 +142,7 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
                 if (payload.size() > offset) {
                     uint8_t firstByte = (uint8_t)payload[offset];
                     if ((firstByte & 0x1F) == 7) { // NAL Type 7 = SPS
-                        pkt.info = "[✨SPS] " + pkt.info;
+                        pkt.info = "[鉁⊿PS] " + pkt.info;
                         // Trigger SPS deep parse
                         MediaStreamInfo spsInfo = NALUParser::parseSPS(payload.mid(offset));
                         if (spsInfo.width > 0) {
@@ -166,12 +164,12 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
                 if (actual != expected) {
                     int16_t diff = (int16_t)(actual - expected);
                     
-                    // 1. 乱序判定: 序号回退在 100 以内 (int16 负数)
+                    // 1. 涔卞簭鍒ゅ畾: 搴忓彿鍥為€€鍦?100 浠ュ唴 (int16 璐熸暟)
                     if (diff < 0 && diff > -100) {
                         pkt.isDisorder = true;
                         pkt.info += QString(" [Disorder: expect %1, got %2]").arg(expected).arg(actual);
                     } 
-                    // 2. 丢包判定: 序号跳跃在正向范围内
+                    // 2. 涓㈠寘鍒ゅ畾: 搴忓彿璺宠穬鍦ㄦ鍚戣寖鍥村唴
                     else if (diff > 0) {
                         pkt.isLoss = true;
                         int missing = diff;
@@ -179,7 +177,7 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
                         qDebug() << "[PROBE] RTP Loss Detected: SSRC=" << QString::number(pkt.rtpSsrc, 16) 
                                  << "expected=" << expected << "actual=" << actual << "missing=" << missing;
                     }
-                    // 3. 大范围跳跃判定 (可能是流重启或严重丢包)
+                    // 3. 澶ц寖鍥磋烦璺冨垽瀹?(鍙兘鏄祦閲嶅惎鎴栦弗閲嶄涪鍖?
                     else if (diff <= -100 || diff > 1000) {
                         pkt.isLoss = true;
                         pkt.info += " [Stream Gap/Reset]";
@@ -218,7 +216,7 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
             QString flags = getFirst(tcpObj.value("tcp_tcp_flags_str"));
             QString seq = getFirst(tcpObj.value("tcp_tcp_seq"));
             if (!srcPort.isEmpty() && !dstPort.isEmpty()) {
-                infoParts << QString("%1 → %2").arg(srcPort, dstPort);
+                infoParts << QString("%1 鈫?%2").arg(srcPort, dstPort);
             }
             if (!flags.isEmpty()) infoParts << flags;
             if (infoParts.isEmpty() && !seq.isEmpty()) infoParts << ("Seq=" + seq);

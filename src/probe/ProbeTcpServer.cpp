@@ -1,4 +1,4 @@
-#include "ProbeTcpServer.h"
+﻿#include "ProbeTcpServer.h"
 #include "CaptureContext.h"
 #include <QDataStream>
 
@@ -126,11 +126,11 @@ void ProbeTcpServer::sendResponse(QTcpSocket* socket, protocol::MessageType type
     out << payloadSize;
     out << static_cast<uint32_t>(type);
 
+    // 鍚堝苟涓轰竴娆?write()锛岄伩鍏?TCP 鍒嗗寘
+    block.append(payload);
+
     auto sendToSocket = [&](QTcpSocket* s) {
         s->write(block);
-        if (!payload.isEmpty()) {
-            s->write(payload);
-        }
         s->flush();
     };
 

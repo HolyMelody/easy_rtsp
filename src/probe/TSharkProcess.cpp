@@ -1,4 +1,4 @@
-#include "TSharkProcess.h"
+﻿#include "TSharkProcess.h"
 #include "TSharkParserWorker.h"
 #include <QDebug>
 #include <QFileInfo>
@@ -19,8 +19,11 @@ TSharkProcess::TSharkProcess(QObject* parent)
     // If tshark is not in PATH, try the common Wireshark install location.
     if (QStandardPaths::findExecutable(m_tsharkPath).isEmpty()) {
         const QString wiresharkTshark = QStringLiteral("C:/Program Files/Wireshark/tshark.exe");
+        const QString wiresharkTsharkX86 = QStringLiteral("C:/Program Files (x86)/Wireshark/tshark.exe");
         if (QFileInfo::exists(wiresharkTshark)) {
             m_tsharkPath = wiresharkTshark;
+        } else if (QFileInfo::exists(wiresharkTsharkX86)) {
+            m_tsharkPath = wiresharkTsharkX86;
         }
     }
 
@@ -33,8 +36,7 @@ TSharkProcess::TSharkProcess(QObject* parent)
     
     // Connect worker's parsed packet signal
     connect(m_worker, &TSharkParserWorker::packetParsed, this, [this](const TSharkPacket& pkt) {
-        // 强制启用批处理，除非显式禁用。在高码率 RTSP 场景下，不批处理会导致主线程信号阻塞。
-        bool batchEnabled = qApp->property("expert.batch.enabled").isValid() ? 
+        // 寮哄埗鍚敤鎵瑰鐞嗭紝闄ら潪鏄惧紡绂佺敤銆傚湪楂樼爜鐜?RTSP 鍦烘櫙涓嬶紝涓嶆壒澶勭悊浼氬鑷翠富绾跨▼淇″彿闃诲銆?        bool batchEnabled = qApp->property("expert.batch.enabled").isValid() ? 
                            qApp->property("expert.batch.enabled").toBool() : true;
                            
         if (batchEnabled) {
@@ -60,7 +62,7 @@ TSharkProcess::TSharkProcess(QObject* parent)
 
     // Phase 1 Batching Setup
     int interval = qApp->property("expert.batch.interval_ms").toInt();
-    if (interval <= 0) interval = 50; // 默认 50ms 刷新一次，平衡实时性和 UI 负载
+    if (interval <= 0) interval = 50; // 榛樿 50ms 鍒锋柊涓€娆★紝骞宠　瀹炴椂鎬у拰 UI 璐熻浇
     m_batchTimer.setInterval(interval);
     m_batchTimer.setTimerType(Qt::CoarseTimer);
     connect(&m_batchTimer, &QTimer::timeout, this, &TSharkProcess::flushPending);
@@ -224,7 +226,7 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
             quint32 mask   = entry.netmask().toIPv4Address();
 
             if ((local & mask) == (target & mask)) {
-                // Same subnet → try to match by MAC address against cached tshark -D list
+                // Same subnet 鈫?try to match by MAC address against cached tshark -D list
                 QString mac = iface.hardwareAddress().toLower().remove(':').remove('-');
                 // Also try the raw name as GUID
                 QString rawName = iface.name().toLower();
@@ -256,12 +258,12 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
                 if (listProc.waitForStarted() && listProc.waitForFinished(5000)) {
                     QString output = QString::fromLocal8Bit(listProc.readAllStandardOutput());
                     QString humanName = iface.humanReadableName();
-                    // Some Windows systems use "Ethernet" vs "以太网", "WLAN" vs "无线网络" etc.
+                    // Some Windows systems use "Ethernet" vs "浠ュお缃?, "WLAN" vs "鏃犵嚎缃戠粶" etc.
                     for (const QString& line : output.split('\n')) {
                         if (line.contains(humanName, Qt::CaseInsensitive) || 
-                            (humanName.contains("以太网") && line.contains("Ethernet", Qt::CaseInsensitive)) ||
-                            (humanName.contains("WLAN") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive) || line.contains("无线", Qt::CaseInsensitive))) ||
-                            (humanName.contains("无线") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive)))) {
+                            (humanName.contains("浠ュお缃?) && line.contains("Ethernet", Qt::CaseInsensitive)) ||
+                            (humanName.contains("WLAN") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive) || line.contains("鏃犵嚎", Qt::CaseInsensitive))) ||
+                            (humanName.contains("鏃犵嚎") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive)))) {
                             int dotPos = line.trimmed().indexOf('.');
                             if (dotPos > 0) {
                                 QString idx = line.trimmed().left(dotPos).trimmed();

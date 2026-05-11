@@ -1,4 +1,4 @@
-#ifndef PROBE_HUB_PROTOCOL_H
+﻿#ifndef PROBE_HUB_PROTOCOL_H
 #define PROBE_HUB_PROTOCOL_H
 
 #include <cstdint>

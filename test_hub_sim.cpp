@@ -1,4 +1,4 @@
-#include <QCoreApplication>
+﻿#include <QCoreApplication>
 #include <QTcpSocket>
 #include <QDataStream>
 #include <QTimer>

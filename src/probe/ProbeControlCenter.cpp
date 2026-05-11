@@ -1,4 +1,4 @@
-#include "ProbeControlCenter.h"
+﻿#include "ProbeControlCenter.h"
 #include <QDebug>
 #include <QDataStream>
 #include <QTimer>
@@ -40,8 +40,6 @@ ProbeControlCenter::ProbeControlCenter(QObject* parent)
     connect(m_summaryTimer, &QTimer::timeout, this, &ProbeControlCenter::onSummaryTimerTimeout);
 
     // Setup health check timer (5s)
-
-    // Setup health check timer (5s)
     m_healthTimer->setInterval(5000);
     connect(m_healthTimer, &QTimer::timeout, this, &ProbeControlCenter::checkClientHealth);
     m_healthTimer->start();
@@ -68,14 +66,14 @@ void ProbeControlCenter::onSummaryTimerTimeout() {
         QDataStream out(&data, QIODevice::WriteOnly);
         out.setVersion(QDataStream::Qt_6_0);
         
-        // 协议占比统计（基于最近 1000 个包或 Context 的统计）
+        // 鍗忚鍗犳瘮缁熻锛堝熀浜庢渶杩?1000 涓寘鎴?Context 鐨勭粺璁★級
         QMap<QString, double> protoDist;
         auto recent = ctx->recentPackets();
         if (!recent.isEmpty()) {
             for (const auto& p : recent) {
                 protoDist[p.protocol] = protoDist.value(p.protocol, 0.0) + 1.0;
             }
-            // 归一化为百分比
+            // 褰掍竴鍖栦负鐧惧垎姣?
             for (auto it = protoDist.begin(); it != protoDist.end(); ++it) {
                 it.value() = (it.value() / recent.size()) * 100.0;
             }
@@ -134,10 +132,10 @@ uint64_t ProbeControlCenter::getMemoryUsage() {
 }
 
 void ProbeControlCenter::updateLoadFactor() {
-    // 简单的负载估算：结合 CPU 使用率和活跃客户端数量
+    // 绠€鍗曠殑璐熻浇浼扮畻锛氱粨鍚?CPU 浣跨敤鐜囧拰娲昏穬瀹㈡埛绔暟閲?
     int load = static_cast<int>(m_currentCpu);
     
-    // 如果有多个客户端同时抓包，负载加权
+    // 濡傛灉鏈夊涓鎴风鍚屾椂鎶撳寘锛岃礋杞藉姞鏉?
     if (m_clientContexts.size() > 1) {
         load += (m_clientContexts.size() - 1) * 10;
     }
@@ -182,7 +180,7 @@ void ProbeControlCenter::pushMediaInfo(CaptureContext* ctx, const QByteArray& sp
             << QString::number(avctx->level)      // level
             << QMap<QString, QString>();           // extra (placeholder)
 
-        // 找到对应的 Socket 发送
+        // 鎵惧埌瀵瑰簲鐨?Socket 鍙戦€?
         for (auto it = m_clientContexts.begin(); it != m_clientContexts.end(); ++it) {
             if (it.value() == ctx) {
                 sendFrame(it.key(), protocol::MessageType::MEDIA_INFO, data);
@@ -232,7 +230,7 @@ bool ProbeControlCenter::startServer(quint16 port) {
     }
     qInfo() << "Probe Server started on port" << port;
 
-    // 启动高性能 TCP 推送服务（默认端口 9998）
+    // 鍚姩楂樻€ц兘 TCP 鎺ㄩ€佹湇鍔★紙榛樿绔彛 9998锛?
     m_tcpServer->start(port - 1);
 
     m_summaryTimer->start();
@@ -272,6 +270,7 @@ void ProbeControlCenter::onClientDisconnected() {
 void ProbeControlCenter::onReadyRead() {
     QTcpSocket* client = qobject_cast<QTcpSocket*>(sender());
     if (!client) return;
+    if (client->state() != QAbstractSocket::ConnectedState) return;
 
     // Support both Binary Frame and QDataStream (Hub uses QDataStream)
     while (client->bytesAvailable() > 0) {
@@ -281,13 +280,20 @@ void ProbeControlCenter::onReadyRead() {
         client->peek(reinterpret_cast<char*>(&firstWord), 4);
         firstWord = qFromBigEndian(firstWord); // QDataStream uses BigEndian for size
 
+        // Sanity check: reject absurdly large sizes (likely corrupted stream)
+        if (firstWord > 10 * 1024 * 1024) { // > 10MB is unreasonable for a single message
+            qWarning() << "[PROBE] Suspicious message size:" << firstWord << "- clearing buffer";
+            client->readAll();
+            break;
+        }
+
         // 1. Check if it's our Binary Frame (MAGIC_NUM)
         if (firstWord == protocol::MAGIC_NUM) {
             if (client->bytesAvailable() < sizeof(protocol::FrameHeader)) break;
             
             protocol::FrameHeader header;
             client->peek(reinterpret_cast<char*>(&header), sizeof(header));
-            if (client->bytesAvailable() < header.length) break;
+            if (client->bytesAvailable() < (qint64)header.length) break;
 
             QByteArray frame = client->read(header.length);
             QByteArray payload = frame.mid(sizeof(protocol::FrameHeader));
@@ -296,10 +302,8 @@ void ProbeControlCenter::onReadyRead() {
         }
 
         // 2. Check if it's Hub's QDataStream (Size + Type + Payload)
-        // Hub's ProbeClient.cpp: out << (quint32)size << (quint32)type;
-        // The size in Hub is (block.size() - sizeof(quint32)), which means payload + type size
         uint32_t totalSize = firstWord; 
-        if (client->bytesAvailable() < totalSize + 4) break;
+        if (client->bytesAvailable() < (qint64)(totalSize + 4)) break;
 
         // Use QDataStream consistently - do NOT mix with client->read()
         QDataStream in(client);
@@ -310,6 +314,8 @@ void ProbeControlCenter::onReadyRead() {
         
         quint32 type;
         in >> type;
+        
+        qInfo() << "[PROBE] onReadyRead: size=" << size << "type=" << type << "bytesAvailable=" << client->bytesAvailable();
         
         QByteArray payload;
         if (totalSize > 4) {
@@ -337,77 +343,103 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             qInfo() << "Hub subscribed to diagnosis";
             m_lastHeartbeat[client] = QDateTime::currentMSecsSinceEpoch();
             
-            // 立即回传一个欢迎心跳，确认链路已激活
-            sendFrame(client, protocol::MessageType::HEARTBEAT_ACK, "Diagnosis link activated. Waiting for data...");
+            // 绔嬪嵆鍥炰紶涓€涓杩庡績璺筹紝纭閾捐矾宸叉縺娲?
+            sendFrame(client, protocol::MessageType::HEARTBEAT_ACK, 
+                QString("Diagnosis link activated. Waiting for data...").toUtf8());
 
             // If there are already active capture contexts, push current indices to new subscriber
-            for (auto ctx : m_clientContexts.values()) {
-                // Send some recent packets to the new subscriber
-                for (const auto& pkt : ctx->recentPackets()) {
-                    QByteArray data;
-                    QDataStream out(&data, QIODevice::WriteOnly);
-                    out.setVersion(QDataStream::Qt_6_0);
-                    
-                    // Use unified PacketSummary serialization
-                    // Hub's PacketSummary expects: frameNumber, timestamp, srcIp, dstIp, protocol, length, info
-                    out << (quint64)pkt.frameNumber;
-                    out << (double)pkt.relativeTime;
-                    out << pkt.source;
-                    out << pkt.destination;
-                    out << pkt.protocol;
-                    out << (quint32)pkt.length;
-                    out << pkt.info;
-                    
-                    sendFrame(client, protocol::MessageType::PACKET_INDEX, data);
+            // IMPORTANT: Skip if client is no longer connected to avoid crash
+            if (client->state() == QAbstractSocket::ConnectedState) {
+                for (auto ctx : m_clientContexts.values()) {
+                    if (!ctx) continue;
+                    // Send some recent packets to the new subscriber
+                    for (const auto& pkt : ctx->recentPackets()) {
+                        QByteArray data;
+                        QDataStream out(&data, QIODevice::WriteOnly);
+                        out.setVersion(QDataStream::Qt_6_0);
+                        
+                        // Use unified PacketSummary serialization
+                        out << (quint64)pkt.frameNumber;
+                        out << (double)pkt.relativeTime;
+                        out << pkt.source;
+                        out << pkt.destination;
+                        out << pkt.protocol;
+                        out << (quint32)pkt.length;
+                        out << pkt.info;
+                        
+                        sendFrame(client, protocol::MessageType::PACKET_INDEX, data);
+                    }
                 }
             }
             break;
         }
         case protocol::MessageType::START_CAPTURE: {
-            // 后端解析逻辑同步更新：读取 UrlLen，然后读取原始字节
+            // Hub payload: [UrlLen(4B)] [UrlBytes...] [IfaceLen(4B)] [IfaceBytes...]
             QDataStream payloadIn(payload);
             payloadIn.setVersion(QDataStream::Qt_6_0);
-            
+
             quint32 urlLen = 0;
             payloadIn >> urlLen;
-            
+
             QByteArray urlBytes;
             urlBytes.resize(urlLen);
             payloadIn.readRawData(urlBytes.data(), urlLen);
             QString url = QString::fromUtf8(urlBytes);
-            
-            qInfo() << "[PROBE] Received START_CAPTURE for URL:" << url << "urlLen:" << urlLen;
-            
+
+            quint32 ifaceLen = 0;
+            if (!payloadIn.atEnd()) {
+                payloadIn >> ifaceLen;
+            }
+            QByteArray ifaceBytes;
+            if (ifaceLen > 0) {
+                ifaceBytes.resize(ifaceLen);
+                payloadIn.readRawData(ifaceBytes.data(), ifaceLen);
+            }
+            QString requestedIface = QString::fromUtf8(ifaceBytes).trimmed();
+
+            qInfo() << "[PROBE] Received START_CAPTURE for URL:" << url
+                    << "urlLen:" << urlLen
+                    << "requestedIface:" << (requestedIface.isEmpty() ? "AUTO" : requestedIface);
+
             if (m_clientContexts.contains(client)) {
                 m_clientContexts[client]->stop();
                 m_clientContexts[client]->deleteLater();
             }
-            
+
             CaptureContext* ctx = new CaptureContext(url, this);
             m_clientContexts[client] = ctx;
-            
-            // 改进：探测网卡。若失败则 Fallback 到 "1"
-            QString hostIp = "127.0.0.1";
-            QUrl qurl(url);
-            if (qurl.isValid() && !qurl.host().isEmpty()) {
-                hostIp = qurl.host();
-            }
-            
-            QString targetInterface = ctx->tshark()->detectInterfaceForHost(hostIp);
-            if (targetInterface.isEmpty()) {
-                targetInterface = "1"; // Fallback to first interface
-                qWarning() << "[HUB] Interface detection failed for" << hostIp << ", falling back to index 1";
-                // 通知前端网卡探测失败
-                sendFrame(client, protocol::MessageType::HEARTBEAT_ACK, 
-                    QString("Interface detection failed for %1, falling back to default").arg(hostIp).toUtf8());
+            qInfo() << "[PROBE] Created CaptureContext for" << url << "interface:" << (requestedIface.isEmpty() ? "AUTO" : requestedIface);
+
+            QString targetInterface;
+            if (!requestedIface.isEmpty() && requestedIface.compare("AUTO", Qt::CaseInsensitive) != 0) {
+                targetInterface = requestedIface;
+                sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
+                          QString("Using user-selected interface: %1").arg(targetInterface).toUtf8());
             } else {
-                qInfo() << "[HUB] Auto-detected interface" << targetInterface << "for host" << hostIp;
-                // 通知前端网卡探测成功
-                sendFrame(client, protocol::MessageType::HEARTBEAT_ACK, 
-                    QString("Auto-detected interface %1 for host %2").arg(targetInterface).arg(hostIp).toUtf8());
+                QString hostIp = "127.0.0.1";
+                QUrl qurl(url);
+                if (qurl.isValid() && !qurl.host().isEmpty()) {
+                    hostIp = qurl.host();
+                }
+
+                targetInterface = ctx->tshark()->detectInterfaceForHost(hostIp);
+                if (targetInterface.isEmpty()) {
+                    targetInterface = "1";
+                    qWarning() << "[PROBE] Interface detection failed for" << hostIp << ", falling back to index 1";
+                    sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
+                              QString("Interface detection failed for %1, falling back to index 1").arg(hostIp).toUtf8());
+                } else {
+                    qInfo() << "[PROBE] Auto-detected interface" << targetInterface << "for host" << hostIp;
+                    sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
+                              QString("Auto-detected interface %1 for host %2").arg(targetInterface).arg(hostIp).toUtf8());
+                }
             }
-            
-            ctx->start(targetInterface);
+
+            const bool ok = ctx->start(targetInterface);
+            if (!ok) {
+                sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
+                          QString("ERROR: Failed to start capture. Check tshark installation/permissions/interface=%1").arg(targetInterface).toUtf8());
+            }
             break;
         }
         case protocol::MessageType::STOP_CAPTURE:
@@ -427,20 +459,24 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             }
             break;
         case protocol::MessageType::GET_DETAIL: {
-            // Hub sends frameId via QDataStream, must parse the same way
             QDataStream payloadIn(payload);
             payloadIn.setVersion(QDataStream::Qt_6_0);
             quint64 frameId = 0;
             payloadIn >> frameId;
+            qInfo() << "[PROBE] GET_DETAIL request for frame:" << frameId;
+            QByteArray rawDetail;
             if (frameId > 0 && m_clientContexts.contains(client)) {
-                QByteArray rawDetail = m_clientContexts[client]->getPacketDetail(frameId);
-                // Hub expects QDataStream: frameNum(quint64) + json(QString)
-                QByteArray data;
-                QDataStream out(&data, QIODevice::WriteOnly);
-                out.setVersion(QDataStream::Qt_6_0);
-                out << frameId;
-                out << QString::fromUtf8(rawDetail);
-                sendFrame(client, protocol::MessageType::PACKET_DETAIL, data);
+                rawDetail = m_clientContexts[client]->getPacketDetail(frameId);
+            }
+            // 濮嬬粓鍥炲锛屽嵆浣挎暟鎹负绌猴紙璁╁墠绔煡閬撹姹傚凡琚鐞嗭級
+            QByteArray data;
+            QDataStream out(&data, QIODevice::WriteOnly);
+            out.setVersion(QDataStream::Qt_6_0);
+            out << frameId;
+            out << QString::fromUtf8(rawDetail);
+            sendFrame(client, protocol::MessageType::PACKET_DETAIL, data);
+            if (rawDetail.isEmpty()) {
+                qWarning() << "[PROBE] GET_DETAIL: no data for frame" << frameId;
             }
             break;
         }
@@ -449,31 +485,14 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
     }
 }
 
-void ProbeControlCenter::sendFrame(QTcpSocket* client, protocol::MessageType type, const QByteArray& payload) {
-    // Hub's ProbeClient expects QDataStream format: [Size(4)][Type(4)][Payload]
-    // where Size = 4 + payload.size()
-    
-    QByteArray block;
-    QDataStream out(&block, QIODevice::WriteOnly);
-    out.setVersion(QDataStream::Qt_6_0);
-
-    uint32_t payloadSize = 4 + payload.size();
-    out << payloadSize;
-    out << static_cast<uint32_t>(type);
-    
-    client->write(block);
-    if (!payload.isEmpty()) {
-        client->write(payload);
-    }
-}
-
 void ProbeControlCenter::checkClientHealth() {
     qint64 now = QDateTime::currentMSecsSinceEpoch();
     QVector<QTcpSocket*> toRemove;
     
     for (auto it = m_lastHeartbeat.begin(); it != m_lastHeartbeat.end(); ++it) {
-        if (now - it.value() > 15000) { // 15s timeout
-            qWarning() << "Client health check failed, disconnecting:" << it.key()->peerAddress().toString();
+        // 鏀惧鍒?30s锛屽厑璁哥綉缁滄姈鍔ㄦ垨鍓嶇澶勭悊蹇欑瀵艰嚧鐨勫績璺冲欢杩?
+        if (now - it.value() > 30000) { 
+            qWarning() << "Client heartbeat timeout (30s), disconnecting:" << it.key()->peerAddress().toString();
             toRemove.append(it.key());
         }
     }
@@ -508,13 +527,35 @@ void ProbeControlCenter::handleInterleavedData(QTcpSocket* client, const QByteAr
     }
 }
 
+void ProbeControlCenter::sendFrame(QTcpSocket* client, protocol::MessageType type, const QByteArray& payload) {
+    if (!client || client->state() != QAbstractSocket::ConnectedState) {
+        qWarning() << "[PROBE] sendFrame: Client not connected.";
+        return;
+    }
+
+    protocol::FrameHeader header;
+    header.magic = protocol::MAGIC_NUM;
+    header.type = static_cast<quint32>(type);
+    header.length = sizeof(protocol::FrameHeader) + payload.size();
+
+    QByteArray block;
+    QDataStream out(&block, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_0);
+    out.writeRawData(reinterpret_cast<const char*>(&header), sizeof(header));
+    out.writeRawData(payload.constData(), payload.size());
+
+    client->write(block);
+    client->flush();
+}
+
 void ProbeControlCenter::analyzeSpsPps(const QByteArray& sps, const QByteArray& pps) {
     Q_UNUSED(sps);
     Q_UNUSED(pps);
 }
 
 void ProbeControlCenter::broadcastSummary(const protocol::ProbeSummary& summary) {
-    m_tcpServer->broadcastSummary(summary);
+    // NOTE: 涓嶅啀璋冪敤 m_tcpServer->broadcastSummary(summary)
+    // 鍘熷洜锛歅robeTcpServer 浣跨敤瑁哥粨鏋勪綋 reinterpret_cast 搴忓垪鍖栵紝涓庡墠绔?QDataStream 瑙ｆ瀽涓嶅吋瀹?
     
     // Serialize using QDataStream to match Hub's ProbeSummary operator>>
     QByteArray data;
@@ -539,7 +580,9 @@ void ProbeControlCenter::broadcastSummary(const protocol::ProbeSummary& summary)
 
 void ProbeControlCenter::broadcastPacketIndex(const protocol::PacketIndex& index,
     const QString& srcIp, const QString& dstIp, quint32 length) {
-    m_tcpServer->broadcastPacketIndex(index);
+    // NOTE: 涓嶅啀璋冪敤 m_tcpServer->broadcastPacketIndex(index)
+    // 鍘熷洜锛歅robeTcpServer 浣跨敤瑁哥粨鏋勪綋 reinterpret_cast 搴忓垪鍖栵紝涓庡墠绔?QDataStream 瑙ｆ瀽涓嶅吋瀹?
+    // 鍓嶇鍙繛 9999 绔彛锛坢_server锛夛紝涓嬮潰鐢?QDataStream 鏍煎紡閫氳繃 sendFrame 鍙戦€?
 
     static int packetIndexCount = 0;
     if (++packetIndexCount % 100 == 0) {

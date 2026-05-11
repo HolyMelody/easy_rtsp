@@ -66,6 +66,10 @@ target_link_libraries(RTSPProbe PRIVATE
 
 if(WIN32)
     target_link_libraries(RTSPProbe PRIVATE iphlpapi ws2_32)
+    
+    # [IMPORTANT] Force Administrator Privileges via Linker Manifest
+    # This is required for tshark/npcap to access network interfaces.
+    set_target_properties(RTSPProbe PROPERTIES LINK_FLAGS "/MANIFESTUAC:\"level='requireAdministrator' uiAccess='false'\"")
 
     # Deploy Qt runtime DLLs so the executable can run from Explorer/terminal
     # without requiring manual PATH configuration.

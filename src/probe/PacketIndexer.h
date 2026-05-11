@@ -1,4 +1,4 @@
-#ifndef PACKET_INDEXER_H
+﻿#ifndef PACKET_INDEXER_H
 #define PACKET_INDEXER_H
 
 #include <QString>
@@ -23,13 +23,13 @@ public:
     bool open(const QString& baseFilePath);
     void close();
 
-    // 追加写入详情数据，并更新索引
+    // 杩藉姞鍐欏叆璇︽儏鏁版嵁锛屽苟鏇存柊绱㈠紩
     bool appendPacket(quint64 frame_id, const QByteArray& detailJson);
 
-    // 获取详情数据
+    // 鑾峰彇璇︽儏鏁版嵁
     QByteArray getPacketDetail(quint64 frame_id);
 
-    // 加载已有索引（服务启动或恢复时）
+    // 鍔犺浇宸叉湁绱㈠紩锛堟湇鍔″惎鍔ㄦ垨鎭㈠鏃讹級
     bool loadIndex();
 
 private:

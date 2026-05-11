@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <QString>
 #include <QVector>
@@ -77,7 +77,7 @@ public:
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>RTSP-Analyzer 协议实验室实时报告</title>
+    <title>RTSP-Analyzer 鍗忚瀹為獙瀹ゅ疄鏃舵姤鍛?/title>
     <style>
         body { font-family: 'Segoe UI', system-ui, sans-serif; background-color: #0f0f12; color: #e0e0e0; margin: 0; padding: 20px; line-height: 1.4; }
         .container { max-width: 1400px; margin: 0 auto; }
@@ -172,7 +172,7 @@ public:
                         </svg>
                     </div>
                     <h2>Engine Listening</h2>
-                    <p>后端分析引擎已就绪，正在静默扫描 RTSP 协议栈交互...</p>
+                    <p>鍚庣鍒嗘瀽寮曟搸宸插氨缁紝姝ｅ湪闈欓粯鎵弿 RTSP 鍗忚鏍堜氦浜?..</p>
                     <div class="scan-container">
                         <div class="scan-bar"></div>
                     </div>

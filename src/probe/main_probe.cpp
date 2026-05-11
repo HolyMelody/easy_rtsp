@@ -1,4 +1,4 @@
-#include <QCoreApplication>
+﻿#include <QCoreApplication>
 #include <QDebug>
 #include <QCommandLineParser>
 #include <iostream>
@@ -25,7 +25,7 @@ void enableVirtualTerminalProcessing() {
 void printBanner() {
     std::cout << "\033[1;36m" << R"(
     ============================================================
-       ____  瑄 ____  ____     _                   _                      
+       ____  鐟?____  ____     _                   _                      
       |  _ \/ ___||  _ \   / \   _ __   __ _  | |_   _ _______ _ __ 
       | |_) \___ \| |_) | / _ \ | '_ \ / _` | | | | | |_  / _ \ '__|
       |  _ < ___) |  __/ / ___ \| | | | (_| | | | |_| |/ /  __/ |   

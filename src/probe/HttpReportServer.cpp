@@ -1,4 +1,4 @@
-#include "HttpReportServer.h"
+﻿#include "HttpReportServer.h"
 
 #include <QDebug>
 #include <QFile>

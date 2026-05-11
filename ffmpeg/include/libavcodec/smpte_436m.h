@@ -1,4 +1,4 @@
-/*
+﻿/*
  * MXF SMPTE-436M VBI/ANC parsing functions
  * Copyright (c) 2025 Jacob Lifshay
  *

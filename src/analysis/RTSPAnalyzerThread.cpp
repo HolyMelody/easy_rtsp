@@ -1,4 +1,4 @@
-#include "RTSPAnalyzerThread.h"
+﻿#include "RTSPAnalyzerThread.h"
 #include "analysis/RTSPHeaderParser.h"
 #include "analysis/SDPParser.h"
 #include "analysis/SDPTranslator.h"
@@ -126,7 +126,7 @@ void RTSPAnalyzerThread::updateSDPInfo(const SDPInfo& sdpInfo) {
 void RTSPAnalyzerThread::run()
 {
     emit analysisStarted();
-    emit connectionStatusChanged("正在分析...");
+    emit connectionStatusChanged("姝ｅ湪鍒嗘瀽...");
     setSessionState(RTSPSessionState::Active);
 
     qint64 lastQoSTime = QDateTime::currentMSecsSinceEpoch();

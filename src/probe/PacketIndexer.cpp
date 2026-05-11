@@ -1,4 +1,4 @@
-#include "PacketIndexer.h"
+﻿#include "PacketIndexer.h"
 #include <QDebug>
 
 PacketIndexer::PacketIndexer() {
@@ -12,7 +12,7 @@ bool PacketIndexer::open(const QString& baseFilePath) {
     m_idxPath = baseFilePath + ".idx";
     m_pdataPath = baseFilePath + ".pdata";
 
-    // 终极修复：每次启动时强制清除旧数据文件，防止跨会话数据污染导致 JSON 粘包
+    // 缁堟瀬淇锛氭瘡娆″惎鍔ㄦ椂寮哄埗娓呴櫎鏃ф暟鎹枃浠讹紝闃叉璺ㄤ細璇濇暟鎹薄鏌撳鑷?JSON 绮樺寘
     QFile::remove(m_idxPath);
     QFile::remove(m_pdataPath);
 
@@ -45,29 +45,28 @@ bool PacketIndexer::appendPacket(quint64 frame_id, const QByteArray& detailJson)
     
     if (!m_idxFile.isOpen() || !m_pdataFile.isOpen()) return false;
 
-    // 获取当前 pdata 偏移量
-    quint64 offset = m_pdataFile.size();
+    // 鑾峰彇褰撳墠 pdata 鍋忕Щ閲?    quint64 offset = m_pdataFile.size();
     quint32 length = detailJson.size();
 
-    // 写入 pdata
+    // 鍐欏叆 pdata
     if (m_pdataFile.write(detailJson) != length) {
         qCritical() << "Failed to write detail to pdata";
         return false;
     }
 
-    // 构造索引项
+    // 鏋勯€犵储寮曢」
     PacketIndexItem item;
     item.frame_id = frame_id;
     item.offset = offset;
     item.length = length;
 
-    // 写入 idx
+    // 鍐欏叆 idx
     if (m_idxFile.write(reinterpret_cast<const char*>(&item), sizeof(PacketIndexItem)) != sizeof(PacketIndexItem)) {
         qCritical() << "Failed to write index to idx";
         return false;
     }
 
-    // 更新内存映射
+    // 鏇存柊鍐呭瓨鏄犲皠
     m_indexMap.insert(frame_id, item);
 
     return true;
@@ -97,7 +96,7 @@ bool PacketIndexer::loadIndex() {
     
     if (!m_idxFile.isOpen()) return false;
 
-    // 重置读取位置
+    // 閲嶇疆璇诲彇浣嶇疆
     m_idxFile.seek(0);
     
     qint64 fileSize = m_idxFile.size();
@@ -112,7 +111,7 @@ bool PacketIndexer::loadIndex() {
 
     qDebug() << "Loaded" << m_indexMap.size() << "packet indices from" << m_idxPath;
     
-    // 恢复追加位置
+    // 鎭㈠杩藉姞浣嶇疆
     m_idxFile.seek(fileSize);
     
     return true;

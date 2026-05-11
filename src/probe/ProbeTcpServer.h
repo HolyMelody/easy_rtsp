@@ -1,4 +1,4 @@
-#ifndef PROBE_TCP_SERVER_H
+﻿#ifndef PROBE_TCP_SERVER_H
 #define PROBE_TCP_SERVER_H
 
 #include <QTcpServer>
@@ -22,8 +22,7 @@ public:
 
     void sendResponse(QTcpSocket* socket, protocol::MessageType type, const QByteArray& payload);
 
-    // 发送实时数据给所有连接的客户端
-    void broadcastSummary(const protocol::ProbeSummary& summary);
+    // 鍙戦€佸疄鏃舵暟鎹粰鎵€鏈夎繛鎺ョ殑瀹㈡埛绔?    void broadcastSummary(const protocol::ProbeSummary& summary);
     void broadcastPacketIndex(const protocol::PacketIndex& index);
 
 protected:

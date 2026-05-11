@@ -1,4 +1,4 @@
-/*
+﻿/*
  * EXIF metadata parser
  * Copyright (c) 2013 Thilo Borgmann <thilo.borgmann _at_ mail.de>
  * Copyright (c) 2024-2025 Leo Izen <leo.izen@gmail.com>

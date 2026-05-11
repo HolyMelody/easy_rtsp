@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2023 Jan Ekström <jeebjp@gmail.com>
+﻿/*
+ * Copyright (c) 2023 Jan Ekstr枚m <jeebjp@gmail.com>
  *
  * This file is part of FFmpeg.
  *

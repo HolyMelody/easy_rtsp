@@ -1,4 +1,4 @@
-#include "CaptureContext.h"
+﻿#include "CaptureContext.h"
 #include "ProbeControlCenter.h"
 #include <QDir>
 #include <QCoreApplication>
@@ -36,7 +36,7 @@ bool CaptureContext::start(const QString& interfaceName) {
     QString timestamp = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss_zzz");
     m_baseFilePath = QDir(QCoreApplication::applicationDirPath()).filePath(QString("capture_%1").arg(timestamp));
     
-    // 初始化索引器
+    // 鍒濆鍖栫储寮曞櫒
     if (!m_indexer.open(m_baseFilePath)) {
         qWarning() << "Failed to open PacketIndexer at" << m_baseFilePath;
     }
@@ -84,16 +84,16 @@ protocol::ProbeSummary CaptureContext::currentSummary() {
 
     if (m_playReceived && (m_lastRtpTime < m_lastPlayTime)) {
         if (now - m_lastPlayTime > 5000) {
-            m_activeAnomalies.append({"Error", "NAT/防火墙拦截", 
-                "已收到 PLAY 响应但超过 5 秒未收到 RTP 数据包。", 
-                "建议：检查服务端是否支持 UDP 穿透，或尝试在 Setup 时强制使用 TCP 传输模式。"});
+            m_activeAnomalies.append({"Error", "NAT/闃茬伀澧欐嫤鎴?, 
+                "宸叉敹鍒?PLAY 鍝嶅簲浣嗚秴杩?5 绉掓湭鏀跺埌 RTP 鏁版嵁鍖呫€?, 
+                "寤鸿锛氭鏌ユ湇鍔＄鏄惁鏀寔 UDP 绌块€忥紝鎴栧皾璇曞湪 Setup 鏃跺己鍒朵娇鐢?TCP 浼犺緭妯″紡銆?});
         }
     }
 
     if (m_maxGopMs > 10000) {
-        m_activeAnomalies.append({"Warning", "GOP 结构异常", 
-            QString("检测到 GOP 长度超过 %.1f 秒，这会严重影响秒开体验。").arg(m_maxGopMs / 1000.0), 
-            "建议：调整编码器配置，将 I 帧间隔固定在 2-4 秒之间。"});
+        m_activeAnomalies.append({"Warning", "GOP 缁撴瀯寮傚父", 
+            QString("妫€娴嬪埌 GOP 闀垮害瓒呰繃 %.1f 绉掞紝杩欎細涓ラ噸褰卞搷绉掑紑浣撻獙銆?).arg(m_maxGopMs / 1000.0), 
+            "寤鸿锛氳皟鏁寸紪鐮佸櫒閰嶇疆锛屽皢 I 甯ч棿闅斿浐瀹氬湪 2-4 绉掍箣闂淬€?});
     }
 
     // Reset periodic counters
@@ -180,9 +180,9 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
         }
     } else if (packet.protocol.contains("RTSP", Qt::CaseInsensitive)) {
         if (packet.info.contains("401 Unauthorized")) {
-            m_activeAnomalies.append({"Error", "认证失败", 
-                "服务器返回 401 Unauthorized，鉴权令牌无效或已过期。", 
-                "建议：检查 RTSP URL 中的用户名密码，或确认服务器支持的鉴权方式（Digest/Basic）。"});
+            m_activeAnomalies.append({"Error", "璁よ瘉澶辫触", 
+                "鏈嶅姟鍣ㄨ繑鍥?401 Unauthorized锛岄壌鏉冧护鐗屾棤鏁堟垨宸茶繃鏈熴€?, 
+                "寤鸿锛氭鏌?RTSP URL 涓殑鐢ㄦ埛鍚嶅瘑鐮侊紝鎴栫‘璁ゆ湇鍔″櫒鏀寔鐨勯壌鏉冩柟寮忥紙Digest/Basic锛夈€?});
         } else if (packet.info.contains("200 OK") && packet.info.contains("PLAY")) {
             m_playReceived = true;
             m_lastPlayTime = QDateTime::currentMSecsSinceEpoch();
@@ -194,12 +194,12 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
     m_recentPackets.append(packet);
     if (m_recentPackets.size() > 15) m_recentPackets.removeFirst();
 
-    // 存储报文详情到高性能磁盘系统
-    // 智能裁剪：Hex字段(含冒号分隔符)保留更多数据以便前端展示，文本字段保持短限制
+    // 瀛樺偍鎶ユ枃璇︽儏鍒伴珮鎬ц兘纾佺洏绯荤粺
+    // 鏅鸿兘瑁佸壀锛欻ex瀛楁(鍚啋鍙峰垎闅旂)淇濈暀鏇村鏁版嵁浠ヤ究鍓嶇灞曠ず锛屾枃鏈瓧娈典繚鎸佺煭闄愬埗
     auto slimValue = [](const QString& str) -> QString {
         bool isHexField = str.contains(':') && (str.length() < 1 || QString(str[0]).toUpper() >= '0' && QString(str[0]).toUpper() <= 'F');
-        // Hex 字段：保留 2048 字符 (~680 字节原始数据，足够展示完整 RTP/RTCP 包)
-        // 文本字段：保留 512 字符
+        // Hex 瀛楁锛氫繚鐣?2048 瀛楃 (~680 瀛楄妭鍘熷鏁版嵁锛岃冻澶熷睍绀哄畬鏁?RTP/RTCP 鍖?
+        // 鏂囨湰瀛楁锛氫繚鐣?512 瀛楃
         int limit = isHexField ? 2048 : 512;
         if (str.length() > limit) {
             int omittedBytes = isHexField ? (str.length() - limit) / 3 : str.length() - limit;
@@ -218,7 +218,7 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
                 slimDetails.insert(key, slimValue(str));
             }
         } else if (val.isObject()) {
-            // 递归处理嵌套对象 (如 data 节点下的字段)
+            // 閫掑綊澶勭悊宓屽瀵硅薄 (濡?data 鑺傜偣涓嬬殑瀛楁)
             QJsonObject subObj = val.toObject();
             auto subKeys = subObj.keys();
             bool modified = false;
@@ -238,11 +238,10 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
         m_indexer.appendPacket(static_cast<quint64>(packet.frameNumber), doc.toJson(QJsonDocument::Compact));
     }
 
-    // 通知 ControlCenter 广播给所有 Hub 客户端
-    m_skipCounter++;
+    // 閫氱煡 ControlCenter 骞挎挱缁欐墍鏈?Hub 瀹㈡埛绔?    m_skipCounter++;
     
-    // 获取当前负载状态 (通过 parent Center 统计或本地队列深度)
-    // 简化实现：根据负载因子切换模式
+    // 鑾峰彇褰撳墠璐熻浇鐘舵€?(閫氳繃 parent Center 缁熻鎴栨湰鍦伴槦鍒楁繁搴?
+    // 绠€鍖栧疄鐜帮細鏍规嵁璐熻浇鍥犲瓙鍒囨崲妯″紡
     if (m_pushLoadFactor > 90) {
         m_currentMode = PushMode::Sampling;  // Never fully suppress PACKET_INDEX
     } else if (m_pushLoadFactor > 70) {
@@ -251,10 +250,10 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
         m_currentMode = PushMode::Full;
     }
 
-    // 执行采样
+    // 鎵ц閲囨牱
     bool shouldPush = true;
     if (m_currentMode == PushMode::Sampling) {
-        // 采样模式：每 5 个包推 1 个，除非是关键包 (RTSP/RTCP/I帧)
+        // 閲囨牱妯″紡锛氭瘡 5 涓寘鎺?1 涓紝闄ら潪鏄叧閿寘 (RTSP/RTCP/I甯?
         bool isCritical = packet.protocol.contains("RTSP", Qt::CaseInsensitive) || 
                           packet.protocol.contains("RTCP", Qt::CaseInsensitive) ||
                           packet.protocol.contains("RTP", Qt::CaseInsensitive);
@@ -265,37 +264,35 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
 
     if (!shouldPush) return;
 
-    // 构造并推送实时 PacketIndex
+    // 鏋勯€犲苟鎺ㄩ€佸疄鏃?PacketIndex
     protocol::PacketIndex idx;
     idx.frame_id = static_cast<uint64_t>(packet.frameNumber);
     idx.timestamp = packet.relativeTime;
     
-    // 安全拷贝 protocol 字段
+    // 瀹夊叏鎷疯礉 protocol 瀛楁
     QByteArray protoData = packet.protocol.toUtf8();
     memset(idx.protocol, 0, sizeof(idx.protocol));
     memcpy(idx.protocol, protoData.constData(), qMin(protoData.size(), static_cast<qsizetype>(sizeof(idx.protocol) - 1)));
 
-    // 核心优化：如果后端已经识别出 RTP，在索引层也体现出来，避免前端盲推
-    if (packet.hasRtp && QString(idx.protocol) == "UDP") {
+    // 鏍稿績浼樺寲锛氬鏋滃悗绔凡缁忚瘑鍒嚭 RTP锛屽湪绱㈠紩灞備篃浣撶幇鍑烘潵锛岄伩鍏嶅墠绔洸鎺?    if (packet.hasRtp && QString(idx.protocol) == "UDP") {
         QByteArray rtpTag = "RTP";
         memcpy(idx.protocol, rtpTag.constData(), 3);
         idx.protocol[3] = 0;
     }
 
-    // [Sprint 4] 传递报文状态位
+    // [Sprint 4] 浼犻€掓姤鏂囩姸鎬佷綅
     idx.status = 0;
     if (packet.isLoss) idx.status = 1;
     else if (packet.isDisorder) idx.status = 2;
     
     idx.rtp_seq = static_cast<uint16_t>(packet.rtpSeq);
 
-    // 安全拷贝 info 字段
+    // 瀹夊叏鎷疯礉 info 瀛楁
     QByteArray infoData = packet.info.toUtf8();
     memset(idx.info, 0, sizeof(idx.info));
     memcpy(idx.info, infoData.constData(), qMin(infoData.size(), static_cast<qsizetype>(sizeof(idx.info) - 1)));
 
-    // 通知 ControlCenter 广播给所有 Hub 客户端
-    ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
+    // 閫氱煡 ControlCenter 骞挎挱缁欐墍鏈?Hub 瀹㈡埛绔?    ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
     if (center) {
         center->broadcastPacketIndex(idx, packet.source, packet.destination, packet.length);
     }
@@ -389,9 +386,9 @@ void CaptureContext::detectCodecFromRtsp(const nccs::TSharkPacket& packet) {
 
 void CaptureContext::checkMulticastAnomaly(const QString& info) {
     if (info.contains("SETUP", Qt::CaseInsensitive) && info.contains("multicast", Qt::CaseInsensitive)) {
-        m_activeAnomalies.append({"Warning", "检测到多播协商", 
-            "RTSP 客户端或服务器正在尝试通过多播 (Multicast) 传输流。", 
-            "建议：若当前网络环境（如公网或未配置 IGMP 的局域网）不支持多播，请在客户端强制选择单播 (Unicast) 模式。"});
+        m_activeAnomalies.append({"Warning", "妫€娴嬪埌澶氭挱鍗忓晢", 
+            "RTSP 瀹㈡埛绔垨鏈嶅姟鍣ㄦ鍦ㄥ皾璇曢€氳繃澶氭挱 (Multicast) 浼犺緭娴併€?, 
+            "寤鸿锛氳嫢褰撳墠缃戠粶鐜锛堝鍏綉鎴栨湭閰嶇疆 IGMP 鐨勫眬鍩熺綉锛変笉鏀寔澶氭挱锛岃鍦ㄥ鎴风寮哄埗閫夋嫨鍗曟挱 (Unicast) 妯″紡銆?});
     }
 }
 

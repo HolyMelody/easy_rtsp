@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <string>
 #include <vector>
@@ -29,7 +29,7 @@ struct NALUInfo {
     int size = 0;
     qint64 timestampMs = 0;
     bool isKeyFrame = false;
-    QByteArray payload; // 关键帧载荷 (SPS/PPS/VPS/IDR)
+    QByteArray payload; // 鍏抽敭甯ц浇鑽?(SPS/PPS/VPS/IDR)
 
     QString getFingerprint() const {
         if (payload.isEmpty()) return "";
