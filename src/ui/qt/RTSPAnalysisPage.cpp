@@ -138,6 +138,7 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     , m_sdpTranslationWidget(nullptr)
     , m_qosChartsWidget(nullptr)
     , m_scoreDashboardWidget(nullptr)
+    , m_dashboardWidget(nullptr)
     , m_signalingTable(nullptr)
     , m_sdpTranslationText(nullptr)
     , m_lossChart(nullptr)
@@ -169,8 +170,16 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     , m_useBackendTruth(false)
     , m_lastBackendDataTime(0)
 {
-    setupUi();
-    applyModernStyle();
+    // setupUi(); // [REMOVE] setupUi called twice: here and in child class or just redundant
+    // applyModernStyle();
+    
+    // Physical check if setupUi was called before
+    if (layout()) {
+        qDebug() << "[RTSPAnalysisPage] Layout already exists, skipping re-init";
+    } else {
+        setupUi();
+        applyModernStyle();
+    }
 
     qDebug() << "[RTSPAnalysisPage] Creating analyzer thread";
     m_analyzer = new RTSPAnalyzerThread(this);
@@ -390,6 +399,43 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
         });
     }
     qDebug() << "[RTSPAnalysisPage] Constructor complete";
+
+    // 日志文件追踪器：定期读取 debug log 文件新内容 → m_backendLogView
+    // 根因：m_backendLogView 从未被写入任何内容，右侧日志一直是空的
+    m_logFileTailer = new QTimer(this);
+    m_logFilePos = 0;
+    {
+        QFile initFile("rtsp_analyzer_debug.log");
+        if (initFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            m_logFilePos = initFile.size();
+            initFile.close();
+        }
+    }
+    connect(m_logFileTailer, &QTimer::timeout, this, [this]() {
+        QFile file("rtsp_analyzer_debug.log");
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return;
+        file.seek(m_logFilePos);
+        QTextStream in(&file);
+        QString newContent;
+        while (!in.atEnd()) {
+            QString line = in.readLine();
+            if (line.contains("[ProbeClient] RECV FrameHeader")) continue;
+            line = line.replace(QRegularExpression(R"(^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ - )"), "");
+            newContent += line + "\n";
+        }
+        m_logFilePos = file.pos();
+        file.close();
+        if (!newContent.isEmpty() && m_backendLogView) {
+            if (m_backendLogView->document()->blockCount() > 2000) {
+                QTextCursor cursor(m_backendLogView->document());
+                cursor.movePosition(QTextCursor::Start);
+                cursor.movePosition(QTextCursor::Down, QTextCursor::KeepAnchor, 500);
+                cursor.removeSelectedText();
+            }
+            m_backendLogView->append(newContent.trimmed());
+        }
+    });
+    m_logFileTailer->start(500);
 }
 
 RTSPAnalysisPage::~RTSPAnalysisPage()
@@ -929,6 +975,18 @@ void RTSPAnalysisPage::onProbeSummaryReceived(const nccs::ProbeSummary& summary)
     if (m_jitterValLabel)  m_jitterValLabel->setText(QString::number(summary.jitterMs, 'f', 2));
 
     m_useBackendTruth = true;
+    m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
+
+    // [New] Forward probe data to charts and water level
+    nccs::RTPStats probeStats;
+    probeStats.bitrateKbps = summary.bitrateKbps;
+    probeStats.jitterMs = summary.jitterMs;
+    // Standardize loss: summary already provides it as percentage
+    
+    updateQoSDisplay(probeStats);
+}
+
+void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
 {
     if (connected) {
         m_probeConnectionStatus->setText("已连接");
@@ -1058,15 +1116,18 @@ void RTSPAnalysisPage::onPauseClicked()
 
     m_playButton->setEnabled(true);
     m_isAnalyzing = false;
-    m_statusLabel->setText("已暂停");
 }
 
 void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 {
-    // Step 2: Shadow Logging - Append to shadow log before UI logic
+    // 节能模式：仅在信令 Tab 开启时才更新 UI
+    bool uiEnabled = (m_enableSignalingCheck && m_enableSignalingCheck->isChecked());
+    
+    // Step 2: Shadow Logging - Append to shadow log before UI logic (Always keep shadow for reporting)
     QString shadowEntry = QString("[%1] %2 %3\n")
-        .arg(QString::number(record.timestampMs))
-        .arg(record.direction);
+        .arg(record.timestampMs)
+        .arg(record.direction)
+        .arg(record.method);
     
     if (!record.method.isEmpty()) {
         shadowEntry += record.method + "\n";
@@ -1085,9 +1146,14 @@ void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
     shadowEntry += "----------------------------------------\n";
     m_signalingShadowLog.append(shadowEntry);
 
-    addSignalingToTable(record);
-    // Debounce heavy UI updates - don't call them on every single signaling record
-    // These will be updated by the periodic timer instead
+    if (uiEnabled && m_signalingTable) {
+        addSignalingToTable(record);
+    }
+    
+    // Update Sequence Diagram if its checkbox is enabled
+    if (m_enablePerformanceCheck && m_enablePerformanceCheck->isChecked()) {
+        updateSequenceDiagram();
+    }
 }
 
 void RTSPAnalysisPage::onAnomalyDetected(const QString& type, const QString& description)
@@ -1150,7 +1216,10 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
                 lastLogTime = now;
             }
         }
-        return; // Prioritize Backend Truth
+        // IMPORTANT: Even if backend truth is healthy, still drive QoS charts / De-jitter UI from the
+        // realtime stats signal. Loss truth is handled separately via ProbeSummary.
+        updateQoSDisplay(stats);
+        return; // Prioritize Backend Truth for other logic
     }
 
     // 2. Fallback / Standard mode: Use FFmpeg logic signal
@@ -1369,8 +1438,16 @@ void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
     double currentTime = (QDateTime::currentMSecsSinceEpoch() - startTime) / 1000.0;
     
     // 更新状态栏简要显示 - VLC style: 已解复用/已解码/丢失
-    const quint64 estimatedTotalRtp = stats.totalPackets * 20;
-    double lossRate = estimatedTotalRtp > 0 ? (stats.lostPackets * 100.0 / estimatedTotalRtp) : 0.0;
+    // [Fix] Remove magic number 20 and use real stats
+    double lossRate = 0.0;
+    if (m_useBackendTruth) {
+        // If coming from ProbeSummary via onProbeSummaryReceived
+        lossRate = stats.bitrateKbps > 0 ? (m_lossValLabel ? m_lossValLabel->text().toDouble() : 0.0) : 0.0;
+        // Optimization: Use values stored in RTPStats if we update it in summaryReceived
+    } else {
+        lossRate = (stats.totalPackets > 0) ? (stats.lostPackets * 100.0 / (stats.totalPackets + stats.lostPackets)) : 0.0;
+    }
+
     QString qosStatus;
 
     // Query player for VLC-style stats (demuxed/decoded/lost at FFmpeg level)
@@ -1420,14 +1497,28 @@ void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
         if (m_jitterChart->yAxis->range().upper < 10) m_jitterChart->yAxis->setRangeUpper(20);
         m_jitterChart->replot();
     }
+
+    // [New] Update De-jitter Water Level Widget
+    if (m_jitterWaterLevel) {
+        m_jitterWaterLevel->updateLevel(stats.jitterMs);
+    }
 }
 
 void RTSPAnalysisPage::updateSequenceDiagram()
 {
-    if (!m_nativeFlowWidget || !m_analyzer) return;
+    if (!m_analyzer) return;
 
     QVector<SignalingRecord> records = m_analyzer->getSignalingRecords();
-    m_nativeFlowWidget->setRecords(records);
+    
+    if (m_nativeFlowWidget) {
+        m_nativeFlowWidget->setRecords(records);
+    }
+
+    if (m_sequenceDiagramWidget) {
+        auto* seq = qobject_cast<SequenceDiagramWidget*>(m_sequenceDiagramWidget);
+        if (!seq) seq = m_sequenceDiagramWidget->findChild<SequenceDiagramWidget*>();
+        if (seq) seq->setRecords(records);
+    }
 }
 
 QString RTSPAnalysisPage::generateMermaidScript(const QVector<SignalingRecord>& records)
@@ -1641,14 +1732,20 @@ void RTSPAnalysisPage::setupUi()
     qDebug() << "[RTSPAnalysisPage] Setting up UI - Performing Physical Cleanup";
     
     // 物理级强力清扫：彻底销毁所有已有的子控件，防止旧版本的幽灵组件残留
-    QList<QWidget*> legacyWidgets = findChildren<QWidget*>();
+    QList<QWidget*> legacyWidgets = findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
     for (QWidget* w : legacyWidgets) {
-        // 特别针对可能导致色块的旧状态标签和 Panel
-        if (w->objectName().contains("statusLabel", Qt::CaseInsensitive) || 
-            w->objectName().contains("envPanel", Qt::CaseInsensitive)) {
-            w->setParent(nullptr);
-            w->deleteLater();
-        }
+        // [MOD] Special handling for m_controlPanel which is now inserted at index 0
+        if (m_controlPanel && w == m_controlPanel) continue; 
+        w->setParent(nullptr);
+        w->deleteLater();
+    }
+    
+    // Explicitly handle control panel separately to be 100% sure
+    if (m_controlPanel) {
+        qDebug() << "[RTSPAnalysisPage] Physically deleting existing control panel";
+        // Force delete immediately instead of deleteLater to avoid overlap in same event loop
+        delete m_controlPanel; 
+        m_controlPanel = nullptr;
     }
     
     if (layout()) {
@@ -1659,16 +1756,20 @@ void RTSPAnalysisPage::setupUi()
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
-    setupControlBar();
-    mainLayout->addWidget(m_controlPanel);
-    qDebug() << "[RTSPAnalysisPage] Control panel added to layout";
-
+    // setupControlBar(); // [REMOVE] Moved to ensure no duplicate creation
+    // mainLayout->addWidget(m_controlPanel);
+    
     // Main splitter: video (left) + analysis (right)
     m_mainSplitter = new QSplitter(Qt::Horizontal, this);
     qDebug() << "[RTSPAnalysisPage] Main splitter created";
 
     setupVideoArea();
     setupAnalysisArea();
+
+    // Now call setupControlBar and add it to the TOP of the mainLayout
+    setupControlBar();
+    mainLayout->insertWidget(0, m_controlPanel);
+    qDebug() << "[RTSPAnalysisPage] Control panel added to layout";
 
     // Ensure the splitter handles are interactive and visible
     m_mainSplitter->setHandleWidth(6); // Thicker handle for easier dragging
@@ -1753,17 +1854,28 @@ void RTSPAnalysisPage::setupAnalysisArea()
     setupDeepDiagnosisArea();
     qDebug() << "[RTSPAnalysisPage] Deep diagnosis widget:" << m_deepDiagnosisWidget;
 
-    m_analysisTabs->addTab(m_dashboardWidget, "首页仪表盘");
-    m_analysisTabs->addTab(m_sequenceDiagramWidget, "序列图");
-    m_analysisTabs->addTab(m_signalingViewWidget, "信令记录");
-    m_analysisTabs->addTab(m_sdpTranslationWidget, "SDP翻译");
-    m_analysisTabs->addTab(m_naluTimelineWidget, "GOP/NALU");
-    m_analysisTabs->addTab(m_deepDiagnosisWidget, "深度诊断");
-    m_analysisTabs->addTab(m_qosChartsWidget, "QoS图表");
-    m_analysisTabs->addTab(m_scoreDashboardWidget, "评估仪表盘");
+    // --- Tab Registry & Initialization (Requirement 6.3) ---
+    m_tabRegistry = {
+        { m_dashboardWidget,       "首页仪表盘",  1, nullptr, true },
+        { m_scoreDashboardWidget,  "评估仪表盘",  2, nullptr, true },
+        { m_naluTimelineWidget,    "GOP深度诊断", 3, m_enableGopCheck },
+        { m_deepDiagnosisWidget,   "深度诊断",    4, m_enableExpertCheck },
+        { m_sequenceDiagramWidget, "序列图",      5, m_enablePerformanceCheck },
+        { m_signalingViewWidget,   "信令记录",    6, m_enableSignalingCheck },
+        { m_qosChartsWidget,       "QoS图表",    7, m_enableQosCheck },
+        { m_sdpTranslationWidget,  "SDP翻译",     8, m_enableSdpCheck }
+    };
+
+    // Initial population of static tabs
+    m_analysisTabs->clear();
+    updateTabVisibility();
 
     // 设置 Tab 图标 (Index 0 Dashboard)
     m_analysisTabs->setTabIcon(0, QIcon(":/icons/dashboard.png")); 
+    m_analysisTabs->setTabIcon(1, QIcon(":/icons/assessment.png")); 
+    
+    // Remaining Setup
+    // setupControlBar(); // [REMOVE] Avoid double initialization
 
     // Force table refresh when deep diagnosis tab becomes visible
     connect(m_analysisTabs, &QTabWidget::currentChanged, this, [this](int index) {
@@ -1788,7 +1900,83 @@ void RTSPAnalysisPage::setupSequenceDiagramArea()
     m_nativeFlowWidget = new NativeFlowWidget(m_sequenceDiagramWidget);
     layout->addWidget(m_nativeFlowWidget);
 
+    // Linkage: Sequence Diagram -> Expert Table (Requirement 2C)
+    auto* seq = qobject_cast<SequenceDiagramWidget*>(m_sequenceDiagramWidget);
+    if (!seq) {
+        // Fallback: Check if NativeFlowWidget is used or if SequenceDiagramWidget is a child
+        seq = m_sequenceDiagramWidget->findChild<SequenceDiagramWidget*>();
+    }
+    if (seq) {
+        connect(seq, &SequenceDiagramWidget::recordSelected, this, &RTSPAnalysisPage::onSignalingRecordSelected);
+    }
+
     qDebug() << "[RTSPAnalysisPage] Sequence diagram area setup complete";
+}
+
+void RTSPAnalysisPage::onSignalingRecordSelected(const SignalingRecord& record)
+{
+    if (!m_packetManager || !m_expertModel || !m_packetTableView) return;
+
+    // Search for matching RTSP packet in manager
+    // Criteria: Protocol == RTSP, and info contains method/status
+    size_t count = m_packetManager->count();
+    uint64_t targetFrameId = 0;
+    double targetRelTime = record.timestampMs / 1000.0;
+
+    for (size_t i = 0; i < count; ++i) {
+        PacketSummary pkt = m_packetManager->getAt(i);
+        if (pkt.protocol != "RTSP") continue;
+
+        // Check timestamp proximity (within 500ms)
+        double pktRelTime = pkt.timestamp; // Assuming shadow timestamps are relative to session
+        if (qAbs(pktRelTime - targetRelTime) > 0.5) continue;
+
+        // Check if info matches method or status code
+        bool match = false;
+        if (record.statusCode > 0) {
+            if (pkt.info.contains(QString::number(record.statusCode))) match = true;
+        } else {
+            if (pkt.info.contains(record.method, Qt::CaseInsensitive)) match = true;
+        }
+
+        if (match) {
+            targetFrameId = pkt.frameNumber;
+            break;
+        }
+    }
+
+    if (targetFrameId > 0) {
+        // Switch to Expert Tab if not already there
+        int expertIdx = -1;
+        for (int i = 0; i < m_analysisTabs->count(); ++i) {
+            if (m_analysisTabs->tabText(i) == "深度诊断") {
+                expertIdx = i;
+                break;
+            }
+        }
+        
+        if (expertIdx != -1) {
+            m_analysisTabs->setCurrentIndex(expertIdx);
+            
+            // Highlight in table
+            int row = -1;
+            // Need to find which row in the model corresponds to this frameId
+            // If frozen, look in frozen cache; if filtering, look in filteredIndices
+            for (int i = 0; i < m_expertModel->rowCount(); ++i) {
+                if (m_expertModel->getPacket(i).frameNumber == targetFrameId) {
+                    row = i;
+                    break;
+                }
+            }
+            
+            if (row != -1) {
+                QModelIndex idx = m_expertModel->index(row, 0);
+                m_packetTableView->scrollTo(idx, QAbstractItemView::PositionAtCenter);
+                m_packetTableView->selectRow(row);
+                m_packetTableView->setFocus();
+            }
+        }
+    }
 }
 
 void RTSPAnalysisPage::setupSignalingView()
@@ -1920,11 +2108,15 @@ void RTSPAnalysisPage::setupQoSCharts()
         return std::make_pair(chart, graph);
     };
     
-    auto lossResult = createChart("应用层丢包率 (%)", "丢包率", QColor(220, 53, 69));
-    m_lossChart = lossResult.first;
-    m_lossGraph = lossResult.second;
-    layout->addWidget(m_lossChart->parentWidget());
-    
+    // [Mode A] Add De-jitter Water Level Widget at TOP
+    auto* levelContainer = new QGroupBox("De-jitter 虚拟水位诊断", m_qosChartsWidget);
+    levelContainer->setMinimumHeight(180);
+    auto* levelLayout = new QVBoxLayout(levelContainer);
+    m_jitterWaterLevel = new JitterWaterLevelWidget(levelContainer);
+    m_jitterWaterLevel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    levelLayout->addWidget(m_jitterWaterLevel);
+    layout->addWidget(levelContainer);
+
     auto bitrateResult = createChart("码率波动 (kbps)", "比特率", QColor(13, 110, 253));
     m_bitrateChart = bitrateResult.first;
     m_bitrateGraph = bitrateResult.second;
@@ -1935,14 +2127,10 @@ void RTSPAnalysisPage::setupQoSCharts()
     m_jitterGraph = jitterResult.second;
     layout->addWidget(m_jitterChart->parentWidget());
 
-    // [Mode A] Add De-jitter Water Level Widget
-    auto* levelContainer = new QGroupBox("De-jitter 虚拟水位诊断", m_qosChartsWidget);
-    levelContainer->setMinimumHeight(180);
-    auto* levelLayout = new QVBoxLayout(levelContainer);
-    m_jitterWaterLevel = new JitterWaterLevelWidget(levelContainer);
-    m_jitterWaterLevel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    levelLayout->addWidget(m_jitterWaterLevel);
-    layout->addWidget(levelContainer);
+    auto lossResult = createChart("应用层丢包率 (%)", "丢包率", QColor(220, 53, 69));
+    m_lossChart = lossResult.first;
+    m_lossGraph = lossResult.second;
+    layout->addWidget(m_lossChart->parentWidget());
 
     // Add a spacer at the bottom to push everything up if the area is larger than charts
     layout->addStretch();
@@ -2097,6 +2285,11 @@ void RTSPAnalysisPage::setupScoreDashboard()
 
 void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
 {
+    // GOP 节能模式: 仅在 Tab 可见时才进行数据积累和 UI 更新 (Requirement 6.4B)
+    if (m_enableGopCheck && !m_enableGopCheck->isChecked()) {
+        return;
+    }
+
     // Always update GOP history for stats, but UI updates are decoupled
     m_gopHistory.append(info);
     if (m_gopHistory.size() > 1000) m_gopHistory.removeFirst(); // Increased history for better scoring accuracy
@@ -2433,6 +2626,13 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
 
 void RTSPAnalysisPage::setupControlBar()
 {
+    // 终极防御：如果已经存在，先彻底销毁
+    if (m_controlPanel) {
+        qDebug() << "[RTSPAnalysisPage] setupControlBar: Physically deleting existing control panel";
+        delete m_controlPanel; 
+        m_controlPanel = nullptr;
+    }
+
     // 物理隔离：使用一个透明且无样式的 Widget 包裹 GroupBox，防止全局样式溢出
     m_controlPanel = new QWidget(this);
     m_controlPanel->setFixedHeight(80);
@@ -2556,17 +2756,18 @@ void RTSPAnalysisPage::setupControlBar()
 
 void RTSPAnalysisPage::setupDashboardPage()
 {
-    m_dashboardWidget = new QWidget(this);
-    auto* layout = new QVBoxLayout(m_dashboardWidget);
+    // 内容容器（放在 QScrollArea 内，支持上下滚动）
+    auto* contentWidget = new QWidget(this);
+    auto* layout = new QVBoxLayout(contentWidget);
     layout->setContentsMargins(20, 20, 20, 20);
     layout->setSpacing(20);
 
     // Section 1: 环境诊断 (Environment)
-    auto* envGroup = new QGroupBox("系统环境诊断 (Environment Diagnosis)", m_dashboardWidget);
+    auto* envGroup = new QGroupBox("系统环境诊断 (Environment Diagnosis)", contentWidget);
     auto* envLayout = new QGridLayout(envGroup);
     envLayout->setContentsMargins(15, 20, 15, 15);
     envLayout->setSpacing(15);
-    
+
     m_tsharkStatusLabel = new QLabel(envGroup);
     m_npcapStatusLabel = new QLabel(envGroup);
     updateEnvironmentStatus(); // 初始检测
@@ -2575,7 +2776,7 @@ void RTSPAnalysisPage::setupDashboardPage()
     envLayout->addWidget(m_tsharkStatusLabel, 0, 1);
     envLayout->addWidget(new QLabel("Npcap 状态:"), 1, 0);
     envLayout->addWidget(m_npcapStatusLabel, 1, 1);
-    
+
     auto* refreshEnvBtn = new QPushButton(" 立即重新检测环境", envGroup);
     refreshEnvBtn->setFixedWidth(200);
     refreshEnvBtn->setStyleSheet("QPushButton { background: #f5f5f7; border: 1px solid #d2d2d7; border-radius: 6px; padding: 6px; font-weight: 500; } QPushButton:hover { background: #e8e8ed; }");
@@ -2584,24 +2785,130 @@ void RTSPAnalysisPage::setupDashboardPage()
 
     layout->addWidget(envGroup);
 
-    // Section 2: 探针联动 (Probe Linkage)
-    auto* probeGroup = new QGroupBox("探针联动控制 (Probe Linkage)", m_dashboardWidget);
+    // Section 2: 分析引擎控制 (Engine Control) — 放在日志上面
+    auto* controlGroup = new QGroupBox("分析引擎控制 (Engine Control)", contentWidget);
+    auto* controlLayout = new QVBoxLayout(controlGroup);
+    controlLayout->setContentsMargins(15, 20, 15, 15);
+
+    m_enableSignalingCheck = new QCheckBox("启用信令记录", controlGroup);
+    m_enableExpertCheck = new QCheckBox("启用深度诊断 (专家报文)", controlGroup);
+    m_enablePerformanceCheck = new QCheckBox("启用序列图", controlGroup);
+    m_enableGopCheck = new QCheckBox("启用 GOP 深度诊断", controlGroup);
+    m_enableQosCheck = new QCheckBox("启用 QoS 图表", controlGroup);
+    m_enableSdpCheck = new QCheckBox("启用 SDP 翻译", controlGroup);
+    m_hideKeepAliveCheck = new QCheckBox("隐藏 RTSP 保活心跳 (GET_PARAMETER)", controlGroup);
+
+    m_enableSignalingCheck->setChecked(false);
+    m_enableExpertCheck->setChecked(false);
+    m_enablePerformanceCheck->setChecked(false);
+    m_enableGopCheck->setChecked(false);
+    m_enableQosCheck->setChecked(false);
+    m_enableSdpCheck->setChecked(false);
+    m_hideKeepAliveCheck->setChecked(true);
+
+    auto* checksLayout1 = new QHBoxLayout();
+    checksLayout1->addWidget(m_enableSignalingCheck);
+    checksLayout1->addWidget(m_enablePerformanceCheck);
+    checksLayout1->addWidget(m_enableExpertCheck);
+    checksLayout1->addStretch();
+    
+    auto* checksLayout2 = new QHBoxLayout();
+    checksLayout2->addWidget(m_enableGopCheck);
+    checksLayout2->addWidget(m_enableQosCheck);
+    checksLayout2->addWidget(m_enableSdpCheck);
+    checksLayout2->addStretch();
+    checksLayout2->addWidget(m_hideKeepAliveCheck);
+
+    controlLayout->addLayout(checksLayout1);
+    controlLayout->addLayout(checksLayout2);
+
+    auto* btnLayout = new QHBoxLayout();
+    auto* fullModeBtn = new QPushButton("🚀 全量深度诊断", controlGroup);
+    fullModeBtn->setStyleSheet("QPushButton { background: #34c759; color: white; border-radius: 6px; padding: 8px; font-weight: bold; }");
+    auto* liteModeBtn = new QPushButton("🍃 极简评估模式", controlGroup);
+    liteModeBtn->setStyleSheet("QPushButton { background: #8e8e93; color: white; border-radius: 6px; padding: 8px; font-weight: bold; }");
+
+    btnLayout->addWidget(fullModeBtn);
+    btnLayout->addWidget(liteModeBtn);
+    btnLayout->addStretch();
+    controlLayout->addLayout(btnLayout);
+
+    layout->addWidget(controlGroup);
+
+    // 绑定联动逻辑
+    connect(m_hideKeepAliveCheck, &QCheckBox::toggled, this, [this](bool checked) {
+        if (m_expertModel) m_expertModel->setHideKeepAlive(checked);
+        if (m_sequenceDiagramWidget) {
+            // Find NativeFlowWidget or SequenceDiagramWidget inside the container
+            auto* flow = m_sequenceDiagramWidget->findChild<NativeFlowWidget*>();
+            if (flow) {
+                // NativeFlowWidget doesn't have onHideKeepAliveToggled yet, but 
+                // we should also check for our custom SequenceDiagramWidget if used
+            }
+            // If m_sequenceDiagramWidget is our custom widget:
+            auto* seq = qobject_cast<SequenceDiagramWidget*>(m_sequenceDiagramWidget);
+            if (seq) seq->onHideKeepAliveToggled(checked);
+        }
+    });
+
+    connect(fullModeBtn, &QPushButton::clicked, this, [this]() {
+        m_enableSignalingCheck->setChecked(true);
+        m_enablePerformanceCheck->setChecked(true);
+        m_enableExpertCheck->setChecked(true);
+        m_enableGopCheck->setChecked(true);
+        m_enableQosCheck->setChecked(true);
+        m_enableSdpCheck->setChecked(true);
+    });
+
+    connect(liteModeBtn, &QPushButton::clicked, this, [this]() {
+        m_enableSignalingCheck->setChecked(false);
+        m_enablePerformanceCheck->setChecked(false);
+        m_enableExpertCheck->setChecked(false);
+        m_enableGopCheck->setChecked(false);
+        m_enableQosCheck->setChecked(false);
+        m_enableSdpCheck->setChecked(false);
+    });
+
+    // 绑定 Tab 联动
+    auto onCheckToggled = [this](bool) { 
+        updateTabVisibility(); 
+        // 节能模式联动 (Requirement 6.4B)
+        if (m_tshark) {
+            // 如果深度诊断 Tab 隐藏，将 TShark 批处理频率降为 0 (暂停解析)
+            m_tshark->setBatchInterval(m_enableExpertCheck->isChecked() ? m_targetBatchInterval : 0);
+        }
+        
+        // GOP 节能模式: 隐藏时停止 GOP Bar 渲染数据积累
+        if (m_analyzer) {
+            // m_analyzer is RTSPAnalyzerThread, we can potentially call a setEnableGop() there
+            // For now, it's a UI-side control in onNaluCaptured
+        }
+    };
+    connect(m_enableSignalingCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enablePerformanceCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableExpertCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableGopCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableQosCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableSdpCheck, &QCheckBox::toggled, this, onCheckToggled);
+
+    // Section 3: 探针联动 + 日志 (Probe Linkage) — 放在引擎控制下面
+    auto* probeGroup = new QGroupBox("探针联动控制 (Probe Linkage)", contentWidget);
     auto* probeLayout = new QVBoxLayout(probeGroup);
     probeLayout->setContentsMargins(15, 20, 15, 15);
 
     auto* probeHeader = new QWidget(probeGroup);
     auto* probeHeaderLayout = new QHBoxLayout(probeHeader);
     probeHeaderLayout->setContentsMargins(0, 0, 0, 0);
-    
+
     m_probeConnectionStatus = new QLabel("🔗 探针连接状态: 未连接", probeHeader);
     m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #86868B;");
-    
+
     m_probeLinkageToggle = new QPushButton("开启联动", probeHeader);
     m_probeLinkageToggle->setCheckable(true);
     m_probeLinkageToggle->setFixedWidth(130);
     m_probeLinkageToggle->setStyleSheet("QPushButton { background: #007aff; color: white; border-radius: 8px; padding: 10px; font-weight: bold; } QPushButton:checked { background: #ff3b30; }");
     connect(m_probeLinkageToggle, &QPushButton::toggled, this, &RTSPAnalysisPage::onToggleProbeLinkage);
-    
+
     probeHeaderLayout->addWidget(m_probeConnectionStatus);
     probeHeaderLayout->addStretch();
     probeHeaderLayout->addWidget(m_probeLinkageToggle);
@@ -2611,7 +2918,7 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_probeLogView->setReadOnly(true);
     m_probeLogView->setPlaceholderText("前端业务流 (信号/状态)...");
     m_probeLogView->setStyleSheet("background: #1e1e1e; color: #00ff00; font-family: 'Consolas'; font-size: 11px; border-radius: 4px; padding: 5px;");
-    
+
     m_backendLogView = new QTextEdit(probeGroup);
     m_backendLogView->setReadOnly(true);
     m_backendLogView->setPlaceholderText("后端实时流 (stdout/stderr)...");
@@ -2622,20 +2929,21 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_logSplitter->addWidget(m_backendLogView);
     m_logSplitter->setStretchFactor(0, 1);
     m_logSplitter->setStretchFactor(1, 1);
+    m_logSplitter->setMinimumHeight(200);
 
     QHBoxLayout* logHeaderLayout = new QHBoxLayout();
     logHeaderLayout->addWidget(new QLabel("三位一体调试视图 (左:前端业务 | 右:后端实时):"));
     logHeaderLayout->addStretch();
-    
+
     QPushButton* copyLogBtn = new QPushButton("复制日志", probeGroup);
     copyLogBtn->setFixedWidth(80);
     copyLogBtn->setStyleSheet("QPushButton { background: #f5f5f7; border: 1px solid #d2d2d7; border-radius: 4px; font-size: 11px; }");
     connect(copyLogBtn, &QPushButton::clicked, this, [this]() {
-        QString allLog = "--- FRONTEND LOG ---\n" + m_probeLogView->toPlainText() + 
+        QString allLog = "--- FRONTEND LOG ---\n" + m_probeLogView->toPlainText() +
                          "\n\n--- BACKEND LOG ---\n" + m_backendLogView->toPlainText();
         QGuiApplication::clipboard()->setText(allLog);
     });
-    
+
     QPushButton* clearLogBtn = new QPushButton("清空日志", probeGroup);
     clearLogBtn->setFixedWidth(80);
     clearLogBtn->setStyleSheet(copyLogBtn->styleSheet());
@@ -2643,7 +2951,7 @@ void RTSPAnalysisPage::setupDashboardPage()
         m_probeLogView->clear();
         m_backendLogView->clear();
     });
-    
+
     logHeaderLayout->addWidget(copyLogBtn);
     logHeaderLayout->addWidget(clearLogBtn);
 
@@ -2651,6 +2959,64 @@ void RTSPAnalysisPage::setupDashboardPage()
     probeLayout->addWidget(m_logSplitter, 1);
 
     layout->addWidget(probeGroup, 1);
+
+    // 用 QScrollArea 包裹，支持上下滚动
+    auto* scrollArea = new QScrollArea(this);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setWidget(contentWidget);
+    m_dashboardWidget = scrollArea;
+}
+
+void RTSPAnalysisPage::updateTabVisibility()
+{
+    if (!m_analysisTabs) return;
+
+    // Block signals during massive tab operations
+    m_analysisTabs->blockSignals(true);
+
+    for (const auto& info : m_tabRegistry) {
+        bool shouldBeVisible = info.isStatic || (info.controller && info.controller->isChecked());
+        int currentIndex = -1;
+        for (int i = 0; i < m_analysisTabs->count(); ++i) {
+            if (m_analysisTabs->widget(i) == info.widget) {
+                currentIndex = i;
+                break;
+            }
+        }
+
+        if (shouldBeVisible && currentIndex == -1) {
+            // Need to insert
+            int targetIndex = getTabIndexByPriority(info.priority);
+            m_analysisTabs->insertTab(targetIndex, info.widget, info.name);
+        } else if (!shouldBeVisible && currentIndex != -1) {
+            // Need to remove
+            m_analysisTabs->removeTab(currentIndex);
+        }
+    }
+
+    m_analysisTabs->blockSignals(false);
+}
+
+int RTSPAnalysisPage::getTabIndexByPriority(int priority)
+{
+    int index = 0;
+    for (int i = 0; i < m_analysisTabs->count(); ++i) {
+        QWidget* w = m_analysisTabs->widget(i);
+        // Find priority of current widget in registry
+        int currentPriority = 999;
+        for (const auto& info : m_tabRegistry) {
+            if (info.widget == w) {
+                currentPriority = info.priority;
+                break;
+            }
+        }
+        if (priority < currentPriority) {
+            return index;
+        }
+        index++;
+    }
+    return index;
 }
 
 void RTSPAnalysisPage::updateEnvironmentStatus()
@@ -2909,6 +3275,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
         connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
                 this, [this](const QModelIndex& current, const QModelIndex&) {
             if (current.isValid() && m_expertModel) {
+                // 极致加固：直接从表格的第一列读取显示的 FrameNumber 文本
                 bool ok;
                 uint64_t frameId = m_expertModel->data(m_expertModel->index(current.row(), 0)).toULongLong(&ok);
                 if (!ok || frameId == 0) return;
@@ -2926,8 +3293,21 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
                     renderDetailTree(frameId, doc.toJson(QJsonDocument::Indented));
                 } else {
                     m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 正在向后端请求详情...").arg(frameId));
+                    m_hexView->setPlaceholderText("Loading packet data from backend...");
                     m_lastRequestedDetailFrame = frameId; // [FIX] 必须更新最后请求的 ID，否则响应会被忽略
-                    if (m_probeClient) m_probeClient->requestPacketDetail(frameId);
+                    if (m_probeClient && m_probeClient->isConnected()) {
+                        m_probeClient->requestPacketDetail(frameId);
+
+                        // 如果探针迟迟不返回，给出明确提示，避免 UI 一直停留在“请求中”
+                        QTimer::singleShot(1500, this, [this, frameId]() {
+                            if (!m_protocolTree) return;
+                            if (m_lastRequestedDetailFrame != frameId) return;
+                            if (m_tsharkDetailCache.contains(frameId)) return;
+                            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ⚠️ 探针未返回详情 (检查网卡/权限/抓包真值)").arg(frameId));
+                        });
+                    } else {
+                        m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ❌ 探针未连接").arg(frameId));
+                    }
                 }
             }
         });

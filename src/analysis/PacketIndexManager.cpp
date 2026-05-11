@@ -8,6 +8,18 @@ PacketIndexManager::PacketIndexManager(size_t capacity, QObject* parent)
 {
 }
 
+void PacketIndexManager::setHideKeepAlive(bool hide)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_hideKeepAlive = hide;
+}
+
+bool PacketIndexManager::isVisible(const PacketSummary& packet) const
+{
+    if (m_hideKeepAlive && packet.isKeepAlive) return false;
+    return true;
+}
+
 PacketIndexManager::~PacketIndexManager()
 {
 }

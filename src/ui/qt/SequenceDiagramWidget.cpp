@@ -24,11 +24,33 @@ void SequenceDiagramWidget::clear()
     update();
 }
 
+void SequenceDiagramWidget::onHideKeepAliveToggled(bool hide)
+{
+    m_hideKeepAlive = hide;
+    update();
+}
+
+void SequenceDiagramWidget::mousePressEvent(QMouseEvent* event)
+{
+    for (const auto& area : m_clickAreas) {
+        if (area.rect.contains(event->pos())) {
+            if (area.recordIndex >= 0 && area.recordIndex < m_records.size()) {
+                emit recordSelected(m_records[area.recordIndex]);
+                update(); // Could highlight the selected one
+            }
+            return;
+        }
+    }
+    QWidget::mousePressEvent(event);
+}
+
 void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event);
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+
+    m_clickAreas.clear(); // Clear old areas
 
     const int w = width();
     const int h = height();
@@ -79,6 +101,16 @@ void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
 
     for (int i = 0; i < m_records.size(); ++i) {
         const auto& rec = m_records[i];
+
+        // --- Noise Reduction: Keep-Alive folding ---
+        if (m_hideKeepAlive) {
+            if (rec.method == "GET_PARAMETER" || rec.method == "OPTIONS") {
+                // If it's a heartbeat (no body or very simple), skip drawing
+                if (rec.rawBody.isEmpty() || rec.rawBody.length() < 10) {
+                    continue;
+                }
+            }
+        }
 
         // Build label
         QString label = rec.method;
@@ -133,10 +165,21 @@ void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
         p.setFont(labelFont);
         p.drawText(QRect(labelX, labelY, textW, textH), Qt::AlignCenter, label);
 
+        // Store click area for linkage
+        m_clickAreas.append({ QRect(labelX, labelY, textW, textH), i });
+
         // Timestamp annotation
         p.setPen(QColor("#999999"));
         p.setFont(smallFont);
         QString tsText = QString("+%1ms").arg(rec.timestampMs);
+        
+        // RTT Visual Insight
+        if (rec.latencyMs > 0) {
+            tsText += QString(" (RTT:%1ms)").arg(rec.latencyMs);
+            if (rec.latencyMs > 1000) {
+                p.setPen(QColor("#FF9500")); // Warning color for high RTT
+            }
+        }
         p.drawText(leftX - 55, y + 4, tsText);
 
         y += rowHeight;

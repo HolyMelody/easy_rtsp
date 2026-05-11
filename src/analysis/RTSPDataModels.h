@@ -279,6 +279,9 @@ struct PacketSummary {
     bool     fuEnd = false;        // FU-A 结束位
     bool     isComplete = true;    // 逻辑判定：S...E 是否齐全
 
+    // --- [新增] 信令过滤标记 ---
+    bool     isKeepAlive = false;  // 是否保活信令 (GET_PARAMETER/OPTIONS with no body)
+
     // --- [新增] 健康状态评价 ---
     enum Health { HEALTHY, DAMAGED, CRITICAL };
     Health   healthStatus = HEALTHY;
@@ -294,7 +297,8 @@ inline QDataStream& operator<<(QDataStream& out, const PacketSummary& s) {
         << s.hasSeqGap << s.lossCount
         << s.naluType << s.isKeyframe << s.fuStart << s.fuEnd
         << s.isComplete << static_cast<qint32>(s.healthStatus)
-        << static_cast<qint32>(s.truthSource);
+        << static_cast<qint32>(s.truthSource)
+        << s.isKeepAlive;
     return out;
 }
 inline QDataStream& operator>>(QDataStream& in, PacketSummary& s) {
@@ -313,6 +317,10 @@ inline QDataStream& operator>>(QDataStream& in, PacketSummary& s) {
             qint32 ts = 0;
             in >> ts;
             s.truthSource = static_cast<PacketSummary::TruthSource>(ts);
+            
+            if (!in.atEnd()) {
+                in >> s.isKeepAlive;
+            }
         }
     }
     return in;

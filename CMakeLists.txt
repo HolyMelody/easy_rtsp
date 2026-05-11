@@ -90,7 +90,7 @@ if(Qt6WebEngineWidgets_FOUND)
 endif()
 
 # Main executable
-add_executable(RTSPAnalyzer WIN32
+add_executable(RTSPAnalyzer
     src/main.cpp
     resources/app_icon.qrc
 )

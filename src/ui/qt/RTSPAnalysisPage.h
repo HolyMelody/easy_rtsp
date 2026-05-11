@@ -16,6 +16,7 @@
 #include <QTreeWidget>
 #include <QTextEdit>
 #include <QScrollArea>
+#include <QCheckBox>
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QDateTime>
@@ -92,12 +93,16 @@ public:
         setMinimumHeight(120);
     }
     
-    void updateLevel(double jitterMs, double maxBufferMs = 500.0) {
+    void updateLevel(double jitterMs, double maxBufferMs = 300.0) {
         m_jitterMs = jitterMs;
         m_maxBufferMs = maxBufferMs;
-        // Logic: More jitter = more buffer consumption/stress
-        // We simulate "water level" as remaining safe capacity
-        m_level = qBound(0.0, (maxBufferMs - jitterMs) / maxBufferMs, 1.0);
+        // Sensitivity Boost: jitterMs is normalized against a tighter 300ms window
+        m_level = qBound(0.0, (m_maxBufferMs - jitterMs) / m_maxBufferMs, 1.0);
+        
+        static int s_logCount = 0;
+        if (++s_logCount % 5 == 0) {
+            qDebug() << "[WaterLevel] Jitter:" << jitterMs << "Level:" << m_level;
+        }
         update();
     }
 
@@ -134,6 +139,7 @@ private slots:
     
     // Analyzer slots
     void onSignalingRecordCaptured(const SignalingRecord& record);
+    void onSignalingRecordSelected(const SignalingRecord& record);
     void onAnomalyDetected(const QString& type, const QString& description); // Step 3 slot placeholder
     void onSdpParsed(const SDPInfo& sdpInfo);
     void onRtpStatsUpdated(const RTPStats& stats);
@@ -338,6 +344,34 @@ private:
     QTimer* m_probeReconnectTimer = nullptr;
     bool m_shouldBeConnected = false;
 
+    // Log file tailer: feeds debug log content into m_backendLogView
+    QTimer* m_logFileTailer = nullptr;
+    qint64 m_logFilePos = 0;
+
+    // Engine control checkboxes (Dashboard Section 2)
+    QCheckBox* m_enableSignalingCheck = nullptr;
+    QCheckBox* m_enableExpertCheck = nullptr;
+    QCheckBox* m_enablePerformanceCheck = nullptr;
+    QCheckBox* m_hideKeepAliveCheck = nullptr;
+
+    void updateTabVisibility();
+    int getTabIndexByPriority(int priority);
+    
+    // Tab Registry
+    struct TabInfo {
+        QWidget* widget;
+        QString name;
+        int priority;
+        QCheckBox* controller;
+        bool isStatic = false;
+    };
+    QList<TabInfo> m_tabRegistry;
+
+    // Engine control checkboxes
+    QCheckBox* m_enableGopCheck = nullptr;
+    QCheckBox* m_enableQosCheck = nullptr;
+    QCheckBox* m_enableSdpCheck = nullptr;
+    
     // Deep Diagnosis Center components
     ExpertTableModel* m_expertModel = nullptr;
     PacketIndexManager* m_packetManager = nullptr;

@@ -12,6 +12,7 @@
 #include <functional>
 #include <thread>
 #include <chrono>
+#include <future>
 
 // Windows includes for D3D (winsock2.h must be before windows.h)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -399,7 +400,7 @@ bool RTSPPlayerController::playSelfResearch()
     // Open RTSP stream with FFmpeg
     // 使用 interrupt callback 强制超时，因为 stimeout 在 Windows 上可能不生效
     auto connectStartTime = std::chrono::steady_clock::now();
-    const int connectTimeoutSec = 5; // 5秒连接超时
+    const int connectTimeoutSec = 10; // 10秒连接超时（部分摄像头响应较慢）
     
     auto tryOpenWithTransport = [this, &connectStartTime, connectTimeoutSec](const char* transport, int& outRet) -> bool {
         LOG_INFO(std::string("[RTSP] Opening stream with transport=") + (transport && transport[0] != '\0' ? transport : "auto"));
@@ -412,31 +413,78 @@ bool RTSPPlayerController::playSelfResearch()
         av_dict_set(&options, "max_delay", "500000", 0);  // 500ms
         av_dict_set(&options, "analyzeduration", "1000000", 0);  // 1秒
         av_dict_set(&options, "probesize", "5000000", 0);  // 5MB
-        av_dict_set(&options, "stimeout", "5000000", 0);  // 5秒超时（微秒）
-        // [FIX] 移除 rw_timeout：5秒读写超时对持续 RTSP 流过于激进，
-        // 网络短暂波动即触发 AVERROR_EXIT。连接超时已由 interrupt callback 保证。
-        // av_dict_set(&options, "rw_timeout", "5000000", 0);
-        av_dict_set(&options, "buffer_size", "327680", 0);  // 320KB
+        av_dict_set(&options, "stimeout", "10000000", 0);  // 10秒超时（微秒）
+        av_dict_set(&options, "buffer_size", "1048576", 0);  // 1MB
+        av_dict_set(&options, "reorder_queue_size", "64", 0); 
+        // 仅在 auto 模式下设置 prefer_tcp；显式指定 TCP/UDP 时不设，避免 prefer_tcp 覆盖 rtsp_transport
+        if (!transport || transport[0] == '\0') {
+            av_dict_set(&options, "rtsp_flags", "prefer_tcp", 0);
+        }
 
         std::cout << "[RTSP] Opening stream with transport="
                   << (transport && transport[0] != '\0' ? transport : "auto")
-                  << " (timeout=5s)" << std::endl;
+                  << " (timeout=" << connectTimeoutSec << "s)" << std::endl;
 
         LOG_INFO("[RTSP] Allocating format context...");
         m_impl->formatCtx = avformat_alloc_context();
         
-        // 设置 interrupt callback 强制超时
-        m_impl->formatCtx->interrupt_callback.opaque = &connectStartTime;
+        // 设置 interrupt callback：超时或 shouldStop 时中断
+        struct InterruptCtx {
+            std::chrono::steady_clock::time_point* startTime;
+            std::atomic<bool>* shouldStop;
+            int timeoutSec;
+        };
+        static thread_local InterruptCtx interruptCtx;
+        interruptCtx.startTime = &connectStartTime;
+        interruptCtx.shouldStop = &m_impl->shouldStop;
+        interruptCtx.timeoutSec = connectTimeoutSec;
+        
+        m_impl->formatCtx->interrupt_callback.opaque = &interruptCtx;
         m_impl->formatCtx->interrupt_callback.callback = [](void* opaque) -> int {
-            auto* startTime = static_cast<std::chrono::steady_clock::time_point*>(opaque);
+            auto* ctx = static_cast<InterruptCtx*>(opaque);
+            if (ctx->shouldStop->load(std::memory_order_relaxed)) {
+                return 1;
+            }
             auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
-                std::chrono::steady_clock::now() - *startTime).count();
-            return (elapsed >= 5) ? 1 : 0; // 超过5秒返回1中断
+                std::chrono::steady_clock::now() - *ctx->startTime).count();
+            return (elapsed >= ctx->timeoutSec) ? 1 : 0;
         };
 
-        LOG_INFO("[RTSP] Calling avformat_open_input...");
-        outRet = avformat_open_input(&m_impl->formatCtx, m_impl->currentUrl.c_str(), nullptr, &options);
-        av_dict_free(&options);
+        // [FIX] Windows 上 FFmpeg 的 interrupt callback 在 TCP connect() 期间不会被调用，
+        // 导致 avformat_open_input 对不可达主机无限挂起。
+        // 使用 std::async + wait_for 实现硬超时：如果超时则设置 shouldStop 强制中断。
+        LOG_INFO("[RTSP] Calling avformat_open_input (with hard timeout)...");
+        
+        // Capture options by raw pointer so async thread can free it
+        AVDictionary** pOptions = new AVDictionary*(options);
+        auto openFuture = std::async(std::launch::async, [this, pOptions]() -> int {
+            int r = avformat_open_input(&m_impl->formatCtx, m_impl->currentUrl.c_str(), nullptr, pOptions);
+            av_dict_free(pOptions);
+            delete pOptions;
+            return r;
+        });
+        
+        auto timeoutMs = std::chrono::milliseconds(connectTimeoutSec * 1000 + 2000); // 比 interrupt callback 多 2s
+        auto status = openFuture.wait_for(timeoutMs);
+        
+        if (status == std::future_status::timeout) {
+            // 硬超时：interrupt callback 没能中断 FFmpeg（Windows TCP connect 阻塞）
+            LOG_ERROR("[RTSP] HARD TIMEOUT: avformat_open_input did not return within timeout, forcing abort");
+            std::cout << "[RTSP] HARD TIMEOUT: forcing abort after " << connectTimeoutSec << "s" << std::endl;
+            // 设置 shouldStop 让 interrupt callback 尽快返回（如果它最终被调用的话）
+            m_impl->shouldStop = true;
+            // 再等一小段时间让 FFmpeg 有机会自行退出
+            openFuture.wait_for(std::chrono::seconds(3));
+            // 如果仍然没返回，formatCtx 可能处于不一致状态，但我们无法安全释放它
+            // 将 formatCtx 置空，让后续代码跳过清理
+            m_impl->formatCtx = nullptr;
+            m_impl->shouldStop = false; // 重置，允许后续重试
+            outRet = AVERROR_EXIT;
+            LOG_ERROR("[RTSP] avformat_open_input hard timeout, connection aborted");
+            return false;
+        }
+        
+        outRet = openFuture.get();
         
         LOG_INFO(std::string("[RTSP] avformat_open_input returned: ") + std::to_string(outRet));
         
@@ -445,7 +493,7 @@ bool RTSPPlayerController::playSelfResearch()
             av_strerror(outRet, errBuf, sizeof(errBuf));
             LOG_ERROR(std::string("[RTSP] avformat_open_input failed: ") + errBuf);
         } else {
-            // [FIX] 连接成功后清除 interrupt callback，否则 5s 后回调仍会返回 1，
+            // [FIX] 连接成功后清除 interrupt callback，否则超时后回调仍会返回 1，
             // 导致所有 av_read_frame 收到 AVERROR_EXIT ("Immediate exit requested")
             m_impl->formatCtx->interrupt_callback.callback = nullptr;
             m_impl->formatCtx->interrupt_callback.opaque = nullptr;
@@ -939,6 +987,7 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
         int ret = av_read_frame(m_impl->formatCtx, packet);
         if (ret < 0) {
             consecutiveErrors++;
+            m_impl->lostPackets.fetch_add(1, std::memory_order_relaxed);
             char errBuf[128] = {0};
             av_strerror(ret, errBuf, sizeof(errBuf));
             std::cout << "[RTSP] read_frame error #" << consecutiveErrors
@@ -962,6 +1011,9 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
         
         if (packet->stream_index == videoStreamIndex) {
             frameReadCount++;
+            m_impl->demuxedPackets.fetch_add(1, std::memory_order_relaxed);
+            m_impl->totalBytes.fetch_add(packet->size, std::memory_order_relaxed);
+            
             if (frameReadCount <= 5 || frameReadCount % 100 == 0) {
                 std::cout << "[RTSP] read_frame #" << frameReadCount
                           << " size=" << packet->size
@@ -981,6 +1033,8 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
 
                 static int decodedCount = 0;
                 decodedCount++;
+                m_impl->decodedFrames.fetch_add(1, std::memory_order_relaxed);
+                
                 if (decodedCount <= 3 || decodedCount % 100 == 0) {
                     std::cout << "[RTSP] decoded #" << decodedCount
                               << " " << frame->width << "x" << frame->height

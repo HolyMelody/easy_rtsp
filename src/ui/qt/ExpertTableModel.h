@@ -60,6 +60,10 @@ public:
     // Freeze control: when frozen, lock rowCount so view stays static
     void setFrozen(bool frozen);
     bool isFrozen() const { return m_frozen; }
+
+    // Filter control
+    void setHideKeepAlive(bool hide);
+    bool isHideKeepAlive() const { return m_hideKeepAlive; }
     
     // Add debug helper
     int managerCount() const { return m_manager ? static_cast<int>(m_manager->count()) : -1; }
@@ -75,6 +79,7 @@ private slots:
 
 private:
     PacketIndexManager* m_manager = nullptr;
+    bool m_hideKeepAlive = false;
     QStringList m_headers;
     
     QTimer* m_batchTimer;

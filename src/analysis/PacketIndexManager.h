@@ -47,12 +47,19 @@ public:
 
     size_t capacity() const { return m_capacity; }
 
+    bool isKeepAlive = false;  // 是否保活信令 (GET_PARAMETER/OPTIONS with no body)
+    
+    // Noise Reduction: 判定逻辑
+    void setHideKeepAlive(bool hide);
+    bool isVisible(const PacketSummary& packet) const;
+
 signals:
     void packetAdded(const PacketSummary& packet);
     void bufferCleared();
     void overflowOccurred();
 
 private:
+    bool m_hideKeepAlive = true;
     size_t m_capacity;
     uint64_t m_globalSequence = 0;
     std::deque<PacketSummary> m_packets;

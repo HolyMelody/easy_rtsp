@@ -421,6 +421,17 @@ void ProbeClient::processMessage(ProbeMessageType type, const QByteArray& payloa
                 } else if (status == 3) {
                     pkt.healthStatus = nccs::PacketSummary::DAMAGED;
                 }
+
+                // --- 识别保活信令 ---
+                if (pkt.protocol == "RTSP") {
+                    if (pkt.info.contains("GET_PARAMETER", Qt::CaseInsensitive) || 
+                        pkt.info.contains("OPTIONS", Qt::CaseInsensitive)) {
+                        // 如果 info 比较短，通常意味着没有 Body，是心跳
+                        if (pkt.length < 200) { 
+                            pkt.isKeepAlive = true;
+                        }
+                    }
+                }
             }
 
             // 补全 v3.0 字段: videoFrameNo + 诊断字段

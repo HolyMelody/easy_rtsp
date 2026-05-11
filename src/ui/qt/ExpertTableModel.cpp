@@ -323,6 +323,12 @@ void ExpertTableModel::setFilter(const QString& src, const QString& dst, const Q
             // 全量筛选，确保历史关键信令（如 OPTIONS/DESCRIBE）不被漏掉
             for (int i = 0; i < total; ++i) {
                 PacketSummary pkt = m_manager->getAt(i);
+                
+                // KeepAlive 过滤逻辑 (Noise Reduction)
+                if (m_hideKeepAlive && pkt.isKeepAlive) {
+                    continue;
+                }
+
                 bool match = true;
                 
                 // 严格方向匹配逻辑 (源地址匹配)
@@ -342,6 +348,19 @@ void ExpertTableModel::setFilter(const QString& src, const QString& dst, const Q
                 }
                 
                 if (match) {
+                    m_filteredIndices.append(i);
+                }
+            }
+        }
+    } else if (m_hideKeepAlive) {
+        // [New] Noise Reduction when NOT filtering
+        m_filteredIndices.clear();
+        m_isFiltering = true; // Use filtered mode to hide keep-alives even without address filter
+        if (m_manager) {
+            int total = static_cast<int>(m_manager->count());
+            for (int i = 0; i < total; ++i) {
+                PacketSummary pkt = m_manager->getAt(i);
+                if (!pkt.isKeepAlive) {
                     m_filteredIndices.append(i);
                 }
             }
@@ -376,6 +395,11 @@ void ExpertTableModel::processBatchUpdates()
             int actualIdx = startIdx + i;
             PacketSummary pkt = m_manager->getAt(actualIdx);
             
+            // KeepAlive 过滤逻辑
+            if (m_hideKeepAlive && pkt.isKeepAlive) {
+                continue;
+            }
+
             bool match = true;
             // 严格方向匹配逻辑
             if (!m_filterSrc.isEmpty()) {
@@ -404,6 +428,15 @@ void ExpertTableModel::processBatchUpdates()
     emit layoutChanged();
     
     emit packetsUpdated();
+}
+
+void ExpertTableModel::setHideKeepAlive(bool hide)
+{
+    if (m_hideKeepAlive != hide) {
+        m_hideKeepAlive = hide;
+        // 重新应用过滤器
+        setFilter(m_filterSrc, m_filterDst, m_filterProto);
+    }
 }
 
 PacketSummary ExpertTableModel::getPacket(int row) const
