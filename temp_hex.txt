@@ -1,0 +1,10 @@
+﻿        for (auto it = score.deductionDetails.begin(); it != score.deductionDetails.end(); ++it) {
+            deductionsObj[it.key()] = it.value();
+        }
+        obj["deductionDetails"] = deductionsObj;
+    }
+    
+    return obj;
+}
+
+QJsonObject ReportExporterJson::transportScoreToJson(const TransportHealthScore& score)

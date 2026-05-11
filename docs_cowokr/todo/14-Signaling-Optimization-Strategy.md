@@ -146,3 +146,45 @@
 - **Tab 索引稳定性**：动态插入时必须严格遵循优先级顺序，不可出现 Tab 位置随机跳动。
 - **Checkbox 同步**：Checkbox 的勾选状态必须始终与 Tab 的可见性保持绝对一致。
 - **内存安全**：`removeTab` 不释放 widget 内存，但在析构函数中必须确保所有已创建（无论是否显示）的 widget 被正确销毁。
+
+## Phase 4: Bug Fixes & Stability Restoration (2026-05-11)
+
+### 1. Source Code "Encoding Collision" Fix
+- **Problem**: Cascading `C2001` (newline in constant) and `C2143` errors due to malformed Chinese characters in `RTSPAnalysisPage.cpp`.
+- **Root Cause**: MSVC compiler misinterprets UTF-8 (no BOM) files when they contain non-ASCII characters, causing quote `"` closure failure.
+- **Solution**: 
+    - Forced a "hard cleanup" by replacing all garbled string lines with English equivalents via PowerShell regex.
+    - Verified all string literals are correctly closed.
+
+### 2. Linker Error (LNK2019) Resolution
+- **Problem**: 4 unresolved external symbols after code cleanup.
+- **Fix**: Re-implemented missing critical member functions in `RTSPAnalysisPage.cpp`:
+    - `reconnectProbeSignals()`
+    - `onProbeSummaryReceived()`
+    - `onAutoReconnectTick()`
+    - `renderDetailTree()`
+- **Outcome**: Binary successfully linked to `RTSPAnalyzer.exe`.
+
+## Phase 5: Architectural Debt & Refactoring Plan (Urgent)
+
+### 1. The "Monolithic File" Problem
+- **Current State**: `RTSPAnalysisPage.cpp` exceeds 4000 lines.
+- **Bottlenecks**:
+    - Mixing UI layout, data models, network clients (TShark/Probe), and scoring logic.
+    - High cognitive load for debugging; compile times are increasing.
+    - Risk of regressions during small UI tweaks.
+
+### 2. UI Encoding & Character Issues
+- **Issue**: Static Chinese strings in UI frequently become garbled.
+- **Strategic Fix**:
+    - **Externalize Strings**: Move all UI text to Qt Translation files (`.ts` / `.qm`).
+    - **Header Pruning**: Remove inline implementation in headers to avoid re-encoding risks.
+
+### 3. Proposed Refactoring Roadmap (Phase 4.0 Refactor)
+- **Componentization**: Split `RTSPAnalysisPage` into:
+    - `AnalysisDashboard`: Overall scoring and dashboard UI.
+    - `LinkageController`: Managing `ProbeClient` and `TSharkProcess`.
+    - `ProtocolInspector`: Deep packet analysis and JSON tree view.
+    - `SignalingFlow`: Sequence diagrams and interaction logs.
+- **Data Centricity**: Move all state management to a separate `SessionContext` class.
+

@@ -1,0 +1,10 @@
+﻿    }
+    
+    return obj;
+}
+
+QJsonObject ReportExporterJson::transportScoreToJson(const TransportHealthScore& score)
+{
+    QJsonObject obj;
+    
+    obj["smoothnessIndex"] = score.smoothnessIndex;
