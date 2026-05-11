@@ -162,6 +162,8 @@ struct TransportHealthScore {
     double jitterMs = 0.0;                 // Jitter (ms)
     double rttMs = 0.0;                    // RTT (ms)
     double overallScore = 0.0;             // Overall health (0-100)
+    double bitrateKbps = 0.0;              // [NEW] Bitrate (kbps)
+    uint64_t lostPackets = 0;              // [NEW] Total lost packets
     
     ConfidenceLevel confidence = ConfidenceLevel::LevelA;
 };

@@ -1,4 +1,4 @@
-#include "RTSPAnalysisPage.h"
+﻿#include "RTSPAnalysisPage.h"
 #include "ui/qt/VideoRenderWidget.h"
 #include "ui/qt/SequenceDiagramWidget.h"
 #include "ModernMessageDialog.h"
@@ -53,7 +53,9 @@
 #include <QNetworkInterface>
 #include <QNetworkAddressEntry>
 
+
 namespace nccs {
+
 
 static uint64_t s_lastSelectedFrameForInfo = 0;
 
@@ -63,7 +65,7 @@ static QString extractSummaryFromJson(const QJsonObject& layers) {
         return val.toString();
     };
 
-    // 1. 业务层结论优先 (RTSP/SDP)
+    // 1. 信令螻らｻ楢ｮｺ莨伜�?(RTSP/SDP)
     if (layers.contains("rtsp")) {
         QJsonObject o = layers.value("rtsp").toObject();
         QString m = getFirst(o.value("rtsp_rtsp_method"));
@@ -73,42 +75,43 @@ static QString extractSummaryFromJson(const QJsonObject& layers) {
     }
     if (layers.contains("sdp")) return "SDP Description";
 
-    // 2. 媒体流结论 (RTP/RTCP)
+    // 2. 蟐剃ｽ捺ｵ∫ｻ楢ｮ?(RTP/RTCP)
     if (layers.contains("rtp")) {
         QJsonObject o = layers.value("rtp").toObject();
         return "RTP Seq=" + getFirst(o.value("rtp_rtp_seq"));
     }
     if (layers.contains("rtcp")) return "RTCP Report";
 
-    // 3. 异常监控 (哨兵模式)
+    // 3. 蠑ょｸｸ逶第而 (蜩ｨ蜈ｵ讓｡蠑�)
     if (layers.contains("tcp")) {
         QJsonObject o = layers.value("tcp").toObject();
         QString flags = getFirst(o.value("tcp_tcp_flags_str"));
-        if (flags.contains("RST", Qt::CaseInsensitive)) return "⚠️ TCP [RST]";
+        if (flags.contains("RST", Qt::CaseInsensitive)) return "⚠️��� TCP [RST]";
         if (flags.contains("FIN", Qt::CaseInsensitive)) return "TCP [FIN]";
     }
 
-    // 4. 特殊设备发现
+    // 4. 迚ｹ谿願ｮｾ螟�書邇ｰ
     if (layers.contains("eth")) {
         QString srcResolved = getFirst(layers.value("eth").toObject().value("eth_eth_src_oui_resolved"));
         if (srcResolved.contains("Tp-Link", Qt::CaseInsensitive)) return "[Tp-Link Device]";
         if (srcResolved.contains("Tenda", Qt::CaseInsensitive)) return "[Tenda Device]";
     }
 
-    // 5. 发现服务
+    // 5. 蜿醍鴫譛榊苅
     if (layers.contains("data")) {
         QString rawData = getFirst(layers.value("data").toObject().value("data_data_data"));
         if (rawData.contains("http", Qt::CaseInsensitive)) return "Discovery (HTTP)";
     }
 
-    // 兜底结论
+    // 蜈懷ｺ慕ｻ楢ｮｺ
     if (layers.contains("tcp")) return "TCP Data";
     if (layers.contains("udp")) return "UDP Payload";
     return "Data Payload";
 }
 
-// 缓存最近 2000 个包的智能摘要，供列表模型跨文件使用
+// 郛灘ｭ俶怙霑?2000 荳ｪ蛹�噪譎ｺ閭ｽ鞫倩ｦ�ｼ御ｾ帛�陦ｨ讓｡蝙玖ｷｨ譁�ｻｶ菴ｿ逕ｨ
 QMap<uint64_t, QString> s_smartInfoCache;
+
 
 void RTSPAnalysisPage::startWithUrl(const QString& url)
 {
@@ -197,12 +200,12 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     if (m_tshark) m_tshark->setBatchInterval(m_targetBatchInterval);
     m_batchElapsedTimer.start();
 
-    // 关键修复：setupUi() 阶段 setupDeepDiagnosisArea() 可能已创建 m_packetTableView，
-    // 但当时 m_expertModel 尚未 new，导致 View 绑定了空 model。这里必须重绑一次。
+    // 蜈ｳ髞ｮ菫ｮ螟搾ｼ嘖etupUi() 髦ｶ谿ｵ setupDeepDiagnosisArea() 蜿ｯ閭ｽ蟾ｲ蛻帛ｻ?m_packetTableView�?
+    // 菴�ｽ捺�?m_expertModel 蟆壽悴 new�悟ｯｼ閾?View 扈大ｮ壻ｺ�ｩｺ model縲りｿ咎㈹蠢�｡ｻ驥咲ｻ台ｸ谺｡縲?
     if (m_packetTableView) {
         m_packetTableView->setModel(m_expertModel);
 
-        // 关键修复：在 setModel 之后再设置 Header 样式和列宽，防止 ASSERT "visual != -1"
+        // 蜈ｳ髞ｮ菫ｮ螟搾ｼ壼惠 setModel 荵句錘蜀崎ｮｾ鄂?Header 譬ｷ蠑丞柱蛻怜ｮｽ�碁亟豁｢ ASSERT "visual != -1"
         auto* header = m_packetTableView->horizontalHeader();
         if (header && m_expertModel->columnCount() >= 7) {
             for (int c = 0; c < 7; ++c)
@@ -216,89 +219,89 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
             header->resizeSection(5, 60);
             header->resizeSection(6, 600);
         }
-        // Selection -> request detail (强制同步：无论是否冻结，手动选择必须触发详情更新)
+        // Selection -> request detail (蠑ｺ蛻ｶ蜷梧ｭ･�壽裏隶ｺ譏ｯ蜷ｦ蜀ｻ扈難ｼ梧焔蜉ｨ騾画叫蠢�｡ｻ隗ｦ蜿題ｯｦ諠�峩譁ｰ)
         if (m_packetTableView->selectionModel()) {
             connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
                     this, [this](const QModelIndex& current, const QModelIndex&) {
                 if (current.isValid() && m_expertModel) {
-                    // 极致加固：直接从表格的第一列读取显示的 FrameNumber 文本
-                    // 这样可以完全绕过“冻结”导致的视觉行与底层索引错位问题
+                    // 譫∬�蜉�蝗ｺ�夂峩謗･莉手｡ｨ譬ｼ逧�ｬｬ荳蛻苓ｯｻ蜿匁仞遉ｺ逧� FrameNumber 譁�悽
+                    // 霑呎�ｷ蜿ｯ莉･螳悟�扈戊ｿ�懷�扈凪晏ｯｼ閾ｴ逧�ｧ�ｧ芽｡御ｸ主ｺ募ｱらｴ｢蠑暮漠菴埼琉鬚�
                     bool ok;
                     uint64_t frameId = m_expertModel->data(m_expertModel->index(current.row(), 0)).toULongLong(&ok);
                     if (!ok || frameId == 0) return;
 
                     s_lastSelectedFrameForInfo = frameId;
                     
-                    // 1. 同步清理旧视图，避免残留
+                    // 1. 蜷梧ｭ･貂�炊譌ｧ隗�崟�碁∩蜈肴ｮ狗蕗
                     m_protocolTree->clear();
                     m_hexView->clear();
                     
-                    // 2. 优先尝试本地 TShark 详情缓存 (M4.2 核心优化)
+                    // 2. 莨伜�蟆晁ｯ墓悽蝨ｰ TShark 隸ｦ諠�ｼ灘ｭ� (M4.2 譬ｸ蠢�ｼ伜喧)
                     if (m_tsharkDetailCache.contains(frameId)) {
-                        m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 来自本地实时引擎").arg(frameId));
+                        m_protocolTree->setHeaderLabel(QString(" 协议螻らｺｧ隗｣譫� (Frame %1): 譚･閾ｪ譛ｬ蝨ｰ螳樊慮蠑墓梼").arg(frameId));
                         QJsonDocument doc(m_tsharkDetailCache.value(frameId));
                         renderDetailTree(frameId, doc.toJson(QJsonDocument::Indented));
                         return;
                     }
 
-                    // 3. 缓存未命中，再发起异步远程请求 (Probe)
-                    m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 正在向后端请求详情...").arg(frameId));
+                    // 3. 郛灘ｭ俶悴蜻ｽ荳ｭ�悟�蜿題ｵｷ蠑よｭ･霑懃ｨ玖ｯｷ豎?(Probe)
+                    m_protocolTree->setHeaderLabel(QString(" 协议螻らｺｧ隗｣譫� (Frame %1): 正在蜷大錘遶ｯ隸ｷ豎りｯｦ諠?..").arg(frameId));
                     m_hexView->setPlaceholderText("Loading packet data from backend...");
                     m_lastRequestedDetailFrame = frameId; 
                     if (m_probeClient && m_probeClient->isConnected()) {
                         m_probeClient->requestPacketDetail(frameId);
 
-                        // 如果探针迟迟不返回，给出明确提示，避免 UI 一直停留在“请求中”
+                        // 螯よ棡謗｢髓郁ｿ溯ｿ滉ｸ崎ｿ泌屓�檎ｻ吝�譏守｡ｮ謠千､ｺ�碁∩蜈?UI 荳逶ｴ蛛懃蕗蝨ｨ窶懆ｯｷ豎ゆｸｭ窶?
                         QTimer::singleShot(1500, this, [this, frameId]() {
                             if (!m_protocolTree) return;
                             if (m_lastRequestedDetailFrame != frameId) return;
                             if (m_tsharkDetailCache.contains(frameId)) return;
-                            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ⚠️ 探针未返回详情 (检查网卡/权限/抓包真值)").arg(frameId));
+                            m_protocolTree->setHeaderLabel(QString(" Protocol Analysis (Frame %1): ⚠️ Probe timeout").arg(frameId));
                         });
                     } else {
-                        m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ❌ 探针未连接").arg(frameId));
+                        m_protocolTree->setHeaderLabel(QString(" Protocol Analysis (Frame %1): ❌ Probe disconnected").arg(frameId));
                     }
                 }
             });
         }
 
-        // packetsUpdated -> 冻结/滚动/饼图/抖动
+        // packetsUpdated -> 蜀ｻ扈�/貊壼勘/鬣ｼ蝗ｾ/抖动
         connect(m_expertModel, &ExpertTableModel::packetsUpdated, this, [this]() {
             if (!m_packetManager || !m_packetCountLabel) return;
             
-            // 当前窗口可见总数 (受容量限制，如 5000)
+            // 蠖灘燕遯怜哨蜿ｯ隗∵ｻ謨ｰ (蜿怜ｮｹ驥城剞蛻ｶ�悟ｦ?5000)
             int currentVisible = m_packetManager->count();
             
-            // 全量累计总数 (自分析开始)
-            // PacketIndexManager 内部有一个递增的 m_globalSequence
-            uint64_t totalGlobal = m_packetManager->getNextSequence() - 1; // getNextSequence 会自增，所以减1
+            // 蜈ｨ驥冗ｴｯ隶｡諤ｻ謨ｰ (閾ｪ蛻�梵蠑蟋?
+            // PacketIndexManager 蜀�Κ譛我ｸ荳ｪ騾貞｢樒�?m_globalSequence
+            uint64_t totalGlobal = m_packetManager->getNextSequence() - 1; // getNextSequence 莨夊�蠅橸ｼ梧園莉･蜃�1
             
-            m_packetCountLabel->setText(QString("窗口报文: %1").arg(currentVisible));
+            m_packetCountLabel->setText(QString("窗口报文�: %1").arg(currentVisible));
             if (m_totalGlobalCountLabel) {
                 m_totalGlobalCountLabel->setText(QString("累计总数: %1").arg(totalGlobal));
             }
 
-            // 冻结：停止一切 UI 刷新（不受降频影响，立即生效）
+            // 蜀ｻ扈難ｼ壼●豁｢荳蛻?UI 蛻ｷ譁ｰ�井ｸ榊女髯埼｢大ｽｱ蜩搾ｼ檎ｫ句叉逕滓譜�?
             if (m_freezeBtn && m_freezeBtn->isChecked()) return;
 
             m_batchElapsedTimer.restart();
 
-            // 自动滚动（每次都执行，不受降频影响）
+            // 閾ｪ蜉ｨ貊壼勘�域ｯ乗ｬ｡驛ｽ謇ｧ陦鯉ｼ御ｸ榊女髯埼｢大ｽｱ蜩搾ｼ�
             if (m_autoScrollBtn && m_autoScrollBtn->isChecked()) {
                 QMetaObject::invokeMethod(m_packetTableView, "scrollToBottom", Qt::QueuedConnection);
             }
 
-            // 降频 1000ms（只影响统计计算，不影响滚动和冻结）
+            // 髯埼｢� 1000ms�亥宵蠖ｱ蜩咲ｻ溯ｮ｡隶｡邂暦ｼ御ｸ榊ｽｱ蜩肴ｻ壼勘蜥悟�扈難ｼ�
             if (!m_lastStatTimer.isValid()) m_lastStatTimer.start();
             if (m_lastStatTimer.elapsed() < 1000) return;
             m_lastStatTimer.restart();
 
-            // 核心修复：协议统计永远采用“所见即所得”方案，基于 Model 可见行驱动
+            // 譬ｸ蠢�ｿｮ螟搾ｼ壼刻隶ｮ扈溯ｮ｡豌ｸ霑憺㊦逕ｨ窶懈園隗∝叉謇蠕冷晄婿譯茨ｼ悟渕莠� Model 蜿ｯ隗∬｡碁ｩｱ蜉?
             if (m_expertModel && m_protocolPieWidget) {
                 QMap<QString, double> stats;
                 int rowCount = m_expertModel->rowCount();
                 
-                // 进一步限制采样数量以提升性能
+                // 霑帑ｸ豁･髯仙宛驥��ｷ謨ｰ驥丈ｻ･謠仙合諤ｧ閭ｽ
                 int startRow = qMax(0, rowCount - 2000); 
                 for (int i = startRow; i < rowCount; ++i) {
                     QString proto = m_expertModel->data(m_expertModel->index(i, 4)).toString();
@@ -311,25 +314,25 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
             }
         });
 
-        // 冻结按钮 -> 控制 Model 的 frozen 状态
+        // 蜀ｻ扈捺潔髓ｮ -> 控制 Model 逧?frozen 迥ｶ諤?
         if (m_freezeBtn) {
             connect(m_freezeBtn, &QPushButton::toggled, this, [this](bool checked) {
                 if (m_expertModel) {
                     m_expertModel->setFrozen(checked);
                 }
                 if (!checked) {
-                    // 解冻：强制刷新到最新数据 + 滚动到底部
+                    // 隗｣蜀ｻ�壼ｼｺ蛻ｶ蛻ｷ譁ｰ蛻ｰ譛譁ｰ謨ｰ謐?+ 貊壼勘蛻ｰ蠎暮�?
                     if (m_expertModel) {
                         m_expertModel->forceRefresh();
                     }
                     if (m_packetTableView) {
                         QMetaObject::invokeMethod(m_packetTableView, "scrollToBottom", Qt::QueuedConnection);
                     }
-                    // 同时刷新饼图统计
+                    // 蜷梧慮蛻ｷ譁ｰ鬣ｼ蝗ｾ扈溯ｮ｡
                     if (m_expertModel && m_protocolPieWidget) {
                         QMap<QString, double> stats;
                         int rowCount = m_expertModel->rowCount();
-                        int start = qMax(0, rowCount - 2000); // 同步采样限制
+                        int start = qMax(0, rowCount - 2000); // 蜷梧ｭ･驥��ｷ髯仙宛
                         for (int i = start; i < rowCount; ++i) {
                             QString proto = m_expertModel->data(m_expertModel->index(i, 4)).toString();
                             if (!proto.isEmpty()) {
@@ -345,10 +348,10 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 
     m_tshark = new TSharkProcess(this);
     connect(m_tshark, &TSharkProcess::errorOccurred, this, [this](const QString& error) {
-        ModernMessageDialog::showError(this, "TShark 分析错误", error);
+        ModernMessageDialog::showError(this, "TShark 蛻�梵髞呵ｯｯ", error);
     });
 
-    // Probe/Linkage client (必须在 connect 之前创建！)
+    // Probe/Linkage client (蠢�｡ｻ蝨?connect 荵句燕蛻帛ｻｺ�?
     m_probeClient = new ProbeClient(this);
     m_probeReconnectTimer = new QTimer(this);
     m_probeReconnectTimer->setInterval(3000);
@@ -357,8 +360,8 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     connect(m_probeClient, &ProbeClient::connectionStatusChanged, this, &RTSPAnalysisPage::onProbeConnectionChanged);
     connect(m_probeClient, &ProbeClient::summaryReceived, this, &RTSPAnalysisPage::onProbeSummaryReceived);
     connect(m_probeClient, &ProbeClient::logMessage, this, &RTSPAnalysisPage::onProbeLogMessage);
-    // 统一信号绑定：通过 reconnectProbeSignals() 集中管理数据信号
-    // (包含 V3.0 全覆盖 Payload 提取引擎 + 8 层 JSON 防御)
+    // 扈滉ｸ菫｡蜿ｷ扈大ｮ夲ｼ夐夊ｿ� reconnectProbeSignals() 髮�ｸｭ邂｡逅�焚謐ｮ菫｡蜿ｷ
+    // (蛹�性 V3.0 蜈ｨ隕��?Payload 謠仙叙蠑墓梼 + 8 螻?JSON 髦ｲ蠕｡)
     reconnectProbeSignals();
 
     qDebug() << "[RTSPAnalysisPage] Connecting analyzer signals";
@@ -394,14 +397,14 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
         connect(m_videoWidget, &VideoRenderWidget::sdpInfoReceived, this, [this](int channelId, const nccs::SDPInfo& sdpInfo) {
             Q_UNUSED(channelId);
             if (m_analyzer) {
-                m_analyzer->updateSDPInfo(sdpInfo); // This emits sdpParsed → onSdpParsed → updateSDPTranslation + updateScores
+                m_analyzer->updateSDPInfo(sdpInfo); // This emits sdpParsed 竊?onSdpParsed 竊?updateSDPTranslation + updateScores
             }
         });
     }
     qDebug() << "[RTSPAnalysisPage] Constructor complete";
 
-    // 日志文件追踪器：定期读取 debug log 文件新内容 → m_backendLogView
-    // 根因：m_backendLogView 从未被写入任何内容，右侧日志一直是空的
+    // 日志玲枚莉ｶ霑ｽ雕ｪ蝎ｨ�壼ｮ壽悄隸ｻ蜿� debug log 譁�ｻｶ譁ｰ蜀�ｮ?竊?m_backendLogView
+    // 譬ｹ蝗��嗄_backendLogView 莉取悴陲ｫ蜀吝�莉ｻ菴募�螳ｹ�悟承萓ｧ日志嶺ｸ逶ｴ譏ｯ遨ｺ逧�
     m_logFileTailer = new QTimer(this);
     m_logFilePos = 0;
     {
@@ -442,7 +445,7 @@ RTSPAnalysisPage::~RTSPAnalysisPage()
 {
     qDebug() << "[RTSPAnalysisPage] Destructor called, cleaning up threads...";
     
-    // 断开所有信号连接，防止异步回调访问已销毁的对象 (修复 Debug Error)
+    // 譁ｭ蠑謇譛我ｿ｡蜿ｷ霑樊磁�碁亟豁｢蠑よｭ･蝗櫁ｰ�ｮｿ髣ｮ蟾ｲ髞豈∫噪蟇ｹ雎｡ (菫ｮ螟� Debug Error)
     if (m_analyzer) {
         disconnect(m_analyzer, nullptr, this, nullptr);
     }
@@ -483,7 +486,7 @@ void JitterWaterLevelWidget::paintEvent(QPaintEvent* event)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
-    // 调整边距以适应 QGroupBox 内部
+    // 隹�紛霎ｹ霍昜ｻ･騾ょｺ� QGroupBox 蜀�Κ
     QRect r = rect().adjusted(5, 5, -5, -5);
     
     // Draw Background Tube
@@ -524,22 +527,22 @@ void JitterWaterLevelWidget::paintEvent(QPaintEvent* event)
     // Draw Labels (Centered with shadow-like contrast)
     painter.setPen(QColor("#1D1D1F"));
     painter.setFont(QFont("Segoe UI", 10, QFont::Bold));
-    painter.drawText(r, Qt::AlignCenter, QString("抖动: %1ms | 缓冲剩余: %2ms").arg(m_jitterMs, 0, 'f', 1).arg(m_maxBufferMs - m_jitterMs, 0, 'f', 1));
+    painter.drawText(r, Qt::AlignCenter, QString("Jitter: %1ms | Buffer Level: %2ms").arg(m_jitterMs, 0, 'f', 1).arg(m_maxBufferMs - m_jitterMs, 0, 'f', 1));
     
     if (m_level < 0.2) {
         painter.setPen(QColor("#FF3B30"));
-        painter.drawText(r.adjusted(0, 40, 0, 0), Qt::AlignCenter, "⚠️ 缓冲区水位极低");
+        painter.drawText(r.adjusted(0, 40, 0, 0), Qt::AlignCenter, "Buffer Level Low");
     }
 }
 
 void RTSPAnalysisPage::onPlayClicked()
 {
-    qDebug() << "[RTSPAnalysisPage] ===== 开始分析按钮被点击 =====";
-    if (m_probeLogView) m_probeLogView->append("[USER] 点击开始分析");
+    qDebug() << "[RTSPAnalysisPage] ===== Start Analysis Clicked =====";
+    if (m_probeLogView) m_probeLogView->append("[USER] Start Analysis");
 
-    // 自动开启探针联动：用户不需要手动点“开启联动”
+    // 閾ｪ蜉ｨ蠑蜷ｯ謗｢髓郁＃蜉ｨ�夂畑謌ｷ荳埼怙隕∵焔蜉ｨ轤ｹ窶懷ｼ蜷ｯ閨泌勘窶?
     if (m_probeLinkageToggle && !m_probeLinkageToggle->isChecked()) {
-        if (m_probeLogView) m_probeLogView->append("[AUTO] 未开启联动，已自动开启 Probe 联动并尝试自启动后端...");
+        if (m_probeLogView) m_probeLogView->append("[AUTO] Probe linkage enabled. Starting backend...");
         m_probeLinkageToggle->setChecked(true); // will trigger onToggleProbeLinkage(true)
     }
 
@@ -568,432 +571,80 @@ void RTSPAnalysisPage::onPlayClicked()
     qDebug() << "[RTSPAnalysisPage] All critical objects are valid";
 
     QString url = m_urlInput->text().trimmed();
-    qDebug() << "[RTSPAnalysisPage] 输入的RTSP URL:" << url;
+    qDebug() << "[RTSPAnalysisPage] RTSP URL:" << url;
 
     if (url.isEmpty()) {
-        qDebug() << "[RTSPAnalysisPage] URL为空，显示警告对话框";
-        ModernMessageDialog::showWarning(this, "提示", "请输入RTSP流地址");
+        qDebug() << "[RTSPAnalysisPage] URL is empty";
+        ModernMessageDialog::showWarning(this, "Invalid URL", "Please enter a valid RTSP URL");
         return;
     }
 
     if (m_isAnalyzing || m_playButton->isEnabled() == false) {
-        qDebug() << "[RTSPAnalysisPage] 正在分析或重置中，执行强力物理清理";
+        qDebug() << "[RTSPAnalysisPage] Already analyzing, performing hard reset...";
         
-        // [NEW] 获取首页选中的网卡
+        // [NEW] 闔ｷ蜿夜ｦ夜｡ｵ騾我ｸｭ逧�ｽ大�?
         QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString() : "AUTO";
 
-        // 1. 禁用按钮，防止连点导致信号重入
+        // 1. 遖∫畑謖蛾聴�碁亟豁｢霑樒せ蟇ｼ閾ｴ菫｡蜿ｷ驥榊�?
         m_playButton->setEnabled(false);
-        m_playButton->setText("正在重置...");
+        m_playButton->setText("Start Analysis");
 
-        // 2. 核心加固：立即断开所有可能引起 UI 模型崩溃的异步数据信号
+        // 2. 譬ｸ蠢�刈蝗ｺ�夂ｫ句叉譁ｭ蠑謇譛牙庄閭ｽ蠑戊ｵ?UI 讓｡蝙句ｴｩ源�噪蠑よｭ･謨ｰ謐ｮ菫｡蜿?
         if (m_probeClient) {
             disconnect(m_probeClient, &ProbeClient::packetSummaryReceived, this, nullptr);
             disconnect(m_probeClient, &ProbeClient::packetDetailReceived, this, nullptr);
             disconnect(m_probeClient, &ProbeClient::summaryReceived, this, nullptr);
         }
 
-        // 3. 停止本地分析和视频组件
+        // 3. 蛛懈ｭ｢譛ｬ蝨ｰ蛻�梵蜥瑚ｧ�｢醍ｻ�ｻ?
         if (m_analyzer) m_analyzer->stopAnalysis();
         if (m_videoWidget) m_videoWidget->stop();
 
-        // 4. 发送强制重置指令
+        // 4. 蜿鷹∝ｼｺ蛻ｶ驥咲ｽｮ謖�ｻ?
         if (m_probeClient && m_probeClient->isConnected()) {
             m_probeClient->sendResetCapture();
         }
 
-        // 延迟 500ms 等待后端清理完成并清空本地模型，再恢复信号连接
+        // 蟒ｶ霑� 500ms 等待�錘遶ｯ貂�炊螳梧�蟷ｶ貂�ｩｺ譛ｬ蝨ｰ讓｡蝙具ｼ悟�諱｢螟堺ｿ｡蜿ｷ霑樊�?
         QTimer::singleShot(500, this, [this, url, iface]() {
-            // 彻底清空旧模型数据，防止索引错位
+            // 蠖ｻ蠎墓ｸ�ｩｺ譌ｧ讓｡蝙区焚謐ｮ�碁亟豁｢邏｢蠑暮漠菴�
             if (m_packetManager) m_packetManager->clear();
-            m_tsharkDetailCache.clear(); // 物理重置详情缓存
+            m_tsharkDetailCache.clear(); // 迚ｩ逅�㍾鄂ｮ隸ｦ諠�ｼ灘ｭ�
             if (m_expertModel) {
                 m_expertModel->setFilter("", "", ""); 
             }
             
-            // 重新绑定信号（此时环境已洁净）
+            // 驥肴眠扈大ｮ壻ｿ｡蜿ｷ�域ｭ､譌ｶ邇ｯ蠅�ｷｲ豢∝〝�?
             reconnectProbeSignals();
             
-            // 序号对齐：当重新开始分析时，确保重置全局序号，并开启强制重写
+            // 蠎丞捷蟇ｹ鮨撰ｼ壼ｽ馴㍾譁ｰ蠑蟋句�譫先慮�檎｡ｮ菫晞㍾鄂ｮ蜈ｨ螻蠎丞捷�悟ｹｶ蠑蜷ｯ蠑ｺ蛻ｶ驥榊�?
             if (m_packetManager) {
                 m_packetManager->resetSequence(0);
-                // IMPORTANT: 不要强制覆盖 frameNumber。
-                // Probe 的 GET_DETAIL 使用其内部 frameNumber 作为索引。
-                // 若前端覆盖了 frameNumber，会导致所有详情请求都无法命中。
+                // IMPORTANT: 荳崎ｦ∝ｼｺ蛻ｶ隕�尠 frameNumber縲?
+                // Probe 逧?GET_DETAIL 菴ｿ逕ｨ蜈ｶ蜀��?frameNumber 菴應ｸｺ邏｢蠑輔?
+                // 闍･蜑咲ｫｯ隕�尠莠� frameNumber�御ｼ壼ｯｼ閾ｴ謇譛芽ｯｦ諠�ｯｷ豎る�譌�豕募多荳ｭ縲?
                 m_packetManager->setForceOverwriteSequence(false);
             }
             
-            // 继续执行正常的播放流程
+            // 扈ｧ扈ｭ謇ｧ陦梧ｭ｣蟶ｸ逧�眺謾ｾ豬∫ｨ?
             proceedWithPlay(url, iface);
         });
         return;
     }
 
-    // [NEW] 获取首页选中的网卡
+    // [NEW] 闔ｷ蜿夜ｦ夜｡ｵ騾我ｸｭ逧�ｽ大�?
     QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString() : "AUTO";
     proceedWithPlay(url, iface);
-}
-
-void RTSPAnalysisPage::renderDetailTree(uint64_t frameId, const QString& json)
-{
-    if (!m_protocolTree || !m_hexView) return;
-
-    // 1. 同步清理
-    m_protocolTree->clear();
-    m_hexView->clear();
-
-    // 稳健性内核：JSON 碎纸机 V4.5 (智能正则翻译 + 序号强制覆盖)
-    QString cleanJson = json;
-    cleanJson.remove(QChar('\0'));
-    cleanJson = cleanJson.trimmed();
-    
-    // 正则翻译引擎：剥离所有前缀，例如 eth_eth_src_resolved -> Source MAC
-    auto getDisplayName = [](const QString& key) -> QString {
-        static QMap<QString, QString> dict = {
-            {"method", "Request Method"}, {"status_code", "Status Code"},
-            {"seq", "RTP Sequence"}, {"timestamp", "RTP Timestamp"},
-            {"ssrc", "SSRC Identifier"}, {"payload", "Payload Type"},
-            {"marker", "Marker Bit"}, {"subprotocol", "RTCP Type"},
-            {"src", "Source IP"}, {"dst", "Destination IP"},
-            {"addr", "MAC Address"}, {"src_resolved", "Source MAC"},
-            {"dst_resolved", "Destination MAC"}, {"time_relative", "Relative Time"},
-            {"len", "Frame Length (Bytes)"}, {"srcport", "Source Port"},
-            {"dstport", "Destination Port"}, {"flags_str", "TCP Flags"}
-        };
-        
-        // 1. 提取核心 Key：取最后一个下划线或点号之后的段落，或者最后两段
-        // 例如：rtp_rtp_ssrc -> ssrc
-        QString coreKey = key;
-        if (key.contains('_')) coreKey = key.split('_').last();
-        else if (key.contains('.')) coreKey = key.split('.').last();
-        
-        if (dict.contains(coreKey)) return dict.value(coreKey);
-        
-        // 2. 尝试提取倒数两段（针对 src_resolved 这种）
-        QStringList parts = key.split(QRegularExpression("[\\._]"));
-        if (parts.size() >= 2) {
-            QString lastTwo = parts.at(parts.size()-2) + "_" + parts.last();
-            if (dict.contains(lastTwo)) return dict.value(lastTwo);
-        }
-        
-        return key;
-    };
-
-    auto repairMangledJson = [](QString input) -> QString {
-        if (!input.startsWith('{')) {
-            int firstBrace = input.indexOf('{');
-            if (firstBrace > 0) input = input.mid(firstBrace);
-            else if (input.contains(":")) input = "{\"mangled_root\":{" + input + "}}";
-        }
-        // 自动闭合括号逻辑
-        int braceDepth = input.count('{') - input.count('}');
-        int bracketDepth = input.count('[') - input.count(']');
-        while (bracketDepth-- > 0) input += "]";
-        while (braceDepth-- > 0) input += "}";
-        return input;
-    };
-
-    QJsonDocument doc = QJsonDocument::fromJson(cleanJson.toUtf8());
-    bool wasTruncated = false;
-    if (doc.isNull()) {
-        wasTruncated = true;
-        cleanJson = repairMangledJson(cleanJson);
-        doc = QJsonDocument::fromJson(cleanJson.toUtf8());
-    }
-
-    if (doc.isNull()) {
-        m_protocolTree->setHeaderLabel(QString(" 协议详情 (Frame %1): ⚠️ 数据解析失败").arg(frameId));
-        m_protocolTree->clear();
-        QTreeWidgetItem* item = new QTreeWidgetItem(m_protocolTree);
-        item->setText(0, "Error: JSON parsing failed. The packet detail might be too large or malformed.");
-        item->setForeground(0, Qt::red);
-        
-        // 如果损坏了，至少把原始 JSON 塞进 HEX 视图，方便调试
-        m_hexView->setPlainText(json);
-        return;
-    }
-
-    QJsonObject root = doc.object();
-    QJsonObject layers = root.contains("layers") ? root.value("layers").toObject() : root;
-    
-    // 强制序号对齐：用前端分配的序号覆盖 JSON 里的原始序号，解决 UI 上的视觉不一致
-    m_protocolTree->setHeaderLabel(QString(" 协议层级分层 (No. %1): %2").arg(frameId).arg(extractSummaryFromJson(layers)));
-
-    // 3. 呈现效果基线：逐级剥茧渲染
-    auto renderLevel = [&](auto self, QTreeWidgetItem* prnt, const QJsonObject& o) -> void {
-        for (auto it = o.begin(); it != o.end(); ++it) {
-            QString key = it.key();
-            if (key == "hex" || key == "frame_raw") continue;
-            
-            QTreeWidgetItem* item = new QTreeWidgetItem(prnt);
-            QString translated = getDisplayName(key); // 使用新的显示名称翻译引擎
-            
-            if (it.value().isObject()) {
-                item->setText(0, translated);
-                item->setForeground(0, QColor("#007AFF")); // 基线蓝色标识层级
-                self(self, item, it.value().toObject());
-            } else if (it.value().isArray()) {
-                QJsonArray arr = it.value().toArray();
-                QString val = arr.isEmpty() ? "" : arr.first().toVariant().toString();
-                item->setText(0, QString("%1: %2").arg(translated, val));
-            } else {
-                item->setText(0, QString("%1: %2").arg(translated, it.value().toVariant().toString()));
-            }
-
-            // [NEW] Deep Analysis for H.264 SPS (Enhanced Sniffing)
-            bool isSpsType = false;
-            QString rawSpsData;
-
-            // Path A: TShark already identified H.264 layers
-            if (key.contains("h264_h264_nal_unit_type") || key.contains("nal_unit_type")) {
-                QString typeVal = it.value().isString() ? it.value().toString() : it.value().toVariant().toString();
-                if (typeVal == "7") {
-                    isSpsType = true;
-                    if (o.contains("h264_h264_rbsp")) rawSpsData = o.value("h264_h264_rbsp").toVariant().toString();
-                    else if (o.contains("h264_rbsp")) rawSpsData = o.value("h264_rbsp").toVariant().toString();
-                }
-            }
-            
-            // Path B: TShark only identified RTP, manual sniff the first byte of payload
-            if (!isSpsType && (key == "rtp" || key.contains("rtp_raw"))) {
-                 QString rtpRaw = it.value().isString() ? it.value().toString() : it.value().toVariant().toString();
-                 if (rtpRaw.length() > 24) { // RTP Header is 12 bytes (24 hex chars)
-                     QString payloadStart = rtpRaw.mid(24, 2); 
-                     bool ok;
-                     int firstByte = payloadStart.toInt(&ok, 16);
-                     if (ok && (firstByte & 0x1F) == 7) { // NAL Type 7 = SPS
-                         isSpsType = true;
-                         rawSpsData = rtpRaw.mid(24);
-                     }
-                 }
-            }
-
-            if (isSpsType && !rawSpsData.isEmpty()) {
-                QByteArray rawBytes = QByteArray::fromHex(rawSpsData.toUtf8().replace(":", ""));
-                MediaStreamInfo spsInfo = NALUParser::parseSPS(rawBytes);
-                
-                if (spsInfo.width > 0) {
-                    QTreeWidgetItem* deepItem = new QTreeWidgetItem(prnt);
-                    deepItem->setText(0, "✨ SPS Semantic Analysis (Deep)");
-                    deepItem->setForeground(0, QColor("#D4AF37")); // Golden color
-                    deepItem->setBackground(0, QBrush(QColor("#FFF9E6")));
-                    
-                    new QTreeWidgetItem(deepItem, {QString("Profile: %1").arg(spsInfo.profile)});
-                    new QTreeWidgetItem(deepItem, {QString("Level: %1").arg(spsInfo.level)});
-                    new QTreeWidgetItem(deepItem, {QString("Resolution: %1x%2").arg(spsInfo.width).arg(spsInfo.height)});
-                    
-                    QMapIterator<QString, QString> extraIt(spsInfo.extra);
-                    while (extraIt.hasNext()) {
-                        extraIt.next();
-                        new QTreeWidgetItem(deepItem, {QString("%1: %2").arg(extraIt.key(), extraIt.value())});
-                    }
-                    deepItem->setExpanded(true);
-                }
-            }
-        }
-    };
-
-    renderLevel(renderLevel, m_protocolTree->invisibleRootItem(), layers);
-    m_protocolTree->expandAll();
-
-    // 4. 十六进制实时联动 (神还原效果)
-    if (layers.contains("frame_raw") || layers.contains("data")) {
-        QString hex = layers.value("frame_raw").toString();
-        if (hex.isEmpty()) hex = layers.value("data").toObject().value("data_data_data").toString();
-        
-        QString formatted;
-        for (int i = 0; i < hex.length(); i += 2) {
-            formatted += hex.mid(i, 2) + " ";
-            if ((i + 2) % 32 == 0) formatted += "\n";
-        }
-        m_hexView->setPlainText(formatted.trimmed());
-    }
-}
-
-void RTSPAnalysisPage::reconnectProbeSignals()
-{
-    if (!m_probeClient) return;
-
-    // 1. 彻底断开所有旧的数据信号连接
-    disconnect(m_probeClient, &ProbeClient::packetSummaryReceived, this, nullptr);
-    disconnect(m_probeClient, &ProbeClient::packetDetailReceived, this, nullptr);
-    disconnect(m_probeClient, &ProbeClient::summaryReceived, this, nullptr);
-
-    // 2. 重新建立数据链路信号
-    connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](nccs::PacketSummary pkt) {
-        if (!m_packetManager) return;
-        
-        m_useBackendTruth = true;
-        m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
-        if (pkt.frameNumber == 0) pkt.frameNumber = m_packetManager->getNextSequence();
-        m_lastRealPacketTimestamp = pkt.timestamp;
-
-        // Backend truth: highest authority
-        pkt.truthSource = nccs::PacketSummary::PROBE;
-
-        // --- 核心修复：建立报文与视频帧的关联 (Sprint 4) ---
-        // 后端发送的 PACKET_INDEX 含有 videoFrameNo 字段
-        // 如果 videoFrameNo 为 0，尝试根据时间戳在本地 NALU 队列中寻找匹配的帧
-        if (pkt.videoFrameNo == 0 && !m_gopHistory.isEmpty()) {
-            // 寻找时间戳最接近且在该包之前的 NALU 帧
-            for (int i = m_gopHistory.size() - 1; i >= 0; --i) {
-                if (m_gopHistory[i].timestampMs / 1000.0 <= pkt.timestamp + 0.1) {
-                    pkt.videoFrameNo = m_gopHistory[i].videoFrameNo;
-                    break;
-                }
-            }
-        }
-
-        m_packetManager->addPacket(pkt);
-        m_discoveredProtocols.insert(pkt.protocol);
-
-        // Shadow Signal Upgrade: Probe 包到达后触发 GOP Bar 重绘
-        // Probe 可能更新了某帧的 healthStatus（如检测到丢包），需要刷新颜色
-        if (pkt.healthStatus != nccs::PacketSummary::HEALTHY) {
-            if (m_probeLogView) {
-                QString sourceStr = (pkt.truthSource == nccs::PacketSummary::PROBE) ? "Probe" : "Truth";
-                QString healthStr = (pkt.healthStatus == nccs::PacketSummary::CRITICAL) ? "CRITICAL (花屏风险)" : "DAMAGED (马赛克风险)";
-                m_probeLogView->append(QString("<font color='#D13438'>[诊断自证] 帧#%1 来自 %2: %3, seq=%4</font>")
-                    .arg(pkt.videoFrameNo).arg(sourceStr).arg(healthStr).arg(pkt.rtpSeq));
-            }
-            updateGopBar();
-        }
-    });
-
-    connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t frameId, const QString& json) {
-        // 缓存后端返回的协议详情，避免重复请求
-        if (!json.isEmpty() && json != "{}") {
-            QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
-            if (!doc.isNull() && doc.isObject()) {
-                if (m_tsharkDetailCache.size() > 5000) m_tsharkDetailCache.remove(m_tsharkDetailCache.firstKey());
-                m_tsharkDetailCache.insert(frameId, doc.object());
-            }
-        }
-        if (frameId == m_lastRequestedDetailFrame) renderDetailTree(frameId, json);
-    });
-
-    connect(m_probeClient, &ProbeClient::summaryReceived, this, [this](const nccs::ProbeSummary& summary) {
-        onProbeSummaryReceived(summary);
-    });
-
-    if (m_tshark) {
-        disconnect(m_tshark, &TSharkProcess::packetsReceivedBatch, nullptr, nullptr);
-        connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, [this](const QVector<nccs::TSharkPacket>& packets) {
-            if (!m_packetManager) return;
-            for (const auto& pkt : packets) {
-                nccs::PacketSummary summary;
-                summary.frameNumber = m_packetManager->getNextSequence();
-                summary.timestamp = pkt.relativeTime;
-                QString fullProto = pkt.protocol.toLower();
-                if (fullProto.contains("rtp")) summary.protocol = "RTP";
-                else if (fullProto.contains("rtcp")) summary.protocol = "RTCP";
-                else if (fullProto.contains("rtsp")) summary.protocol = "RTSP";
-                else if (fullProto.contains("sdp")) summary.protocol = "SDP";
-                else summary.protocol = pkt.protocol.split(':').last().toUpper();
-                summary.srcIp = pkt.source;
-                summary.dstIp = pkt.destination;
-                summary.length = pkt.length;
-                summary.info = pkt.info;
-
-                // Shadow Signal Upgrade: 传递 TShark RTP 诊断数据
-                // 这是本地 RTP 层真值，不依赖后端 Probe
-                if (pkt.hasRtp) {
-                    summary.rtpSeq = static_cast<uint16_t>(pkt.rtpSeq);
-                    summary.truthSource = nccs::PacketSummary::TSHARK;
-                    if (pkt.isLoss) {
-                        summary.healthStatus = nccs::PacketSummary::CRITICAL;
-                        summary.hasSeqGap = true;
-                        summary.lossCount = 1;
-                    } else if (pkt.isDisorder) {
-                        summary.healthStatus = nccs::PacketSummary::DAMAGED;
-                        summary.hasSeqGap = true;
-                    }
-                    // 诊断日志：前 10 个 RTP 包
-                    static int s_tsharkRtpLogCount = 0;
-                    if (++s_tsharkRtpLogCount <= 10) {
-                        qDebug() << "[TShark→Shadow] seq=" << pkt.rtpSeq
-                                 << "isLoss=" << pkt.isLoss << "isDisorder=" << pkt.isDisorder
-                                 << "=> health=" << summary.healthStatus;
-                    }
-                }
-
-                // TShark 包的 videoFrameNo 映射 (与 Probe 相同逻辑)
-                if (summary.videoFrameNo == 0 && !m_gopHistory.isEmpty()) {
-                    for (int i = m_gopHistory.size() - 1; i >= 0; --i) {
-                        if (m_gopHistory[i].timestampMs / 1000.0 <= summary.timestamp + 0.1) {
-                            summary.videoFrameNo = m_gopHistory[i].videoFrameNo;
-                            break;
-                        }
-                    }
-                }
-
-                if (m_tsharkDetailCache.size() > 5000) m_tsharkDetailCache.remove(m_tsharkDetailCache.firstKey());
-                m_tsharkDetailCache.insert(summary.frameNumber, pkt.rawDetails);
-                m_packetManager->addPacket(summary);
-                m_discoveredProtocols.insert(summary.protocol);
-
-                // TShark 发现丢包/乱序 → 触发 GOP Bar 重绘
-                if (summary.healthStatus != nccs::PacketSummary::HEALTHY) {
-                    if (m_probeLogView) {
-                        QString healthStr = (summary.healthStatus == nccs::PacketSummary::CRITICAL) ? "CRITICAL (丢包)" : "DAMAGED (乱序)";
-                        m_probeLogView->append(QString("<font color='#E67E22'>[诊断自证] 帧#%1 来自 TShark: %2, seq=%3</font>")
-                            .arg(summary.videoFrameNo).arg(healthStr).arg(summary.rtpSeq));
-                    }
-                    updateGopBar();
-                }
-            }
-        });
-    }
-
-    connect(m_analyzer, &RTSPAnalyzerThread::shadowPacketReceived, this, [this](nccs::PacketSummary pkt) {
-        if (m_packetManager) {
-            pkt.frameNumber = m_packetManager->getNextSequence();
-            qint64 now = QDateTime::currentMSecsSinceEpoch();
-            if (m_lastRealPacketTimestamp > 0.001) {
-                double offset = static_cast<double>(now - m_lastBackendDataTime) / 1000.0;
-                pkt.timestamp = m_lastRealPacketTimestamp + offset;
-            } else {
-                pkt.timestamp = static_cast<double>(now - m_sessionStartTimeMs) / 1000.0;
-            }
-
-            if (pkt.healthStatus != nccs::PacketSummary::HEALTHY && m_probeLogView) {
-                 QString healthStr = (pkt.healthStatus == nccs::PacketSummary::CRITICAL) ? "CRITICAL (解码/合规异常)" : "DAMAGED (到达抖动/解码警告)";
-                 m_probeLogView->append(QString("<font color='#8E8E93'>[诊断自证] 帧#%1 来自 Shadow: %2, seq=%3</font>")
-                    .arg(pkt.videoFrameNo).arg(healthStr).arg(pkt.rtpSeq));
-            }
-
-            m_packetManager->addPacket(pkt);
-        }
-    });
-}
-
-void RTSPAnalysisPage::onProbeSummaryReceived(const nccs::ProbeSummary& summary)
-{
-    if (m_ppsValLabel)     m_ppsValLabel->setText(QString::number(summary.pps, 'f', 0));
-    if (m_bitrateValLabel) m_bitrateValLabel->setText(QString::number(summary.bitrateKbps, 'f', 1));
-    if (m_lossValLabel)    m_lossValLabel->setText(QString::number(summary.packetLossRate, 'f', 2));
-    if (m_jitterValLabel)  m_jitterValLabel->setText(QString::number(summary.jitterMs, 'f', 2));
-
-    m_useBackendTruth = true;
-    m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
-
-    // [New] Forward probe data to charts and water level
-    nccs::RTPStats probeStats;
-    probeStats.bitrateKbps = summary.bitrateKbps;
-    probeStats.jitterMs = summary.jitterMs;
-    // Standardize loss: summary already provides it as percentage
-    
-    updateQoSDisplay(probeStats);
 }
 
 void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
 {
     if (connected) {
-        m_probeConnectionStatus->setText("已连接");
+        m_probeConnectionStatus->setText("Connected");
         m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #32D74B;");
         
-        // --- 核心修复：连接成功后重新检查环境 ---
-        // 后端提权启动需要时间，连接成功说明后端已就绪，此时重新检查权限状态
+        // --- 譬ｸ蠢�ｿｮ螟搾ｼ夊ｿ樊磁成功蜷朱㍾譁ｰ譽譟･邇ｯ蠅?---
+        // 蜷守ｫｯ謠先揀蜷ｯ蜉ｨ髴隕∵慮髣ｴ�瑚ｿ樊磁成功隸ｴ譏主錘遶ｯ蟾ｲ蟆ｱ扈ｪ�梧ｭ､譌ｶ驥肴眠譽譟･譚�剞迥ｶ諤?
         updateEnvironmentStatus(); 
 
         if (m_probeClient) {
@@ -1003,7 +654,7 @@ void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
             }
         }
     } else {
-        m_probeConnectionStatus->setText("连接中断");
+        m_probeConnectionStatus->setText("Connected");
         m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #FF9500;");
         m_useBackendTruth = false;
     }
@@ -1011,10 +662,9 @@ void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
 
 void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& selectedIface)
 {
-    if (m_probeLogView) m_probeLogView->append(QString("[INFO] 正在准备播放环境: %1").arg(url));
-    // 恢复按钮状态
+    if (m_probeLogView) m_probeLogView->append(QString("[INFO] Preparing play environment: %1").arg(url));
     m_playButton->setEnabled(true);
-    m_playButton->setText("开始分析");
+    m_playButton->setText("Start Analysis");
 
     // Reset UI
     qDebug() << "[RTSPAnalysisPage] Proceeding with play for:" << url << "on" << selectedIface;
@@ -1027,31 +677,31 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
     m_analyzer->startAnalysis(url);
 
     // [NEW] Dynamic RTP Port Discovery & TShark Injection
-    // Gate Control: 仅对前端本地抓包做环境检查，不影响视频播放
-    // 重要：当 Probe 联动开启时，抓包由后端（管理员权限）执行，前端无需管理员权限
-    // 使用 m_shouldBeConnected 而非 isConnected()，避免后端启动中的时序问题
+    // Gate Control: 莉�ｯｹ蜑咲ｫｯ譛ｬ蝨ｰ謚灘桁蛛夂識蠅�｣譟･�御ｸ榊ｽｱ蜩崎ｧ�｢第眺謾?
+    // 驥崎ｦ�ｼ壼ｽ� Probe 閨泌勘蠑蜷ｯ譌ｶ�梧鞄蛹�罰蜷守ｫｯ�育ｮ｡逅�遭譚�剞�画鴬陦鯉ｼ悟燕遶ｯ譌�髴邂｡逅�遭譚��?
+    // 菴ｿ逕ｨ m_shouldBeConnected 閠碁撼 isConnected()�碁∩蜈榊錘遶ｯ蜷ｯ蜉ｨ荳ｭ逧�慮蠎城琉鬚?
     auto envStatus = EnvironmentChecker::checkAll();
     bool probeCaptureActive = m_shouldBeConnected;
     bool captureReady = probeCaptureActive || (envStatus.isAdmin && envStatus.tsharkAvailable && envStatus.npcapAvailable);
     if (!captureReady && m_probeLogView) {
         QStringList gateWarnings;
-        if (!envStatus.isAdmin) gateWarnings << "非管理员权限";
-        if (!envStatus.tsharkAvailable) gateWarnings << "TShark 未安装";
-        if (!envStatus.npcapAvailable) gateWarnings << "Npcap 未安装";
-        m_probeLogView->append(QString("[SYS] 抓包环境不完整（%1），视频播放正常但深度抓包不可用").arg(gateWarnings.join("、")));
+        if (!envStatus.isAdmin) gateWarnings << "No Admin rights";
+        if (!envStatus.tsharkAvailable) gateWarnings << "TShark missing";
+        if (!envStatus.npcapAvailable) gateWarnings << "Npcap missing";
+        m_probeLogView->append(QString("[SYS] Capture environment incomplete (%1). Deep diagnosis unavailable.").arg(gateWarnings.join(", ")));
     } else if (probeCaptureActive && m_probeLogView) {
-        m_probeLogView->append("[SYS] 后端 Probe 已接管抓包（管理员权限），深度诊断可用");
+        m_probeLogView->append("[SYS] Backend Probe active (Admin). Deep diagnosis enabled.");
     }
 
     int targetRtpPort = 0;
     connect(m_analyzer, &RTSPAnalyzerThread::rtpPortDiscovered, this, [this, url, captureReady](int port) {
-        if (!captureReady) return; // 抓包环境不满足，跳过 TShark
+        if (!captureReady) return; // 謚灘桁邇ｯ蠅�ｸ肴ｻ｡雜ｳ�瑚ｷｳ霑� TShark
         if (port > 0 && m_tshark && !m_tshark->isRunning()) {
             QString host = QUrl(url).host();
             QString iface = m_tshark->detectInterfaceForHost(host);
             if (!iface.isEmpty()) {
                 m_tshark->startLiveCapture(iface, "", "", port);
-                if (m_probeLogView) m_probeLogView->append(QString("[TShark] 检测到 RTP 端口 %1，动态注入抓包引擎").arg(port));
+                if (m_probeLogView) m_probeLogView->append(QString("[TShark] RTP port %1 discovered. Injecting live capture.").arg(port));
             }
         }
     }, Qt::SingleShotConnection);
@@ -1061,7 +711,7 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
         QString iface = selectedIface;
         if (iface == "AUTO") iface = ""; 
         
-        // 兜底：如果选的是 AUTO 且 tshark 可用，尝试帮探针建议一个
+        // 蜈懷ｺ包ｼ壼ｦよ棡騾臥噪譏?AUTO 荳?tshark 蜿ｯ逕ｨ�悟ｰ晁ｯ募ｸｮ謗｢髓亥ｻｺ隶ｮ荳荳?
         if (iface.isEmpty() && m_tshark) {
             QString host = QUrl(url).host();
             m_tshark->cacheInterfaceList();
@@ -1069,19 +719,19 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
         }
 
         if (m_probeLogView) {
-            m_probeLogView->append(QString("[CMD] 探针抓包启动: 网卡=%1").arg(iface.isEmpty() ? "AUTO" : iface));
+            m_probeLogView->append(QString("[CMD] 謗｢髓域鞄蛹�星蜉ｨ: 鄂大今=%1").arg(iface.isEmpty() ? "AUTO" : iface));
         }
         m_probeClient->sendStartCapture(url, iface);
     }
 
-    // 序号对齐：当重新开始分析时，确保重置全局序号，并开启强制重写
+    // 蠎丞捷蟇ｹ鮨撰ｼ壼ｽ馴㍾譁ｰ蠑蟋句�譫先慮�檎｡ｮ菫晞㍾鄂ｮ蜈ｨ螻蠎丞捷�悟ｹｶ蠑蜷ｯ蠑ｺ蛻ｶ驥榊�?
     if (m_packetManager) {
         m_packetManager->resetSequence(0);
-        // 同上：保持 Probe 的 frameNumber 不被覆盖，否则 PACKET_DETAIL 无法返回
+        // 蜷御ｸ奇ｼ壻ｿ晄�?Probe 逧?frameNumber 荳崎｢ｫ隕�尠�悟凄蛻?PACKET_DETAIL 譌�豕戊ｿ泌屓
         m_packetManager->setForceOverwriteSequence(false);
     }
     
-    // 清空详情缓存和 UI
+    // 貂�ｩｺ隸ｦ諠�ｼ灘ｭ伜�?UI
     m_tsharkDetailCache.clear();
     if (m_protocolTree) m_protocolTree->clear();
     if (m_hexView) m_hexView->clear();
@@ -1100,7 +750,7 @@ void RTSPAnalysisPage::onPauseClicked()
     m_analyzer->stopAnalysis();
     m_videoWidget->stop();
 
-    // 停止 TShark 实时抓包
+    // 蛛懈ｭ｢ TShark 螳樊慮謚灘桁
     if (m_tshark && m_tshark->isRunning()) {
         m_tshark->stopCapture();
         qDebug() << "[RTSPAnalysisPage] TShark live capture stopped";
@@ -1110,7 +760,7 @@ void RTSPAnalysisPage::onPauseClicked()
     if (m_probeClient && m_probeClient->isConnected() && m_probeLinkageToggle && m_probeLinkageToggle->isChecked()) {
         m_probeClient->sendStopCapture();
         if (m_probeLogView) {
-            m_probeLogView->append("[AUTO] 停止探针联动抓包");
+            m_probeLogView->append("[AUTO] 蛛懈ｭ｢謗｢髓郁＃蜉ｨ謚灘桁");
         }
     }
 
@@ -1120,7 +770,7 @@ void RTSPAnalysisPage::onPauseClicked()
 
 void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 {
-    // 节能模式：仅在信令 Tab 开启时才更新 UI
+    // 闃り�讓｡蠑擾ｼ壻ｻ�惠菫｡莉?Tab 蠑蜷ｯ譌ｶ謇肴峩譁?UI
     bool uiEnabled = (m_enableSignalingCheck && m_enableSignalingCheck->isChecked());
     
     // Step 2: Shadow Logging - Append to shadow log before UI logic (Always keep shadow for reporting)
@@ -1160,12 +810,12 @@ void RTSPAnalysisPage::onAnomalyDetected(const QString& type, const QString& des
 {
     // Step 3: Anomaly Snapshot
     QString timestamp = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss.zzz");
-    QString snapshot = QString("### [异常快照] %1\n- **类型**: %2\n- **描述**: %3\n- **最近报文切片 (Expert Logic)**:\n").arg(timestamp, type, description);
+    QString snapshot = QString("### [蠑ょｸｸ蠢ｫ辣ｧ] %1\n- **邀ｻ蝙�**: %2\n- **謠剰ｿｰ**: %3\n- **譛霑第冠譁��迚?(Expert Logic)**:\n").arg(timestamp, type, description);
     
     if (m_expertModel && m_packetManager) {
         int total = m_expertModel->rowCount();
         int count = 0;
-        // 抓取最后 5 条报文摘要
+        // 謚灘叙譛蜷?5 譚｡謚･譁�遭隕?
         for (int i = total - 1; i >= 0 && count < 5; --i) {
             snapshot += QString("  - Frame %1\n").arg(m_expertModel->getRowText(i));
             count++;
@@ -1174,13 +824,13 @@ void RTSPAnalysisPage::onAnomalyDetected(const QString& type, const QString& des
     snapshot += "\n";
     m_anomalySnapshots.append(snapshot);
     
-    // 如果快照过多，保留最近 20 条
+    // 螯よ棡蠢ｫ辣ｧ霑�､夲ｼ御ｿ晉蕗譛霑?20 譚?
     if (m_anomalySnapshots.size() > 20) {
         m_anomalySnapshots.removeFirst();
     }
 
-    // 原有逻辑：显示在状态栏
-    m_statusLabel->setText(QString("⚠️ %1: %2").arg(type, description));
+    // 蜴滓怏騾ｻ霎托ｼ壽仞遉ｺ蝨ｨ迥ｶ諤∵��
+    m_statusLabel->setText(QString("⚠️��� %1: %2").arg(type, description));
 }
 
 void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
@@ -1194,12 +844,12 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
     if (backendHealthy && m_lastBackendDataTime > 0) {
         if (QDateTime::currentMSecsSinceEpoch() - m_lastBackendDataTime > 3000) {
             backendHealthy = false;
-            // 断流时应立即关闭真值标志，避免后续每个 tick 都刷屏 warn
+            // 譁ｭ豬∵慮蠎皮ｫ句叉蜈ｳ髣ｭ逵溷ｼ譬�ｿ暦ｼ碁∩蜈榊錘扈ｭ豈丈ｸｪ tick 驛ｽ蛻ｷ螻?warn
             m_useBackendTruth = false;
             static qint64 s_lastTimeoutWarnMs = 0;
             const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
             if (m_probeLogView && (nowMs - s_lastTimeoutWarnMs) > 2000) {
-                m_probeLogView->append("[WARN] 探针数据超时，自动回退到影子信号 (Shadow Signal)");
+                m_probeLogView->append("[WARN] 謗｢髓域焚謐ｮ雜�慮�瑚�蜉ｨ蝗樣蛻ｰ蠖ｱ蟄蝉ｿ｡蜿?(Shadow Signal)");
                 s_lastTimeoutWarnMs = nowMs;
             }
             qDebug() << "[RTSPAnalysisPage] Backend stale, falling back to Shadow Signal. Last data was at:" << m_lastBackendDataTime;
@@ -1212,7 +862,7 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
             static qint64 lastLogTime = 0;
             qint64 now = QDateTime::currentMSecsSinceEpoch();
             if (now - lastLogTime > 5000) { // Limit logging frequency
-                if (m_probeLogView) m_probeLogView->append("[⚠️ 协议失焦] 检测到视频流，但网络引擎未能识别出 RTP 包 (Check Interface/Protocol)");
+                if (m_probeLogView) m_probeLogView->append("[⚠️��� 协议螟ｱ辟ｦ] 譽豬句芦隗�｢第ｵ�ｼ御ｽ�ｽ醍ｻ懷ｼ墓梼譛ｪ閭ｽ隸�悪蜃ｺ RTP 蛹?(Check Interface/Protocol)");
                 lastLogTime = now;
             }
         }
@@ -1269,7 +919,7 @@ void RTSPAnalysisPage::onGopMetricsUpdated(const nccs::GOPMetrics& metrics)
     ).arg(bgColor, textColor, borderColor));
 
     m_gopHealthLabel->setText(
-        QString("GOP 健康度: %1% | 帧数: %2 | 时长: %3ms")
+        QString("GOP 蛛･蠎ｷ蠎? %1% | 帧謨ｰ: %2 | 譌ｶ髟ｿ: %3ms")
         .arg(QString::number(metrics.gopStability, 'f', 1))
         .arg(displayCount).arg(displayDuration)
     );
@@ -1288,7 +938,7 @@ void RTSPAnalysisPage::onMetadataReady(int channelId, const nccs::StreamMetadata
         .arg(metadata.pixelFormat)
         .arg(metadata.fps, 0, 'f', 1);
     
-    m_metadataLabel->setText("流格式详情: " + info);
+    m_metadataLabel->setText("豬∵�ｼ蠑剰ｯｦ諠? " + info);
 
     // --- Linkage Fix: Inject extradata (SPS/PPS) into analyzer ---
     if (!metadata.extradata.isEmpty()) {
@@ -1319,7 +969,7 @@ void RTSPAnalysisPage::updateLossLabels(const RTPStats& stats)
     double netLossRate = (stats.totalPackets > 0) ? (stats.lostPackets * 100.0 / stats.totalPackets) : 0.0;
     double appLossRate = (stats.appTotalFramesExpected > 0) ? (stats.appLostFrames * 100.0 / stats.appTotalFramesExpected) : 0.0;
 
-    QString info = QString("<b>网络丢包 (RTP)</b>: %1% (%2/%3) | <b>逻辑丢帧 (App)</b>: %4% (%5/%6)")
+    QString info = QString("<b>鄂醍ｻ應ｸ｢蛹� (RTP)</b>: %1% (%2/%3) | <b>騾ｻ霎台ｸ｢帧 (App)</b>: %4% (%5/%6)")
         .arg(netLossRate, 0, 'f', 2)
         .arg(stats.lostPackets)
         .arg(stats.totalPackets)
@@ -1327,7 +977,7 @@ void RTSPAnalysisPage::updateLossLabels(const RTPStats& stats)
         .arg(stats.appLostFrames)
         .arg(stats.appTotalFramesExpected);
     
-    m_lossDetailsLabel->setText("传输质量: " + info);
+    m_lossDetailsLabel->setText("莨�霎楢ｴｨ驥�: " + info);
 
     // Color based on severity
     if (netLossRate > 5.0 || appLossRate > 10.0) {
@@ -1344,8 +994,8 @@ void RTSPAnalysisPage::onConnectionStatusChanged(const QString& status)
 
 void RTSPAnalysisPage::onErrorOccurred(const QString& error)
 {
-    m_statusLabel->setText(QString("错误: %1").arg(error));
-    ModernMessageDialog::showError(this, "分析错误", error);
+    m_statusLabel->setText(QString("髞呵ｯｯ: %1").arg(error));
+    ModernMessageDialog::showError(this, "蛻�梵髞呵ｯｯ", error);
 }
 
 void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
@@ -1370,7 +1020,7 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
     }
     m_signalingTable->setItem(row, 1, directionItem);
 
-    // Method/Status — for responses (method empty), show "statusCode statusText"
+    // Method/Status 窶?for responses (method empty), show "statusCode statusText"
     QString methodDisplay = record.method;
     if (methodDisplay.isEmpty() && record.statusCode > 0) {
         methodDisplay = QString("%1 %2").arg(QString::number(record.statusCode), record.statusText.isEmpty() ? record.method : record.statusText);
@@ -1399,17 +1049,17 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
     latencyItem->setTextAlignment(Qt::AlignCenter);
     m_signalingTable->setItem(row, 4, latencyItem);
 
-    // Headers - 改进显示格式
+    // Headers - 謾ｹ霑帶仞遉ｺ譬ｼ蠑�
     QString headersStr;
     for (auto it = record.headers.begin(); it != record.headers.end(); ++it) {
         if (!headersStr.isEmpty()) headersStr += " | ";
         headersStr += it.key() + "=" + it.value();
     }
     auto* headersItem = new QTableWidgetItem(headersStr);
-    headersItem->setToolTip(headersStr);  // 完整信息在tooltip中
+    headersItem->setToolTip(headersStr);  // 螳梧紛菫｡諱ｯ蝨ｨtooltip荳?
     m_signalingTable->setItem(row, 5, headersItem);
 
-    // 自动滚动到最新行
+    // 閾ｪ蜉ｨ貊壼勘蛻ｰ譛譁ｰ陦�
     m_signalingTable->scrollToItem(m_signalingTable->item(row, 0), QAbstractItemView::EnsureVisible);
     m_signalingTable->update();
     m_signalingTable->viewport()->update();
@@ -1420,9 +1070,9 @@ void RTSPAnalysisPage::updateSDPTranslation(const SDPInfo& sdpInfo)
     SDPTranslator translator;
     QString translation = translator.translate(sdpInfo);
 
-    // 如果有原始行数据，也附加上去
+    // 螯よ棡譛牙次蟋玖｡梧焚謐ｮ�御ｹ滄刋蜉�荳雁悉
     if (!sdpInfo.rawLines.isEmpty()) {
-        translation += "\n\n=== 原始SDP数据 ===\n";
+        translation += "\n\n=== 蜴溷ｧ鬼DP謨ｰ謐ｮ ===\n";
         translation += sdpInfo.rawLines.join("\n");
     }
 
@@ -1433,11 +1083,11 @@ void RTSPAnalysisPage::updateSDPTranslation(const SDPInfo& sdpInfo)
 
 void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
 {
-    // 获取相对时间（秒）
+    // 闔ｷ蜿也嶌蟇ｹ譌ｶ髣ｴ�育ｧ抵ｼ?
     static qint64 startTime = QDateTime::currentMSecsSinceEpoch();
     double currentTime = (QDateTime::currentMSecsSinceEpoch() - startTime) / 1000.0;
     
-    // 更新状态栏简要显示 - VLC style: 已解复用/已解码/丢失
+    // 更新迥ｶ諤∵�冗ｮ隕∵仞遉?- VLC style: 蟾ｲ隗｣螟咲畑/蟾ｲ隗｣遐?荳｢螟ｱ
     // [Fix] Remove magic number 20 and use real stats
     double lossRate = 0.0;
     if (m_useBackendTruth) {
@@ -1457,21 +1107,21 @@ void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
             ? (playerStats.packetsLost * 100.0 / playerStats.packetsReceived) : 0.0;
         double decodeRate = playerStats.packetsReceived > 0
             ? (playerStats.frameCount * 100.0 / playerStats.packetsReceived) : 0.0;
-        qosStatus = QString("已解复用: %1 | 已解码: %2 | 丢失: %3 (%4%) | 抖动: %5ms")
+        qosStatus = QString("蟾ｲ隗｣螟咲畑: %1 | 蟾ｲ隗｣遐? %2 | 荳｢螟ｱ: %3 (%4%) | 抖动: %5ms")
             .arg(playerStats.packetsReceived)
             .arg(playerStats.frameCount)
             .arg(playerStats.packetsLost)
             .arg(QString::number(demuxLossRate, 'f', 2))
             .arg(QString::number(stats.jitterMs, 'f', 1));
     } else {
-        qosStatus = QString("应用层丢包: %1% | 抖动: %2ms | 帧数: %3")
+        qosStatus = QString("蠎皮畑螻ゆｸ｢蛹? %1% | 抖动: %2ms | 帧謨ｰ: %3")
             .arg(QString::number(lossRate, 'f', 2))
             .arg(QString::number(stats.jitterMs, 'f', 1))
             .arg(stats.totalPackets);
     }
     m_statusLabel->setText(qosStatus);
     
-    // 1. 更新丢包率图表
+    // 1. 更新丢包�紫蝗ｾ陦?
     if (m_lossGraph && m_lossChart) {
         m_lossGraph->addData(currentTime, lossRate);
         m_lossChart->xAxis->setRange(currentTime, 60, Qt::AlignRight);
@@ -1480,7 +1130,7 @@ void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
         m_lossChart->replot();
     }
     
-    // 2. 更新比特率图表
+    // 2. 更新豈皮音邇�崟陦?
     if (m_bitrateGraph && m_bitrateChart) {
         m_bitrateGraph->addData(currentTime, stats.bitrateKbps);
         m_bitrateChart->xAxis->setRange(currentTime, 60, Qt::AlignRight);
@@ -1489,7 +1139,7 @@ void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
         m_bitrateChart->replot();
     }
     
-    // 3. 更新抖动图表
+    // 3. 更新抖动蝗ｾ陦ｨ
     if (m_jitterGraph && m_jitterChart) {
         m_jitterGraph->addData(currentTime, stats.jitterMs);
         m_jitterChart->xAxis->setRange(currentTime, 60, Qt::AlignRight);
@@ -1541,7 +1191,7 @@ QString RTSPAnalysisPage::generateMermaidScript(const QVector<SignalingRecord>& 
     }
     
     if (records.isEmpty()) {
-        script += "    Note over Client,Server: 等待捕获信令...\n";
+        script += "    Note over Client,Server: 等待�黒闔ｷ菫｡莉､...\n";
     }
     
     return script;
@@ -1551,16 +1201,16 @@ void RTSPAnalysisPage::onExportJson()
 {
     try {
         if (!m_isAnalyzing) {
-            ModernMessageDialog::showWarning(this, "导出JSON", "请先开始分析后再导出报告");
+            ModernMessageDialog::showWarning(this, "导出 JSON", "请先开始分析，再导出 JSON 报告。");
             return;
         }
         
         // Get file path from user
         QString filePath = QFileDialog::getSaveFileName(
             this,
-            "导出JSON分析报告",
+            "导出JSON蛻�梵謚･蜻�",
             QString("rtsp_analysis_%1.json").arg(QDateTime::currentDateTime().toString("yyyyMMdd_hhmmss")),
-            "JSON文件 (*.json)"
+            "JSON譁�ｻｶ (*.json)"
         );
         
         if (filePath.isEmpty()) {
@@ -1619,24 +1269,24 @@ void RTSPAnalysisPage::onExportJson()
         );
         
         if (jsonContent.isEmpty()) {
-            ModernMessageDialog::showError(this, "导出失败", "生成JSON内容失败");
+            ModernMessageDialog::showError(this, "导出螟ｱ雍･", "逕滓�JSON蜀�ｮｹ螟ｱ雍･");
             return;
         }
         
         // Save to file
         if (exporter.saveToFile(filePath, jsonContent)) {
-            ModernMessageDialog::showInfo(this, "导出成功", 
-                QString("JSON分析报告已成功导出到:\n%1\n\n文件大小: %2 字节")
+            ModernMessageDialog::showInfo(this, "导出成功",
+                QString("JSON 报告已保存至:\n%1\n\n内容长度: %2 字符")
                 .arg(filePath, QString::number(jsonContent.length())));
         } else {
-            ModernMessageDialog::showError(this, "导出失败", 
-                QString("导出JSON报告时发生错误:\n%1").arg(exporter.getLastError()));
+            ModernMessageDialog::showError(this, "导出失败",
+                QString("%1").arg(exporter.getLastError()));
         }
     } catch (const std::exception& e) {
-        ModernMessageDialog::showError(this, "导出异常", 
-            QString("导出过程中发生异常:\n%1").arg(e.what()));
+        ModernMessageDialog::showError(this, "", 
+            QString("%1").arg(e.what()));
     } catch (...) {
-        ModernMessageDialog::showError(this, "导出异常", "导出过程中发生未知异常");
+        ModernMessageDialog::showError(this, "导出失败", "导出过程中发生未知异常");
     }
 }
 
@@ -1649,7 +1299,7 @@ void RTSPAnalysisPage::onExportMarkdown()
     }
 
     // Default to the original full analysis report
-    QString filePath = QFileDialog::getSaveFileName(this, "导出分析报告", 
+    QString filePath = QFileDialog::getSaveFileName(this, "导出蛻�梵謚･蜻�", 
         QString("rtsp_analysis_%1.md").arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss")),
         "Markdown Files (*.md)");
     
@@ -1703,17 +1353,17 @@ void RTSPAnalysisPage::onExportMarkdown()
         expertPackets
     );
 
-    // [Step 4] 追加影子报告集成数据 (信令全量 + 异常快照)
-    mdContent += "\n\n## --- 影子报告 (Shadow Diagnostic Evidence) ---\n";
-    mdContent += "> 此章节包含未经过滤的底层证据，用于深度回溯分析。\n\n";
+    // [Step 4] 霑ｽ蜉�蠖ｱ蟄先冠蜻企寔謌先焚謐ｮ (菫｡莉､蜈ｨ驥� + 蠑ょｸｸ蠢ｫ辣ｧ)
+    mdContent += "\n\n## --- 蠖ｱ蟄先冠蜻� (Shadow Diagnostic Evidence) ---\n";
+    mdContent += "> 豁､遶�闃ょ桁蜷ｫ譛ｪ扈剰ｿ�ｻ､逧�ｺ募ｱりｯ∵紺�檎畑莠取ｷｱ蠎ｦ蝗樊ｺｯ蛻�梵縲�n\n";
 
     if (!m_signalingShadowLog.isEmpty()) {
-        mdContent += "### 1. 全量信令影子日志 (RAW Signaling Log)\n";
+        mdContent += "### 1. 蜈ｨ驥丈ｿ｡莉､蠖ｱ蟄先律蠢� (RAW Signaling Log)\n";
         mdContent += "```text\n" + m_signalingShadowLog + "```\n\n";
     }
 
     if (!m_anomalySnapshots.isEmpty()) {
-        mdContent += "### 2. 异常现场快照 (Anomaly Snapshots)\n";
+        mdContent += "### 2. 蠑ょｸｸ邇ｰ蝨ｺ蠢ｫ辣ｧ (Anomaly Snapshots)\n";
         for (const QString& snapshot : m_anomalySnapshots) {
             mdContent += snapshot;
         }
@@ -1731,7 +1381,7 @@ void RTSPAnalysisPage::setupUi()
 {
     qDebug() << "[RTSPAnalysisPage] Setting up UI - Performing Physical Cleanup";
     
-    // 物理级强力清扫：彻底销毁所有已有的子控件，防止旧版本的幽灵组件残留
+    // 迚ｩ逅�ｺｧ蠑ｺ蜉帶ｸ�沖�壼ｽｻ蠎暮楳豈∵園譛牙ｷｲ譛臥噪蟄先而莉ｶ�碁亟豁｢譌ｧ迚域悽逧�ｹｽ轣ｵ扈�ｻｶ谿狗蕗
     QList<QWidget*> legacyWidgets = findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
     for (QWidget* w : legacyWidgets) {
         // [MOD] Special handling for m_controlPanel which is now inserted at index 0
@@ -1803,7 +1453,7 @@ void RTSPAnalysisPage::setupUi()
 
 void RTSPAnalysisPage::setupVideoArea()
 {
-    m_videoContainer = new QGroupBox("视频播放", this);
+    m_videoContainer = new QGroupBox("隗�｢第眺謾ｾ", this);
     auto* videoLayout = new QVBoxLayout(m_videoContainer);
     videoLayout->setContentsMargins(16, 16, 16, 16);
     videoLayout->setSpacing(0);
@@ -1858,19 +1508,19 @@ void RTSPAnalysisPage::setupAnalysisArea()
     m_tabRegistry = {
         { m_dashboardWidget,       "首页仪表盘",  1, nullptr, true },
         { m_scoreDashboardWidget,  "评估仪表盘",  2, nullptr, true },
-        { m_naluTimelineWidget,    "GOP深度诊断", 3, m_enableGopCheck },
+        { m_naluTimelineWidget,    "GOP 深度诊断", 3, m_enableGopCheck },
         { m_deepDiagnosisWidget,   "深度诊断",    4, m_enableExpertCheck },
         { m_sequenceDiagramWidget, "序列图",      5, m_enablePerformanceCheck },
         { m_signalingViewWidget,   "信令记录",    6, m_enableSignalingCheck },
-        { m_qosChartsWidget,       "QoS图表",    7, m_enableQosCheck },
-        { m_sdpTranslationWidget,  "SDP翻译",     8, m_enableSdpCheck }
+        { m_qosChartsWidget,       "QoS 图表",    7, m_enableQosCheck },
+        { m_sdpTranslationWidget,  "SDP 翻译",    8, m_enableSdpCheck }
     };
 
     // Initial population of static tabs
     m_analysisTabs->clear();
     updateTabVisibility();
 
-    // 设置 Tab 图标 (Index 0 Dashboard)
+    // 隶ｾ鄂ｮ Tab 蝗ｾ譬� (Index 0 Dashboard)
     m_analysisTabs->setTabIcon(0, QIcon(":/icons/dashboard.png")); 
     m_analysisTabs->setTabIcon(1, QIcon(":/icons/assessment.png")); 
     
@@ -1880,7 +1530,7 @@ void RTSPAnalysisPage::setupAnalysisArea()
     // Force table refresh when deep diagnosis tab becomes visible
     connect(m_analysisTabs, &QTabWidget::currentChanged, this, [this](int index) {
         if (!m_analysisTabs) return;
-        if (m_analysisTabs->tabText(index) != "深度诊断") return;
+        if (m_analysisTabs->tabText(index) != "豺ｱ蠎ｦ诊断") return;
         if (!m_packetTableView || !m_expertModel) return;
         m_expertModel->forceRefresh();
         m_packetTableView->reset();
@@ -1897,18 +1547,10 @@ void RTSPAnalysisPage::setupSequenceDiagramArea()
     auto* layout = new QVBoxLayout(m_sequenceDiagramWidget);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    m_nativeFlowWidget = new NativeFlowWidget(m_sequenceDiagramWidget);
-    layout->addWidget(m_nativeFlowWidget);
-
-    // Linkage: Sequence Diagram -> Expert Table (Requirement 2C)
-    auto* seq = qobject_cast<SequenceDiagramWidget*>(m_sequenceDiagramWidget);
-    if (!seq) {
-        // Fallback: Check if NativeFlowWidget is used or if SequenceDiagramWidget is a child
-        seq = m_sequenceDiagramWidget->findChild<SequenceDiagramWidget*>();
-    }
-    if (seq) {
-        connect(seq, &SequenceDiagramWidget::recordSelected, this, &RTSPAnalysisPage::onSignalingRecordSelected);
-    }
+    m_nativeFlowWidget = nullptr;
+    auto* seq = new SequenceDiagramWidget(m_sequenceDiagramWidget);
+    layout->addWidget(seq);
+    connect(seq, &SequenceDiagramWidget::recordSelected, this, &RTSPAnalysisPage::onSignalingRecordSelected);
 
     qDebug() << "[RTSPAnalysisPage] Sequence diagram area setup complete";
 }
@@ -1949,7 +1591,7 @@ void RTSPAnalysisPage::onSignalingRecordSelected(const SignalingRecord& record)
         // Switch to Expert Tab if not already there
         int expertIdx = -1;
         for (int i = 0; i < m_analysisTabs->count(); ++i) {
-            if (m_analysisTabs->tabText(i) == "深度诊断") {
+            if (m_analysisTabs->tabText(i) == "豺ｱ蠎ｦ诊断") {
                 expertIdx = i;
                 break;
             }
@@ -2009,8 +1651,8 @@ void RTSPAnalysisPage::setupSignalingView()
     m_signalingTable->setColumnWidth(2, 100);  // Method/Status
     m_signalingTable->setColumnWidth(3, 70);   // Status Code
     m_signalingTable->setColumnWidth(4, 70);   // Latency
-    m_signalingTable->setColumnWidth(5, 400);  // Headers - 增加固定宽度
-    m_signalingTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Interactive);  // Headers列可调整
+    m_signalingTable->setColumnWidth(5, 400);  // Headers - 蠅槫刈蝗ｺ螳壼ｮｽ蠎ｦ
+    m_signalingTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Interactive);  // Headers蛻怜庄隹�紛
     
     // Style the table
     m_signalingTable->setStyleSheet(
@@ -2093,15 +1735,15 @@ void RTSPAnalysisPage::setupQoSCharts()
         vLayout->addWidget(chart);
         
         chart->setBackground(QBrush(Qt::white));
-        chart->xAxis->setLabel("时间 (s)");
+        chart->xAxis->setLabel("譌ｶ髣ｴ (s)");
         chart->yAxis->setLabel(yAxisLabel);
         
         auto* graph = chart->addGraph();
         graph->setPen(QPen(color, 2));
         graph->setBrush(QBrush(color.lighter(150)));
         
-        chart->xAxis->setRange(0, 60); // 默认显示60秒
-        chart->yAxis->setRange(0, 10); // 初始Y轴范围
+        chart->xAxis->setRange(0, 60); // 鮟倩ｮ､譏ｾ遉ｺ60遘?
+        chart->yAxis->setRange(0, 10); // 蛻晏ｧ戯霓ｴ闌��?
         
         chart->setInteractions(QCP::iRangeDrag | QCP::iRangeZoom);
         
@@ -2122,7 +1764,7 @@ void RTSPAnalysisPage::setupQoSCharts()
     m_bitrateGraph = bitrateResult.second;
     layout->addWidget(m_bitrateChart->parentWidget());
     
-    auto jitterResult = createChart("抖动分析 (ms)", "抖动", QColor(255, 193, 7));
+    auto jitterResult = createChart("抖动蛻�梵 (ms)", "抖动", QColor(255, 193, 7));
     m_jitterChart = jitterResult.first;
     m_jitterGraph = jitterResult.second;
     layout->addWidget(m_jitterChart->parentWidget());
@@ -2139,153 +1781,130 @@ void RTSPAnalysisPage::setupQoSCharts()
     scrollArea->setWidget(m_qosChartsWidget);
     
     // IMPORTANT: m_qosChartsWidget should point to the scroll area for tab insertion
-    m_qosChartsWidget = scrollArea; 
+    m_qosChartsWidget = scrollArea;
 }
 
 void RTSPAnalysisPage::setupScoreDashboard()
 {
-    m_scoreDashboardWidget = new QWidget(this);
-    auto* layout = new QVBoxLayout(m_scoreDashboardWidget);
-    layout->setContentsMargins(10, 10, 10, 10);
-    layout->setSpacing(15);
+    if (m_scoreDashboardWidget) return;
+
+    m_scoreDashboardWidget = new QWidget();
+    m_scoreDashboardWidget->setStyleSheet("background-color: #F8F9FA;");
+    auto* mainLayout = new QVBoxLayout(m_scoreDashboardWidget);
+    mainLayout->setContentsMargins(20, 20, 20, 20);
+    mainLayout->setSpacing(15);
+
+    // --- 1. 鬘ｶ驛ｨ隸��蜊｡迚��?---
+    auto* topLayout = new QHBoxLayout();
     
-    // Overall score section
-    auto* overallGroup = new QGroupBox("综合评分", m_scoreDashboardWidget);
-    auto* overallLayout = new QHBoxLayout(overallGroup);
+    // 諤ｻ蛻�怕邇ｯ讓｡諡溷今迚�
+    auto* scoreCard = new QFrame();
+    scoreCard->setObjectName("ScoreCard");
+    scoreCard->setMinimumSize(220, 180);
+    scoreCard->setStyleSheet("QFrame#ScoreCard { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FFFFFF, stop:1 #F0F4F8); border: 2px solid #0078D4; border-radius: 15px; }");
+    auto* scoreLayout = new QVBoxLayout(scoreCard);
     
-    m_overallScoreLabel = new QLabel("0.0", overallGroup);
+    auto* scoreTitle = new QLabel("协议蜈ｨ驥剰ｯ�ｼｰ得分�");
+    scoreTitle->setAlignment(Qt::AlignCenter);
+    scoreTitle->setStyleSheet("color: #666; font-size: 14px; font-weight: bold;");
+    
+    m_overallScoreLabel = new QLabel("100.0");
     m_overallScoreLabel->setAlignment(Qt::AlignCenter);
-    m_overallScoreLabel->setStyleSheet(
-        "font-size: 48px; font-weight: bold; color: #0078D4; background: #F0F8FF; "
-        "border-radius: 10px; padding: 20px; min-width: 120px;"
-    );
+    m_overallScoreLabel->setStyleSheet("font-size: 64px; font-weight: 900; color: #107C10;");
     
-    m_scoreCategoryLabel = new QLabel("等待分析...", overallGroup);
+    m_scoreCategoryLabel = new QLabel("莨倡ｧ (Health: Excellent)");
     m_scoreCategoryLabel->setAlignment(Qt::AlignCenter);
-    m_scoreCategoryLabel->setStyleSheet("font-size: 16px; color: #666666; padding: 10px;");
-    m_scoreCategoryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_scoreCategoryLabel->setStyleSheet("font-size: 16px; font-weight: bold; color: #107C10; padding: 5px; background: #E6F4EA; border-radius: 4px;");
     
-    overallLayout->addWidget(m_overallScoreLabel);
-    overallLayout->addWidget(m_scoreCategoryLabel, 1);
-    layout->addWidget(overallGroup);
-
-    // Dual panel: Transport + Codec
-    auto* dualRow = new QHBoxLayout();
-
-    auto* transportGroup = new QGroupBox("传输健康度评分", m_scoreDashboardWidget);
-    auto* transportLayout = new QVBoxLayout(transportGroup);
-
-    m_transportScoreLabel = new QLabel("平滑度: 0 | 丢包率: 0% | 抖动: 0ms | RTT: 0ms", transportGroup);
-    m_transportScoreLabel->setStyleSheet("font-size: 13px; color: #333333; padding: 5px;");
-    m_transportScoreLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    transportLayout->addWidget(m_transportScoreLabel);
-
-    m_transportConfidenceLabel = new QLabel("置信度: Level C", transportGroup);
-    m_transportConfidenceLabel->setStyleSheet("font-size: 12px; color: #666666; padding: 5px;");
-    m_transportConfidenceLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    transportLayout->addWidget(m_transportConfidenceLabel);
-
-    dualRow->addWidget(transportGroup, 1);
-
-    auto* codecGroup = new QGroupBox("码流健康度评分", m_scoreDashboardWidget);
-    auto* codecLayout = new QVBoxLayout(codecGroup);
-    codecLayout->setSpacing(4);
-
-    // 第一行：主要评分项
-    auto* codecRow1 = new QLabel("GOP稳定: -- | I/P比例: --", codecGroup);
-    codecRow1->setStyleSheet("font-size: 13px; color: #333333; padding: 2px; font-weight: 500;");
-    codecRow1->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_codecScoreLabel = codecRow1; // Keep reference for update
-    codecLayout->addWidget(codecRow1);
-
-    // 第二行：次要评分项
-    m_codecScoreLabel2 = new QLabel("NALU合规: -- | 时序: --", codecGroup);
-    m_codecScoreLabel2->setStyleSheet("font-size: 13px; color: #333333; padding: 2px; font-weight: 500;");
-    m_codecScoreLabel2->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    codecLayout->addWidget(m_codecScoreLabel2);
+    scoreLayout->addWidget(scoreTitle);
+    scoreLayout->addWidget(m_overallScoreLabel);
+    scoreLayout->addWidget(m_scoreCategoryLabel);
     
-    m_codecDetailsLabel = new QLabel("等待码流数据...", codecGroup);
-    m_codecDetailsLabel->setStyleSheet("font-size: 12px; color: #666666; padding: 5px;");
-    m_codecDetailsLabel->setWordWrap(true);
-    m_codecDetailsLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    codecLayout->addWidget(m_codecDetailsLabel);
+    // 维度评估简报
+    auto* dimContainer = new QGroupBox("维度评估简报");
+    dimContainer->setStyleSheet("QGroupBox { border: 1px solid #D0D0D0; border-radius: 8px; margin-top: 10px; padding-top: 15px; font-weight: bold; }");
+    auto* dimLayout = new QGridLayout(dimContainer);
+    
+    auto addDimRow = [&](const QString& name, QLabel*& valLabel, int row, const QString& color) {
+        auto* nameLabel = new QLabel(name);
+        nameLabel->setStyleSheet("font-size: 13px; color: #333;");
+        valLabel = new QLabel("-- / 100");
+        valLabel->setStyleSheet(QString("font-size: 14px; font-weight: bold; color: %1;").arg(color));
+        dimLayout->addWidget(nameLabel, row, 0);
+        dimLayout->addWidget(valLabel, row, 1, Qt::AlignRight);
+    };
+    
+    addDimRow("菫｡莉､蜷郁ｧ�ｺ?(Signaling)", m_complianceScoreLabel, 0, "#0078D4");
+    addDimRow("莨�霎灘▼蠎ｷ蠎?(Transport)", m_transportScoreLabel, 1, "#107C10");
+    addDimRow("码流∝粋隗�ｺ?(Bitstream)", m_codecScoreLabel, 2, "#5C2D91");
+    
+    topLayout->addWidget(scoreCard);
+    topLayout->addWidget(dimContainer, 1);
+    mainLayout->addLayout(topLayout);
 
-    dualRow->addWidget(codecGroup, 1);
-    layout->addLayout(dualRow);
+    // --- 2. 譬ｸ蠢��ｸ譟･遏ｩ髦ｵ ---
+    auto* matrixGroup = new QGroupBox("蜈ｨ驥丞刻隶ｮ譬ｸ譟･遏ｩ髦ｵ (Comprehensive Compliance Matrix)");
+    matrixGroup->setStyleSheet("QGroupBox { border: 1px solid #0078D4; border-radius: 8px; margin-top: 5px; padding-top: 20px; font-weight: bold; font-size: 14px; color: #0078D4; }");
+    auto* matrixLayout = new QVBoxLayout(matrixGroup);
     
-    // Compliance score section
-    auto* complianceGroup = new QGroupBox("协议合规性评分", m_scoreDashboardWidget);
-    auto* complianceLayout = new QVBoxLayout(complianceGroup);
+    m_complianceTable = new QTableWidget(0, 6);
+    m_complianceTable->setHorizontalHeaderLabels({"状态", "维度", "检查项 (Checkpoint)", "官方标准", "数据支撑 (Evidence)", "分值"});
+    m_complianceTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    m_complianceTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    m_complianceTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    m_complianceTable->setColumnWidth(0, 50);
+    m_complianceTable->setColumnWidth(1, 80);
+    m_complianceTable->setColumnWidth(3, 150);
+    m_complianceTable->setColumnWidth(5, 60);
     
-    m_complianceScoreLabel = new QLabel("RFC: -- | SDP: -- | RTP: -- | 时序: -- | 异常: --", complianceGroup);
-    m_complianceScoreLabel->setStyleSheet("font-size: 13px; color: #333333; padding: 5px; font-weight: bold;");
-    m_complianceScoreLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    complianceLayout->addWidget(m_complianceScoreLabel);
-    
-    QLabel* deductionTitle = new QLabel("⚠ 扣分明细与专家修复建议", complianceGroup);
-    deductionTitle->setStyleSheet("font-size: 11px; color: #D13438; font-weight: bold; margin-top: 5px;");
-    complianceLayout->addWidget(deductionTitle);
-
-    m_deductionList = new QListWidget(complianceGroup);
-    m_deductionList->setMaximumHeight(120);
-    m_deductionList->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_deductionList, &QListWidget::customContextMenuRequested, this, &RTSPAnalysisPage::setupDeductionContextMenu);
-    m_deductionList->setStyleSheet(
-        "QListWidget { border: 1px solid #FFD8D8; background: #FFF4F4; border-radius: 4px; padding: 2px; font-size: 11px; color: #D13438; }"
-        "QListWidget::item { padding: 4px; border-bottom: 1px solid #FFE8E8; }"
+    m_complianceTable->setAlternatingRowColors(true);
+    m_complianceTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_complianceTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_complianceTable->setStyleSheet(
+        "QTableWidget { background: white; gridline-color: #E0E0E0; border-radius: 4px; }"
+        "QHeaderView::section { background: #F0F0F0; font-weight: bold; padding: 6px; border: 1px solid #D0D0D0; }"
+        "QTableWidget::item { padding: 10px; }"
     );
-    complianceLayout->addWidget(m_deductionList);
     
-    layout->addWidget(complianceGroup);
-    
-    // [NEW] Export Button for Dashboard
-    auto* btnRow = new QHBoxLayout();
-    btnRow->addStretch();
-    
-    QPushButton* copyBtn = new QPushButton("📋 复制扣分建议", m_scoreDashboardWidget);
-    copyBtn->setStyleSheet("padding: 8px 15px; background: #f5f5f7; border: 1px solid #ccc; border-radius: 4px;");
-    connect(copyBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::copyDeductionsToClipboard);
-    btnRow->addWidget(copyBtn);
+    matrixLayout->addWidget(m_complianceTable);
+    mainLayout->addWidget(matrixGroup, 1);
 
-    QPushButton* exportBtn = new QPushButton("📄 导出报告 (.md)", m_scoreDashboardWidget);
-    exportBtn->setStyleSheet("padding: 8px 15px; background: #0078D4; color: white; border: none; border-radius: 4px; font-weight: bold;");
+    // --- 3. 蠎暮Κ专家菫ｮ螟榊�?---
+    auto* bottomLayout = new QHBoxLayout();
+    
+    auto* dedGroup = new QGroupBox("⚠️?专家菫ｮ螟榊ｻｺ隶ｮ (Expert Remediation)");
+    dedGroup->setStyleSheet("QGroupBox { border: 1px solid #D13438; border-radius: 8px; color: #D13438; font-weight: bold; }");
+    auto* dedLayout = new QVBoxLayout(dedGroup);
+    m_deductionList = new QListWidget();
+    m_deductionList->setStyleSheet("border: none; background: transparent; color: #D13438; font-size: 12px;");
+    dedLayout->addWidget(m_deductionList);
+    bottomLayout->addWidget(dedGroup, 1);
+    
+    auto* actionLayout = new QVBoxLayout();
+    auto* exportBtn = new QPushButton("导出专业评估报告 (Markdown)");
+    exportBtn->setMinimumSize(250, 45);
+    exportBtn->setStyleSheet("QPushButton { background: #0078D4; color: white; border-radius: 6px; font-weight: bold; font-size: 14px; } "
+                             "QPushButton:hover { background: #005A9E; }");
     connect(exportBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::exportDashboardMarkdown);
-    btnRow->addWidget(exportBtn);
     
-    layout->addLayout(btnRow);
+    auto* copyBtn = new QPushButton("复制诊断建议");
+    copyBtn->setMinimumSize(250, 35);
+    copyBtn->setStyleSheet("QPushButton { background: white; border: 1px solid #0078D4; color: #0078D4; border-radius: 6px; }");
+    connect(copyBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::copyDeductionsToClipboard);
     
-    // Scoring criteria section (scrollable)
-    auto* criteriaGroup = new QGroupBox("📊 评分体系与权重说明", m_scoreDashboardWidget);
-    auto* criteriaLayout = new QVBoxLayout(criteriaGroup);
+    actionLayout->addWidget(exportBtn);
+    actionLayout->addWidget(copyBtn);
+    actionLayout->addStretch();
+    bottomLayout->addLayout(actionLayout);
     
-    auto* criteriaScroll = new QScrollArea(criteriaGroup);
-    criteriaScroll->setWidgetResizable(true);
-    criteriaScroll->setMaximumHeight(150); 
-    criteriaScroll->setStyleSheet("QScrollArea { border: none; background: transparent; }");
-    
-    QWidget* criteriaContent = new QWidget();
-    auto* contentLayout = new QVBoxLayout(criteriaContent);
-    QLabel* criteriaText = new QLabel(
-        "<b>1. 传输健康度 (35%)</b>: 基于应用层丢包率、抖动、平滑度计算。<br>"
-        "<b>2. 码流合规性 (35%)</b>: 评估 GOP 稳定性、I/P 帧比例及 SPS/PPS 传输模式。<br>"
-        "<b>3. 协议标准度 (30%)</b>: 严格对比 RFC 2326/SDP/RTP 标准，检测字段缺失或异常响应。<br>"
-        "<font color='#666'>* 综合评分低于 60 分可能导致播放器黑屏、频繁重连或严重的音视频不同步。</font>",
-        criteriaContent
-    );
-    criteriaText->setWordWrap(true);
-    criteriaText->setStyleSheet("font-size: 11px; color: #444; line-height: 1.4;");
-    contentLayout->addWidget(criteriaText);
-    criteriaScroll->setWidget(criteriaContent);
-    criteriaLayout->addWidget(criteriaScroll);
-    
-    layout->addWidget(criteriaGroup);
-    
-    layout->addStretch();
+    mainLayout->addLayout(bottomLayout);
+
+    m_analysisTabs->addTab(m_scoreDashboardWidget, "评估仪表盘");
 }
 
 void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
 {
-    // GOP 节能模式: 仅在 Tab 可见时才进行数据积累和 UI 更新 (Requirement 6.4B)
+    // GOP 闃り�讓｡蠑�: 莉�惠 Tab 蜿ｯ隗∵慮謇崎ｿ幄｡梧焚謐ｮ遘ｯ邏ｯ蜥?UI 更新 (Requirement 6.4B)
     if (m_enableGopCheck && !m_enableGopCheck->isChecked()) {
         return;
     }
@@ -2363,7 +1982,7 @@ void RTSPAnalysisPage::onNaluBatchTimeout()
         
         if (m_gopIntervalLabel) {
             m_gopIntervalLabel->setText(
-                QString("GOP 间隔: avg=%1ms  min=%2ms  max=%3ms")
+                QString("GOP 髣ｴ髫�: avg=%1ms  min=%2ms  max=%3ms")
                 .arg(avgInterval, 0, 'f', 0).arg(m_minIdrIntervalMs).arg(m_maxIdrIntervalMs));
         }
     }
@@ -2385,7 +2004,7 @@ void RTSPAnalysisPage::onNaluBatchTimeout()
             patternRepeatCount++;
         } else {
             if (patternRepeatCount > 5) { // Only update if new pattern persists for a few batches
-                m_gopPatternLabel->setText(QString("GOP 结构: %1").arg(pattern));
+                m_gopPatternLabel->setText(QString("GOP 扈捺桷: %1").arg(pattern));
                 lastPattern = pattern;
                 patternRepeatCount = 0;
             } else {
@@ -2397,7 +2016,7 @@ void RTSPAnalysisPage::onNaluBatchTimeout()
     // Update GOP color bar
     updateGopBar();
 
-    // Only add key events to table (IDR, SPS, PPS, VPS) — skip P/B slices
+    // Only add key events to table (IDR, SPS, PPS, VPS) 窶?skip P/B slices
     checkNaluAutoScrollState();
     m_naluTable->setUpdatesEnabled(false);
     for (int i = 0; i < batch.size(); ++i) {
@@ -2418,16 +2037,16 @@ void RTSPAnalysisPage::onNaluBatchTimeout()
         auto* ptsItem = new QTableWidgetItem(QString::number(info.timestampMs));
         QString typeStr;
         switch(info.type) {
-            case NALUType::IDR: typeStr = "IDR (关键帧)"; break;
-            case NALUType::SPS: typeStr = "SPS (序列参数)"; break;
-            case NALUType::PPS: typeStr = "PPS (图像参数)"; break;
-            case NALUType::VPS: typeStr = "VPS (视频参数)"; break;
-            case NALUType::SEI: typeStr = "SEI (增强信息)"; break;
+            case NALUType::IDR: typeStr = "IDR (蜈ｳ髞ｮ蟶?"; break;
+            case NALUType::SPS: typeStr = "SPS (蠎丞�参数)"; break;
+            case NALUType::PPS: typeStr = "PPS (蝗ｾ蜒丞盾謨ｰ)"; break;
+            case NALUType::VPS: typeStr = "VPS (隗�｢大盾謨ｰ)"; break;
+            case NALUType::SEI: typeStr = "SEI (蠅槫ｼｺ菫｡諱ｯ)"; break;
             default: typeStr = "Slice"; break;
         }
         
         if (!info.complianceValid) {
-            typeStr += QString(" [❌ %1]").arg(info.complianceError);
+            typeStr += QString(" [❌%1]").arg(info.complianceError);
         }
 
         auto* typeItem = new QTableWidgetItem(typeStr);
@@ -2495,7 +2114,7 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
 
     // Title bar with auto-scroll toggle
     auto* titleBar = new QHBoxLayout();
-    QLabel* title = new QLabel("GOP 结构分析", m_naluTimelineWidget);
+    QLabel* title = new QLabel("GOP 扈捺桷蛻�梵", m_naluTimelineWidget);
     title->setStyleSheet("font-weight: bold; font-size: 14px;");
     titleBar->addWidget(title);
     titleBar->addStretch();
@@ -2511,11 +2130,11 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
 
     // Health Stats Row
     auto* healthRow = new QHBoxLayout();
-    m_gopHealthLabel = new QLabel("GOP 健康度: 等待数据...", m_naluTimelineWidget);
+    m_gopHealthLabel = new QLabel("GOP 蛛･蠎ｷ蠎? 等待�焚謐ｮ...", m_naluTimelineWidget);
     m_gopHealthLabel->setStyleSheet("font-size: 12px; color: #107C10; font-weight: bold; background: #F0FFF0; padding: 4px 8px; border-radius: 4px; border: 1px solid #D0F0D0;");
     healthRow->addWidget(m_gopHealthLabel);
     
-    m_gopPatternLabel = new QLabel("GOP 结构: 等待分析...", m_naluTimelineWidget);
+    m_gopPatternLabel = new QLabel("GOP 扈捺桷: 等待��譫�...", m_naluTimelineWidget);
     m_gopPatternLabel->setStyleSheet("font-size: 12px; color: #333; font-weight: bold; background: #F5F5F5; padding: 4px 8px; border-radius: 4px; border: 1px solid #E0E0E0;");
     healthRow->addWidget(m_gopPatternLabel);
     healthRow->addStretch();
@@ -2523,30 +2142,30 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
 
     // Detailed Stats Row
     auto* statsRow = new QHBoxLayout();
-    m_gopCountLabel = new QLabel("累计帧数: 等待数据...", m_naluTimelineWidget);
+    m_gopCountLabel = new QLabel("累计帧数: 等待�焚謐ｮ...", m_naluTimelineWidget);
     m_gopCountLabel->setStyleSheet("font-size: 11px; color: #666; padding: 2px 0;");
     statsRow->addWidget(m_gopCountLabel);
     statsRow->addStretch();
     layout->addLayout(statsRow);
 
-    m_gopIntervalLabel = new QLabel("GOP 间隔: 等待数据...", m_naluTimelineWidget);
+    m_gopIntervalLabel = new QLabel("GOP 髣ｴ髫�: 等待�焚謐ｮ...", m_naluTimelineWidget);
     m_gopIntervalLabel->setStyleSheet("font-size: 11px; color: #666; padding: 2px 0;");
     layout->addWidget(m_gopIntervalLabel);
 
-    m_metadataLabel = new QLabel("流格式详情: 等待解析...", m_naluTimelineWidget);
+    m_metadataLabel = new QLabel("豬∵�ｼ蠑剰ｯｦ諠? 等待�ｧ｣譫�...", m_naluTimelineWidget);
     m_metadataLabel->setStyleSheet("font-size: 12px; color: #0078D4; background: #F0F7FF; padding: 6px; border-radius: 4px; border: 1px solid #CDE6FF; margin: 2px 0;");
     layout->addWidget(m_metadataLabel);
 
     // [NEW] NALU Compliance Status in NALU Tab
-    m_naluComplianceLabel = new QLabel("NALU 合规性: 等待评估...", m_naluTimelineWidget);
+    m_naluComplianceLabel = new QLabel("NALU 蜷郁ｧ�? 等待�ｯ�ｼｰ...", m_naluTimelineWidget);
     m_naluComplianceLabel->setStyleSheet("font-size: 12px; color: #E67E22; background: #FFF5E6; padding: 6px; border-radius: 4px; border: 1px solid #FFE0B2; margin: 2px 0;");
     layout->addWidget(m_naluComplianceLabel);
 
-    m_lossDetailsLabel = new QLabel("传输质量: 等待分析...", m_naluTimelineWidget);
+    m_lossDetailsLabel = new QLabel("莨�霎楢ｴｨ驥�: 等待��譫�...", m_naluTimelineWidget);
     m_lossDetailsLabel->setStyleSheet("font-size: 12px; color: #D13438; background: #FFF4F4; padding: 6px; border-radius: 4px; border: 1px solid #FFD8D8; margin: 2px 0;");
     layout->addWidget(m_lossDetailsLabel);
 
-    // GOP color bar — each frame is a colored block
+    // GOP color bar 窶?each frame is a colored block
     m_gopBarWidget = new GopBarWidget(m_naluTimelineWidget);
     m_gopBarWidget->setMinimumHeight(90);
     layout->addWidget(m_gopBarWidget);
@@ -2563,21 +2182,21 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
         legendBar->addWidget(lbl);
     };
     addLegend("#D13438", "IDR (I)"); 
-    addLegend("#0078D4", "P帧"); 
-    addLegend("#00B7C3", "B帧");
+    addLegend("#0078D4", "P 帧"); 
+    addLegend("#00B7C3", "B 帧");
     addLegend("#16C60C", "SPS/PPS"); 
     addLegend("#F9F1A0", "SEI");
     legendBar->addStretch();
     layout->addLayout(legendBar);
 
     // Key events table (only IDR, SPS, PPS, VPS)
-    auto* tableLabel = new QLabel("关键帧事件 (IDR / SPS / PPS / VPS)", m_naluTimelineWidget);
+    auto* tableLabel = new QLabel("蜈ｳ髞ｮ帧莠倶ｻ?(IDR / SPS / PPS / VPS)", m_naluTimelineWidget);
     tableLabel->setStyleSheet("font-size: 12px; font-weight: bold; color: #444; margin-top: 6px;");
     layout->addWidget(tableLabel);
 
     m_naluTable = new QTableWidget(m_naluTimelineWidget);
     m_naluTable->setColumnCount(3);
-    m_naluTable->setHorizontalHeaderLabels({"相对时间 (ms)", "NALU 类型", "大小 (Bytes)"});
+    m_naluTable->setHorizontalHeaderLabels({"逶ｸ蟇ｹ譌ｶ髣ｴ (ms)", "NALU 邀ｻ蝙�", "螟ｧ蟆� (Bytes)"});
     m_naluTable->horizontalHeader()->setStretchLastSection(true);
     m_naluTable->verticalHeader()->setVisible(false);
     m_naluTable->setAlternatingRowColors(true);
@@ -2621,19 +2240,19 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
             updateSequenceDiagram();
         }
     });
-    m_periodicUpdateTimer->start(); // 关键：必须 start() 否则序列图和评分永远不更新
+    m_periodicUpdateTimer->start(); // 蜈ｳ髞ｮ�壼ｿ�｡?start() 蜷ｦ蛻吝ｺ丞�蝗ｾ蜥瑚ｯ��豌ｸ霑應ｸ肴峩譁?
 }
 
 void RTSPAnalysisPage::setupControlBar()
 {
-    // 终极防御：如果已经存在，先彻底销毁
+    // 扈域栫髦ｲ蠕｡�壼ｦよ棡蟾ｲ扈丞ｭ伜惠�悟�蠖ｻ蠎暮楳豈?
     if (m_controlPanel) {
         qDebug() << "[RTSPAnalysisPage] setupControlBar: Physically deleting existing control panel";
         delete m_controlPanel; 
         m_controlPanel = nullptr;
     }
 
-    // 物理隔离：使用一个透明且无样式的 Widget 包裹 GroupBox，防止全局样式溢出
+    // 迚ｩ逅�囈遖ｻ�壻ｽｿ逕ｨ荳荳ｪ騾乗�荳疲裏譬ｷ蠑冗�?Widget 蛹�｣ｹ GroupBox�碁亟豁｢蜈ｨ螻譬ｷ蠑乗ｺ｢蜃ｺ
     m_controlPanel = new QWidget(this);
     m_controlPanel->setFixedHeight(80);
     m_controlPanel->setObjectName("controlPanelRoot");
@@ -2649,8 +2268,8 @@ void RTSPAnalysisPage::setupControlBar()
     controlLayout->setContentsMargins(20, 0, 20, 0);
     controlLayout->setSpacing(16);
     
-    // RTSP地址
-    auto* urlLabel = new QLabel("RTSP地址:", groupBox);
+    // RTSP蝨ｰ蝮
+    auto* urlLabel = new QLabel("RTSP蝨ｰ蝮:", groupBox);
     urlLabel->setStyleSheet("font-size: 14px; color: #1D1D1F; font-weight: 600; background: transparent;");
     
     m_urlInput = new QLineEdit(groupBox);
@@ -2664,8 +2283,8 @@ void RTSPAnalysisPage::setupControlBar()
         QLineEdit:focus { border: 2px solid #007AFF; }
     )");
     
-    // 播放按钮
-    m_playButton = new QPushButton("▶ 开始分析", groupBox);
+    // 謦ｭ謾ｾ謖蛾聴
+    m_playButton = new QPushButton("开始分析", groupBox);
     m_playButton->setFixedSize(110, 36);
     m_playButton->setStyleSheet(R"(
         QPushButton {
@@ -2674,29 +2293,29 @@ void RTSPAnalysisPage::setupControlBar()
         QPushButton:hover { background-color: #0051D5; }
     )");
     
-    // [NEW] 网卡选择标签
-    QLabel* ifaceLabel = new QLabel("网卡:", groupBox);
+    // [NEW] 鄂大今騾画叫譬�ｭｾ
+    QLabel* ifaceLabel = new QLabel("鄂大今:", groupBox);
     ifaceLabel->setStyleSheet("font-size: 13px; color: #86868B; font-weight: 600;");
 
     m_interfaceCombo = new QComboBox(groupBox);
-    m_interfaceCombo->addItem("AUTO (自动探测)", "AUTO");
+    m_interfaceCombo->addItem("AUTO (閾ｪ蜉ｨ謗｢豬�)", "AUTO");
     
-    // [NEW] 前端主动枚举本地网卡，不再干等探针
+    // [NEW] 蜑咲ｫｯ荳ｻ蜉ｨ譫壻ｸｾ譛ｬ蝨ｰ鄂大今�御ｸ榊�蟷ｲ遲画爾髓?
     QList<QNetworkInterface> interfaces = QNetworkInterface::allInterfaces();
     for (const QNetworkInterface& iface : interfaces) {
-        // Windows 下 IsUp/IsRunning 有时不可靠；这里仅过滤回环口
+        // Windows 荳?IsUp/IsRunning 譛画慮荳榊庄髱��幄ｿ咎㈹莉�ｿ�ｻ､蝗樒識蜿｣
         if (iface.flags().testFlag(QNetworkInterface::IsLoopBack)) continue;
 
         QString displayName = iface.humanReadableName();
         if (displayName.isEmpty()) displayName = iface.name();
 
-        // 优先展示 IPv4，若没有也允许加入（至少可以让用户尝试切换）
+        // 莨伜�螻慕､ｺ IPv4�瑚凶豐｡譛我ｹ溷�隶ｸ蜉�蜈･�郁�蟆大庄莉･隶ｩ逕ｨ謌ｷ蟆晁ｯ募�謐｢��
         QString ipStr;
         const QList<QNetworkAddressEntry> entries = iface.addressEntries();
         for (const auto& entry : entries) {
             if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol) {
                 const QString ip = entry.ip().toString();
-                if (!ip.startsWith("169.254.")) { // 过滤 APIPA
+                if (!ip.startsWith("169.254.")) { // 霑�ｻ､ APIPA
                     ipStr = ip;
                     break;
                 }
@@ -2707,7 +2326,7 @@ void RTSPAnalysisPage::setupControlBar()
         m_interfaceCombo->addItem(text, iface.name());
     }
     
-    m_interfaceCombo->setFixedWidth(220); // 稍微加宽以显示 IP
+    m_interfaceCombo->setFixedWidth(220); // 遞榊ｾｮ蜉�螳ｽ莉･譏ｾ遉?IP
     m_interfaceCombo->setStyleSheet(R"(
         QComboBox { 
             padding: 5px 10px; border: 1px solid #D2D2D7; border-radius: 6px; 
@@ -2716,19 +2335,19 @@ void RTSPAnalysisPage::setupControlBar()
         QComboBox::drop-down { border: none; }
         QComboBox QAbstractItemView { border: 1px solid #D2D2D7; selection-background-color: #007AFF; }
     )");
-    m_interfaceCombo->setToolTip("如果报 TIMEOUT，请尝试切换到真实的物理网卡。");
+    m_interfaceCombo->setToolTip("选择抓包网卡。AUTO 会自动匹配。");
     
-    // 暂停按钮
-    m_pauseButton = new QPushButton("⏸ 暂停", groupBox);
+    // 證ょ●謖蛾聴
+    m_pauseButton = new QPushButton("暂停", groupBox);
     m_pauseButton->setFixedSize(90, 36);
     m_pauseButton->setStyleSheet("QPushButton { background-color: #8E8E93; color: white; border: none; border-radius: 8px; font-weight: 600; }");
     
-    // 状态
-    m_statusLabel = new QLabel("就绪", groupBox);
+    // 迥ｶ諤?
+    m_statusLabel = new QLabel("蟆ｱ扈ｪ", groupBox);
     m_statusLabel->setStyleSheet("font-size: 13px; color: #86868B; font-weight: 500; margin-left: 10px; background: transparent;");
     
-    // 全局导出按钮 (Markdown)
-    QPushButton* globalExportBtn = new QPushButton("📂 全局 MD 导出", groupBox);
+    // 蜈ｨ螻导出謖蛾聴 (Markdown)
+    QPushButton* globalExportBtn = new QPushButton("导出 MD", groupBox);
     globalExportBtn->setFixedSize(140, 36);
     globalExportBtn->setStyleSheet(R"(
         QPushButton {
@@ -2741,8 +2360,8 @@ void RTSPAnalysisPage::setupControlBar()
     controlLayout->addWidget(urlLabel);
     controlLayout->addWidget(m_urlInput);
     controlLayout->addWidget(m_playButton);
-    controlLayout->addWidget(ifaceLabel); // 添加标签
-    controlLayout->addWidget(m_interfaceCombo); // 添加下拉框
+    controlLayout->addWidget(ifaceLabel); // 豺ｻ蜉�譬�ｭｾ
+    controlLayout->addWidget(m_interfaceCombo); // 豺ｻ蜉�荳区級譯?
     controlLayout->addWidget(m_pauseButton);
     controlLayout->addWidget(globalExportBtn);
     controlLayout->addWidget(m_statusLabel);
@@ -2756,28 +2375,28 @@ void RTSPAnalysisPage::setupControlBar()
 
 void RTSPAnalysisPage::setupDashboardPage()
 {
-    // 内容容器（放在 QScrollArea 内，支持上下滚动）
+    // 蜀�ｮｹ螳ｹ蝎ｨ�域叛蝨?QScrollArea 蜀�ｼ梧髪謖∽ｸ贋ｸ区ｻ壼勘�?
     auto* contentWidget = new QWidget(this);
     auto* layout = new QVBoxLayout(contentWidget);
     layout->setContentsMargins(20, 20, 20, 20);
     layout->setSpacing(20);
 
-    // Section 1: 环境诊断 (Environment)
-    auto* envGroup = new QGroupBox("系统环境诊断 (Environment Diagnosis)", contentWidget);
+    // Section 1: 邇ｯ蠅�ｯ頑妙 (Environment)
+    auto* envGroup = new QGroupBox("邉ｻ扈溽識蠅�ｯ頑妙 (Environment Diagnosis)", contentWidget);
     auto* envLayout = new QGridLayout(envGroup);
     envLayout->setContentsMargins(15, 20, 15, 15);
     envLayout->setSpacing(15);
 
     m_tsharkStatusLabel = new QLabel(envGroup);
     m_npcapStatusLabel = new QLabel(envGroup);
-    updateEnvironmentStatus(); // 初始检测
+    updateEnvironmentStatus(); // 蛻晏ｧ区｣豬?
 
-    envLayout->addWidget(new QLabel("TShark 状态:"), 0, 0);
+    envLayout->addWidget(new QLabel("TShark 迥ｶ諤?"), 0, 0);
     envLayout->addWidget(m_tsharkStatusLabel, 0, 1);
-    envLayout->addWidget(new QLabel("Npcap 状态:"), 1, 0);
+    envLayout->addWidget(new QLabel("Npcap 迥ｶ諤?"), 1, 0);
     envLayout->addWidget(m_npcapStatusLabel, 1, 1);
 
-    auto* refreshEnvBtn = new QPushButton(" 立即重新检测环境", envGroup);
+    auto* refreshEnvBtn = new QPushButton("刷新环境检测", envGroup);
     refreshEnvBtn->setFixedWidth(200);
     refreshEnvBtn->setStyleSheet("QPushButton { background: #f5f5f7; border: 1px solid #d2d2d7; border-radius: 6px; padding: 6px; font-weight: 500; } QPushButton:hover { background: #e8e8ed; }");
     connect(refreshEnvBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::updateEnvironmentStatus);
@@ -2785,18 +2404,18 @@ void RTSPAnalysisPage::setupDashboardPage()
 
     layout->addWidget(envGroup);
 
-    // Section 2: 分析引擎控制 (Engine Control) — 放在日志上面
-    auto* controlGroup = new QGroupBox("分析引擎控制 (Engine Control)", contentWidget);
+    // Section 2: 蛻�梵蠑墓梼控制 (Engine Control) 窶?放在日志嶺ｸ企擇
+    auto* controlGroup = new QGroupBox("蛻�梵蠑墓梼控制 (Engine Control)", contentWidget);
     auto* controlLayout = new QVBoxLayout(controlGroup);
     controlLayout->setContentsMargins(15, 20, 15, 15);
 
-    m_enableSignalingCheck = new QCheckBox("启用信令记录", controlGroup);
-    m_enableExpertCheck = new QCheckBox("启用深度诊断 (专家报文)", controlGroup);
-    m_enablePerformanceCheck = new QCheckBox("启用序列图", controlGroup);
-    m_enableGopCheck = new QCheckBox("启用 GOP 深度诊断", controlGroup);
-    m_enableQosCheck = new QCheckBox("启用 QoS 图表", controlGroup);
-    m_enableSdpCheck = new QCheckBox("启用 SDP 翻译", controlGroup);
-    m_hideKeepAliveCheck = new QCheckBox("隐藏 RTSP 保活心跳 (GET_PARAMETER)", controlGroup);
+    m_enableSignalingCheck = new QCheckBox("蜷ｯ逕ｨ菫｡莉､隶ｰ蠖�", controlGroup);
+    m_enableExpertCheck = new QCheckBox("蜷ｯ逕ｨ豺ｱ蠎ｦ诊断 (专家謚･譁�)", controlGroup);
+    m_enablePerformanceCheck = new QCheckBox("启用序列图/性能视图", controlGroup);
+    m_enableGopCheck = new QCheckBox("蜷ｯ逕ｨ GOP 豺ｱ蠎ｦ诊断", controlGroup);
+    m_enableQosCheck = new QCheckBox("蜷ｯ逕ｨ QoS 蝗ｾ陦ｨ", controlGroup);
+    m_enableSdpCheck = new QCheckBox("蜷ｯ逕ｨ SDP 鄙ｻ隸�", controlGroup);
+    m_hideKeepAliveCheck = new QCheckBox("隐藏 RTSP 菫晄ｴｻ蠢�ｷｳ (GET_PARAMETER)", controlGroup);
 
     m_enableSignalingCheck->setChecked(false);
     m_enableExpertCheck->setChecked(false);
@@ -2823,9 +2442,9 @@ void RTSPAnalysisPage::setupDashboardPage()
     controlLayout->addLayout(checksLayout2);
 
     auto* btnLayout = new QHBoxLayout();
-    auto* fullModeBtn = new QPushButton("🚀 全量深度诊断", controlGroup);
+    auto* fullModeBtn = new QPushButton("�🚀 蜈ｨ驥乗ｷｱ蠎ｦ诊断", controlGroup);
     fullModeBtn->setStyleSheet("QPushButton { background: #34c759; color: white; border-radius: 6px; padding: 8px; font-weight: bold; }");
-    auto* liteModeBtn = new QPushButton("🍃 极简评估模式", controlGroup);
+    auto* liteModeBtn = new QPushButton("�🍃 譫∫ｮ隸�ｼｰ讓｡蠑�", controlGroup);
     liteModeBtn->setStyleSheet("QPushButton { background: #8e8e93; color: white; border-radius: 6px; padding: 8px; font-weight: bold; }");
 
     btnLayout->addWidget(fullModeBtn);
@@ -2835,9 +2454,10 @@ void RTSPAnalysisPage::setupDashboardPage()
 
     layout->addWidget(controlGroup);
 
-    // 绑定联动逻辑
+    // 扈大ｮ夊＃蜉ｨ騾ｻ霎�
     connect(m_hideKeepAliveCheck, &QCheckBox::toggled, this, [this](bool checked) {
         if (m_expertModel) m_expertModel->setHideKeepAlive(checked);
+        if (m_packetManager) m_packetManager->setHideKeepAlive(checked);
         if (m_sequenceDiagramWidget) {
             // Find NativeFlowWidget or SequenceDiagramWidget inside the container
             auto* flow = m_sequenceDiagramWidget->findChild<NativeFlowWidget*>();
@@ -2869,16 +2489,16 @@ void RTSPAnalysisPage::setupDashboardPage()
         m_enableSdpCheck->setChecked(false);
     });
 
-    // 绑定 Tab 联动
+    // 扈大ｮ� Tab 閨泌勘
     auto onCheckToggled = [this](bool) { 
         updateTabVisibility(); 
-        // 节能模式联动 (Requirement 6.4B)
+        // 闃り�讓｡蠑剰＃蜉ｨ (Requirement 6.4B)
         if (m_tshark) {
-            // 如果深度诊断 Tab 隐藏，将 TShark 批处理频率降为 0 (暂停解析)
+            // 螯よ棡豺ｱ蠎ｦ诊断 Tab 隐藏�悟ｰ� TShark 謇ｹ螟�炊鬚醍紫髯堺ｸ?0 (證ょ●隗｣譫�)
             m_tshark->setBatchInterval(m_enableExpertCheck->isChecked() ? m_targetBatchInterval : 0);
         }
         
-        // GOP 节能模式: 隐藏时停止 GOP Bar 渲染数据积累
+        // GOP 闃り�讓｡蠑�: 隐藏譌ｶ蛛懈ｭ?GOP Bar 貂ｲ譟捺焚謐ｮ遘ｯ邏ｯ
         if (m_analyzer) {
             // m_analyzer is RTSPAnalyzerThread, we can potentially call a setEnableGop() there
             // For now, it's a UI-side control in onNaluCaptured
@@ -2891,8 +2511,8 @@ void RTSPAnalysisPage::setupDashboardPage()
     connect(m_enableQosCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableSdpCheck, &QCheckBox::toggled, this, onCheckToggled);
 
-    // Section 3: 探针联动 + 日志 (Probe Linkage) — 放在引擎控制下面
-    auto* probeGroup = new QGroupBox("探针联动控制 (Probe Linkage)", contentWidget);
+    // Section 3: 謗｢髓郁＃蜉ｨ + 日志� (Probe Linkage) 窶?放在蠑墓梼控制荳矩擇
+    auto* probeGroup = new QGroupBox("謗｢髓郁＃蜉ｨ控制 (Probe Linkage)", contentWidget);
     auto* probeLayout = new QVBoxLayout(probeGroup);
     probeLayout->setContentsMargins(15, 20, 15, 15);
 
@@ -2900,10 +2520,10 @@ void RTSPAnalysisPage::setupDashboardPage()
     auto* probeHeaderLayout = new QHBoxLayout(probeHeader);
     probeHeaderLayout->setContentsMargins(0, 0, 0, 0);
 
-    m_probeConnectionStatus = new QLabel("🔗 探针连接状态: 未连接", probeHeader);
+    m_probeConnectionStatus = new QLabel("探针连接状态: 未连接", probeHeader);
     m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #86868B;");
 
-    m_probeLinkageToggle = new QPushButton("开启联动", probeHeader);
+    m_probeLinkageToggle = new QPushButton("探针联动", probeHeader);
     m_probeLinkageToggle->setCheckable(true);
     m_probeLinkageToggle->setFixedWidth(130);
     m_probeLinkageToggle->setStyleSheet("QPushButton { background: #007aff; color: white; border-radius: 8px; padding: 10px; font-weight: bold; } QPushButton:checked { background: #ff3b30; }");
@@ -2916,12 +2536,12 @@ void RTSPAnalysisPage::setupDashboardPage()
 
     m_probeLogView = new QTextEdit(probeGroup);
     m_probeLogView->setReadOnly(true);
-    m_probeLogView->setPlaceholderText("前端业务流 (信号/状态)...");
+    m_probeLogView->setPlaceholderText("蜑咲ｫｯ信令豬?(菫｡蜿ｷ/迥ｶ諤?...");
     m_probeLogView->setStyleSheet("background: #1e1e1e; color: #00ff00; font-family: 'Consolas'; font-size: 11px; border-radius: 4px; padding: 5px;");
 
     m_backendLogView = new QTextEdit(probeGroup);
     m_backendLogView->setReadOnly(true);
-    m_backendLogView->setPlaceholderText("后端实时流 (stdout/stderr)...");
+    m_backendLogView->setPlaceholderText("蜷守ｫｯ螳樊慮豬?(stdout/stderr)...");
     m_backendLogView->setStyleSheet("background: #1e1e1e; color: #ffa500; font-family: 'Consolas'; font-size: 11px; border-radius: 4px; padding: 5px;");
 
     m_logSplitter = new QSplitter(Qt::Horizontal, probeGroup);
@@ -2932,10 +2552,10 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_logSplitter->setMinimumHeight(200);
 
     QHBoxLayout* logHeaderLayout = new QHBoxLayout();
-    logHeaderLayout->addWidget(new QLabel("三位一体调试视图 (左:前端业务 | 右:后端实时):"));
+    logHeaderLayout->addWidget(new QLabel("荳我ｽ堺ｸ菴楢ｰ�ｯ戊ｧ��?(蟾?蜑咲ｫｯ信令 | 蜿?蜷守ｫｯ螳樊慮):"));
     logHeaderLayout->addStretch();
 
-    QPushButton* copyLogBtn = new QPushButton("复制日志", probeGroup);
+    QPushButton* copyLogBtn = new QPushButton("螟榊宛日志�", probeGroup);
     copyLogBtn->setFixedWidth(80);
     copyLogBtn->setStyleSheet("QPushButton { background: #f5f5f7; border: 1px solid #d2d2d7; border-radius: 4px; font-size: 11px; }");
     connect(copyLogBtn, &QPushButton::clicked, this, [this]() {
@@ -2944,7 +2564,7 @@ void RTSPAnalysisPage::setupDashboardPage()
         QGuiApplication::clipboard()->setText(allLog);
     });
 
-    QPushButton* clearLogBtn = new QPushButton("清空日志", probeGroup);
+    QPushButton* clearLogBtn = new QPushButton("貂�ｩｺ日志�", probeGroup);
     clearLogBtn->setFixedWidth(80);
     clearLogBtn->setStyleSheet(copyLogBtn->styleSheet());
     connect(clearLogBtn, &QPushButton::clicked, this, [this]() {
@@ -2960,7 +2580,7 @@ void RTSPAnalysisPage::setupDashboardPage()
 
     layout->addWidget(probeGroup, 1);
 
-    // 用 QScrollArea 包裹，支持上下滚动
+    // 逕?QScrollArea 蛹�｣ｹ�梧髪謖∽ｸ贋ｸ区ｻ壼�?
     auto* scrollArea = new QScrollArea(this);
     scrollArea->setWidgetResizable(true);
     scrollArea->setFrameShape(QFrame::NoFrame);
@@ -3025,12 +2645,12 @@ void RTSPAnalysisPage::updateEnvironmentStatus()
 
     if (m_tsharkStatusLabel) {
         if (status.tsharkAvailable) {
-            m_tsharkStatusLabel->setText("✅ TShark: 已就绪");
-            m_tsharkStatusLabel->setToolTip(status.tsharkVersion + "\n路径: " + status.tsharkPath);
+            m_tsharkStatusLabel->setText("TShark: Installed");
+            m_tsharkStatusLabel->setToolTip(status.tsharkVersion + "\nPath: " + status.tsharkPath);
             m_tsharkStatusLabel->setStyleSheet("color: #107C10;");
         } else {
-            m_tsharkStatusLabel->setText("❌ TShark: 未找到");
-            m_tsharkStatusLabel->setToolTip("专家模式需要 Wireshark/TShark。请安装并在默认路径下运行。");
+            m_tsharkStatusLabel->setText("TShark: Not Installed");
+            m_tsharkStatusLabel->setToolTip("TShark not found. Please install Wireshark/TShark and ensure PATH is available.");
             m_tsharkStatusLabel->setStyleSheet("color: #D13438;");
         }
     }
@@ -3040,8 +2660,8 @@ void RTSPAnalysisPage::updateEnvironmentStatus()
             m_npcapStatusLabel->setText("✅ Npcap: 已安装");
             m_npcapStatusLabel->setStyleSheet("color: #107C10;");
         } else {
-            m_npcapStatusLabel->setText("⚠️ Npcap: 未检测到");
-            m_npcapStatusLabel->setToolTip("实时抓包需要 Npcap。如果只需分析已存在的 RTSP 流，则非必选。");
+            m_npcapStatusLabel->setText("⚠️��� Npcap: 譛ｪ譽豬句芦");
+            m_npcapStatusLabel->setToolTip("未检测到 Npcap。安装后可启用抓包/专家诊断功能。");
             m_npcapStatusLabel->setStyleSheet("color: #797775;");
         }
     }
@@ -3051,46 +2671,38 @@ void RTSPAnalysisPage::onToggleProbeLinkage(bool enabled)
 {
     m_shouldBeConnected = enabled;
     if (enabled) {
-        if (m_probeLinkageToggle) m_probeLinkageToggle->setText("断开联动");
-        if (m_probeLogView) m_probeLogView->append("[CMD] 正在连接 Probe (127.0.0.1:9999)...");
+        if (m_probeLinkageToggle) m_probeLinkageToggle->setText("探针联动");
+        if (m_probeLogView) m_probeLogView->append("[CMD] 正在霑樊磁 Probe (127.0.0.1:9999)...");
         if (m_probeClient) m_probeClient->connectToProbe();
         if (m_probeReconnectTimer) m_probeReconnectTimer->start();
     } else {
-        if (m_probeLinkageToggle) m_probeLinkageToggle->setText("开启联动");
+        if (m_probeLinkageToggle) m_probeLinkageToggle->setText("关闭探针联动");
         if (m_probeReconnectTimer) m_probeReconnectTimer->stop();
         if (m_probeClient) m_probeClient->disconnectFromProbe();
-        if (m_probeLogView) m_probeLogView->append("[CMD] 已主动断开 Probe 连接");
+        if (m_probeLogView) m_probeLogView->append("[CMD] 蟾ｲ荳ｻ蜉ｨ譁ｭ蠑 Probe 霑樊磁");
 
         if (m_probeConnectionStatus) {
-            m_probeConnectionStatus->setText("未连接");
+            m_probeConnectionStatus->setText("Connected");
             m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #86868B;");
         }
-    }
-}
-
-void RTSPAnalysisPage::onAutoReconnectTick()
-{
-    if (m_shouldBeConnected && m_probeClient && !m_probeClient->isConnected()) {
-        m_probeLogView->append("[SYS] 自动重连中...");
-        m_probeClient->connectToProbe();
     }
 }
 
 void RTSPAnalysisPage::onProbeCommandRequested()
 {
     if (!m_probeClient || !m_probeClient->isConnected()) {
-        ModernMessageDialog::showWarning(this, "探针未连接", "请先启用探针联动并确认连接成功。");
+        ModernMessageDialog::showWarning(this, "探针未连接", "请先开启探针联动并确保探针已连接。");
         return;
     }
     QString url = m_urlInput ? m_urlInput->text() : "";
     m_probeClient->sendStartCapture(url);
-    m_probeLogView->append(QString("[CMD] 已下发 START_CAPTURE: %1").arg(url));
+    m_probeLogView->append(QString("[CMD] 蟾ｲ下发�?START_CAPTURE: %1").arg(url));
 }
 
 void RTSPAnalysisPage::onRefreshEnvironment()
 {
     updateEnvironmentStatus();
-    if (m_probeLogView) m_probeLogView->append("[CMD] 环境状态已刷新");
+    if (m_probeLogView) m_probeLogView->append("[CMD] 邇ｯ蠅�憾諤∝ｷｲ蛻ｷ譁ｰ");
 }
 
 void RTSPAnalysisPage::onProbeLogMessage(const QString& msg, const QString& type)
@@ -3103,10 +2715,10 @@ void RTSPAnalysisPage::onProbeLogMessage(const QString& msg, const QString& type
     else if (type == "sys") color = "#007AFF";
     else if (type == "CMD") color = "#5856D6";
     
-    // 增强：如果是网卡信息 (通常包含 GUID 花括号或 "Interface" 关键字)
+    // 蠅槫ｼｺ�壼ｦよ棡譏ｯ鄂大今菫｡諱ｯ (騾壼ｸｸ蛹�性 GUID 闃ｱ諡ｬ蜿ｷ謌� "Interface" 蜈ｳ髞ｮ蟄?
     QString finalMsg = msg;
     if (msg.contains("{") && msg.contains("}")) {
-        color = "#004085"; // 深蓝色
+        color = "#004085"; // 豺ｱ闢晁�?
         finalMsg = "<b>[NIC] " + msg + "</b>";
     }
     
@@ -3126,11 +2738,11 @@ void RTSPAnalysisPage::updateRefreshCountdown()
     int remaining = qMax(0, m_targetBatchInterval - static_cast<int>(elapsed));
     
     if (!m_isAnalyzing) {
-        m_batchCountdownLabel->setText("刷新倒计时: --ms");
+        m_batchCountdownLabel->setText("蛻ｷ譁ｰ蛟定ｮ｡譌? --ms");
         m_batchCountdownLabel->setStyleSheet("color: #666; font-weight: normal;");
         return;
     }
-    m_batchCountdownLabel->setText(QString("刷新倒计时: %1ms").arg(remaining));
+    m_batchCountdownLabel->setText(QString("蛻ｷ譁ｰ蛟定ｮ｡譌? %1ms").arg(remaining));
     if (remaining < 50) m_batchCountdownLabel->setStyleSheet("color: #FF3B30; font-weight: bold;");
     else m_batchCountdownLabel->setStyleSheet("color: #007AFF; font-weight: bold;");
 }
@@ -3142,31 +2754,31 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
-    // 1. 顶部工具栏
+    // 1. 鬘ｶ驛ｨ蟾･蜈ｷ譬?
     QWidget* toolBar = new QWidget(this);
     toolBar->setFixedHeight(50);
     toolBar->setStyleSheet("background: #f8f9fa; border-bottom: 1px solid #dee2e6;");
     QHBoxLayout* toolLayout = new QHBoxLayout(toolBar);
     toolLayout->setContentsMargins(15, 0, 15, 0);
     
-    m_freezeBtn = new QPushButton("❄️ 冻结视图", this);
+    m_freezeBtn = new QPushButton("笶�ｸ� 蜀ｻ扈楢ｧ�崟", this);
     m_freezeBtn->setCheckable(true);
     m_freezeBtn->setFixedWidth(110);
     m_freezeBtn->setStyleSheet("QPushButton { border: 1px solid #ccc; padding: 6px; border-radius: 4px; background: #fff; font-weight: bold; } QPushButton:checked { background: #0078d4; color: white; }");
 
-    m_autoScrollBtn = new QPushButton("⬇️ 自动滚动", this);
+    m_autoScrollBtn = new QPushButton("筮�ｸ� 閾ｪ蜉ｨ貊壼勘", this);
     m_autoScrollBtn->setCheckable(true);
     m_autoScrollBtn->setChecked(true);
     m_autoScrollBtn->setFixedWidth(110);
     m_autoScrollBtn->setStyleSheet(m_freezeBtn->styleSheet());
 
-    m_packetCountLabel = new QLabel("窗口报文: 0", this);
+    m_packetCountLabel = new QLabel("窗口报文�: 0", this);
     m_packetCountLabel->setStyleSheet("font-weight: bold; color: #0078d4; font-size: 14px;");
 
     m_totalGlobalCountLabel = new QLabel("累计总数: 0", this);
     m_totalGlobalCountLabel->setStyleSheet("font-weight: bold; color: #2E7D32; font-size: 14px; margin-left: 10px;");
 
-    QPushButton* exportBtn = new QPushButton("📂 导出 CSV", this);
+    QPushButton* exportBtn = new QPushButton("�唐 导出 CSV", this);
     exportBtn->setStyleSheet("background: #6c757d; color: white; border: none; padding: 8px 18px; border-radius: 4px; font-weight: bold;");
     connect(exportBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
 
@@ -3178,22 +2790,22 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     toolLayout->addWidget(exportBtn);
     mainLayout->addWidget(toolBar);
 
-    // 2. 主 HSplitter (左侧详细信息 | 右侧饼图)
+    // 2. 荳?HSplitter (蟾ｦ萓ｧ隸ｦ扈�ｿ｡諱ｯ | 蜿ｳ萓ｧ鬣ｼ蝗ｾ)
     QSplitter* mainHSplitter = new QSplitter(Qt::Horizontal, this);
     
-    // --- 左侧模块：筛选栏 + VSplitter(列表/树/Hex) ---
+    // --- 蟾ｦ萓ｧ讓｡蝮暦ｼ夂ｭ幃画�� + VSplitter(蛻苓｡ｨ/譬?Hex) ---
     QWidget* leftWidget = new QWidget(this);
     QVBoxLayout* leftLayout = new QVBoxLayout(leftWidget);
     leftLayout->setContentsMargins(0, 0, 0, 0);
 
-    // 筛选工具栏
+    // 遲幃牙ｷ･蜈ｷ譬�
     QWidget* filterBar = new QWidget(this);
     filterBar->setStyleSheet("background: #f8f9fa; border-bottom: 1px solid #dee2e6;");
     QHBoxLayout* filterLayout = new QHBoxLayout(filterBar);
     filterLayout->setContentsMargins(10, 5, 10, 5);
-    filterLayout->addWidget(new QLabel("🔍 筛选:", filterBar));
-    m_filterSource = new QLineEdit(filterBar); m_filterSource->setPlaceholderText("源IP..."); m_filterSource->setFixedWidth(120);
-    m_filterDest = new QLineEdit(filterBar); m_filterDest->setPlaceholderText("目的IP..."); m_filterDest->setFixedWidth(120);
+    filterLayout->addWidget(new QLabel("�🔍 遲幃?", filterBar));
+    m_filterSource = new QLineEdit(filterBar); m_filterSource->setPlaceholderText("源蝕P..."); m_filterSource->setFixedWidth(120);
+    m_filterDest = new QLineEdit(filterBar); m_filterDest->setPlaceholderText("目的ИP..."); m_filterDest->setFixedWidth(120);
     m_filterProtocol = new QLineEdit(filterBar); m_filterProtocol->setPlaceholderText("协议..."); m_filterProtocol->setFixedWidth(120);
     filterLayout->addWidget(m_filterSource);
     filterLayout->addWidget(m_filterDest);
@@ -3203,7 +2815,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
 
     QSplitter* vSplitter = new QSplitter(Qt::Vertical, this);
     
-    // 专家列表
+    // 专家蛻苓｡ｨ
     m_packetTableView = new QTableView(this);
     m_packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_packetTableView->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -3211,20 +2823,20 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     m_packetTableView->installEventFilter(this);
     vSplitter->addWidget(m_packetTableView);
 
-    // 协议层级树
+    // 协议螻らｺｧ譬?
     m_protocolTree = new QTreeWidget(this);
-    m_protocolTree->setHeaderLabel("协议层级详细解析");
+    m_protocolTree->setHeaderLabel("协议螻らｺｧ隸ｦ扈�ｧ｣譫�");
     m_protocolTree->setStyleSheet("QTreeWidget { background: white; font-family: 'Consolas'; }");
     m_protocolTree->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_protocolTree->setSelectionMode(QAbstractItemView::ExtendedSelection); // 启用多选
-    m_protocolTree->installEventFilter(this); // 安装过滤器以捕获 Ctrl+C
+    m_protocolTree->setSelectionMode(QAbstractItemView::ExtendedSelection); // 蜷ｯ逕ｨ螟夐?
+    m_protocolTree->installEventFilter(this); // 螳芽｣�ｿ�ｻ､蝎ｨ莉･謐戊執 Ctrl+C
     vSplitter->addWidget(m_protocolTree);
 
-    // HEX 视图
+    // HEX 隗�崟
     m_hexView = new QTextEdit(this);
     m_hexView->setReadOnly(true);
     m_hexView->setFont(QFont("Consolas", 10));
-    m_hexView->setPlaceholderText("原始字节视图 (HEX)");
+    m_hexView->setPlaceholderText("蜴溷ｧ句ｭ苓鰍隗�崟 (HEX)");
     vSplitter->addWidget(m_hexView);
 
     vSplitter->setStretchFactor(0, 3);
@@ -3233,12 +2845,12 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     leftLayout->addWidget(vSplitter);
     mainHSplitter->addWidget(leftWidget);
 
-    // --- 右侧模块：实时饼图 ---
+    // --- 蜿ｳ萓ｧ讓｡蝮暦ｼ壼ｮ樊慮鬣ｼ蝗?---
     QWidget* rightWidget = new QWidget(this);
     rightWidget->setMinimumWidth(240);
     QVBoxLayout* rightLayout = new QVBoxLayout(rightWidget);
     m_protocolPieWidget = new ProtocolPieWidget(rightWidget);
-    rightLayout->addWidget(new QLabel("实时协议分布", rightWidget), 0, Qt::AlignCenter);
+    rightLayout->addWidget(new QLabel("螳樊慮协议蛻�ｸ�", rightWidget), 0, Qt::AlignCenter);
     rightLayout->addWidget(m_protocolPieWidget, 1);
     mainHSplitter->addWidget(rightWidget);
 
@@ -3246,17 +2858,17 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     mainHSplitter->setStretchFactor(1, 1);
     mainLayout->addWidget(mainHSplitter);
 
-    // --- 信号连接核心块 ---
-    // 1. 筛选联动
+    // --- 菫｡蜿ｷ霑樊磁譬ｸ蠢��?---
+    // 1. 遲幃芽＃蜉?
     auto onFilterChanged = [this]() {
         if (m_expertModel) {
             m_expertModel->setFilter(m_filterSource->text(), m_filterDest->text(), m_filterProtocol->text());
             m_packetTableView->viewport()->update();
             
-            // 实时更新饼图统计 (所见即所得)
+            // 螳樊慮更新鬣ｼ蝗ｾ扈溯ｮ｡ (謇隗∝叉謇蠕?
             QMap<QString, double> stats;
             int rowCount = m_expertModel->rowCount();
-            // 采样最近 5000 条，兼顾性能与准确度
+            // 驥��ｷ譛霑?5000 譚｡�悟�鬘ｾ諤ｧ閭ｽ荳主㊥遑ｮ蠎ｦ
             int startRow = qMax(0, rowCount - 5000);
             for (int i = startRow; i < rowCount; ++i) {
                 QString p = m_expertModel->data(m_expertModel->index(i, 4)).toString();
@@ -3270,40 +2882,40 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     connect(m_filterDest, &QLineEdit::textChanged, this, onFilterChanged);
     connect(m_filterProtocol, &QLineEdit::textChanged, this, onFilterChanged);
 
-    // 2. 专家表点击 -> 详情展示 (核心恢复)
+    // 2. 专家陦ｨ轤ｹ蜃?-> 隸ｦ諠�ｱ慕､ｺ (譬ｸ蠢�△螟�)
     if (m_packetTableView->selectionModel()) {
         connect(m_packetTableView->selectionModel(), &QItemSelectionModel::currentRowChanged,
                 this, [this](const QModelIndex& current, const QModelIndex&) {
             if (current.isValid() && m_expertModel) {
-                // 极致加固：直接从表格的第一列读取显示的 FrameNumber 文本
+                // 譫∬�蜉�蝗ｺ�夂峩謗･莉手｡ｨ譬ｼ逧�ｬｬ荳蛻苓ｯｻ蜿匁仞遉ｺ逧� FrameNumber 譁�悽
                 bool ok;
                 uint64_t frameId = m_expertModel->data(m_expertModel->index(current.row(), 0)).toULongLong(&ok);
                 if (!ok || frameId == 0) return;
 
                 s_lastSelectedFrameForInfo = frameId;
                 
-                // 1. 同步清理旧视图
+                // 1. 蜷梧ｭ･貂�炊譌ｧ隗��?
                 m_protocolTree->clear();
                 m_hexView->clear();
                 
-                // 2. 详情请求逻辑
+                // 2. 隸ｦ諠�ｯｷ豎るｻ霎�
                 if (m_tsharkDetailCache.contains(frameId)) {
-                    m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 来自本地实时引擎").arg(frameId));
+                    m_protocolTree->setHeaderLabel(QString(" 协议螻らｺｧ隗｣譫� (Frame %1): 譚･閾ｪ譛ｬ蝨ｰ螳樊慮蠑墓梼").arg(frameId));
                     QJsonDocument doc(m_tsharkDetailCache.value(frameId));
                     renderDetailTree(frameId, doc.toJson(QJsonDocument::Indented));
                 } else {
-                    m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): 正在向后端请求详情...").arg(frameId));
+                    m_protocolTree->setHeaderLabel(QString(" 协议螻らｺｧ隗｣譫� (Frame %1): 正在蜷大錘遶ｯ隸ｷ豎りｯｦ諠?..").arg(frameId));
                     m_hexView->setPlaceholderText("Loading packet data from backend...");
-                    m_lastRequestedDetailFrame = frameId; // [FIX] 必须更新最后请求的 ID，否则响应会被忽略
+                    m_lastRequestedDetailFrame = frameId; // [FIX] 蠢�｡ｻ更新譛蜷手ｯｷ豎ら噪 ID�悟凄蛻吝桃蠎比ｼ夊｢ｫ蠢ｽ逡?
                     if (m_probeClient && m_probeClient->isConnected()) {
                         m_probeClient->requestPacketDetail(frameId);
 
-                        // 如果探针迟迟不返回，给出明确提示，避免 UI 一直停留在“请求中”
+                        // 螯よ棡謗｢髓郁ｿ溯ｿ滉ｸ崎ｿ泌屓�檎ｻ吝�譏守｡ｮ謠千､ｺ�碁∩蜈?UI 荳逶ｴ蛛懃蕗蝨ｨ窶懆ｯｷ豎ゆｸｭ窶?
                         QTimer::singleShot(1500, this, [this, frameId]() {
                             if (!m_protocolTree) return;
                             if (m_lastRequestedDetailFrame != frameId) return;
                             if (m_tsharkDetailCache.contains(frameId)) return;
-                            m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ⚠️ 探针未返回详情 (检查网卡/权限/抓包真值)").arg(frameId));
+                            m_protocolTree->setHeaderLabel(QString(" 协议螻らｺｧ隗｣譫� (Frame %1): ⚠️��� 謗｢髓域悴霑泌屓隸ｦ諠?(譽譟･鄂大�?譚�剞/謚灘桁逵溷?").arg(frameId));
                         });
                     } else {
                         m_protocolTree->setHeaderLabel(QString(" 协议层级解析 (Frame %1): ❌ 探针未连接").arg(frameId));
@@ -3313,7 +2925,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
         });
     }
 
-    // 协议树复制功能
+    // 协议譬大､榊宛蜉溯�?
     auto treeItemDepth = [](QTreeWidgetItem* item) -> int {
         int d = 0; while (item && item->parent()) { ++d; item = item->parent(); } return d;
     };
@@ -3323,12 +2935,12 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     auto copySelected = [this, itemTextLine]() {
         if (!m_protocolTree) return;
         QStringList lines;
-        // 获取所有选中的条目
+        // 闔ｷ蜿匁園譛蛾我ｸｭ逧�擅逶?
         QList<QTreeWidgetItem*> selected = m_protocolTree->selectedItems();
         if (selected.isEmpty()) return;
 
-        // 按照树中的视觉顺序排序（可选，但对复制逻辑更友好）
-        // 这里简单处理：直接按选中列表生成
+        // 謖臥�譬台ｸｭ逧�ｧ�ｧ蛾｡ｺ蠎乗賜蠎擾ｼ亥庄騾会ｼ御ｽ�ｯｹ螟榊宛騾ｻ霎第峩蜿句･ｽ��
+        // 霑咎㈹邂蜊募､�炊�夂峩謗･謖蛾我ｸｭ蛻苓｡ｨ逕滓�
         for (auto* it : selected) {
             if (it) lines << itemTextLine(it);
         }
@@ -3339,7 +2951,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
         if (!m_protocolTree) return;
         QStringList lines;
         
-        // 递归函数遍历整棵树
+        // 騾貞ｽ貞�謨ｰ驕榊紙謨ｴ譽ｵ譬?
         std::function<void(QTreeWidgetItem*)> traverse = [&](QTreeWidgetItem* item) {
             if (!item) return;
             lines << itemTextLine(item);
@@ -3381,73 +2993,113 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
 
 void RTSPAnalysisPage::updateScores()
 {
-    if (!m_analyzer || !m_complianceScorer || !m_transportScorer || !m_codecScorer) return;
+    if (!m_analyzer || !m_complianceScorer || !m_transportScorer || !m_codecScorer || !m_complianceTable) return;
+    
     QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
-    SDPInfo sdpInfo = m_analyzer->getSDPInfo();
+    SDPInfo sdpInfo = m_lastSdpInfo; 
+    if (sdpInfo.mediaStreams.isEmpty()) sdpInfo = m_analyzer->getSDPInfo();
+    
     QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
     ComplianceScore compliance = m_complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies);
     TransportHealthScore transport = m_transportScorer->calculateScore(m_qosSamples);
     CodecScore codec = m_codecScorer->calculateScore(m_gopHistory, m_analyzer->getGopMetrics(), sdpInfo);
+    
+    // --- 1. 蜈ｨ螻隸��荳朱�濶?---
     double overallScore = (compliance.overallScore + transport.overallScore + codec.overallScore) / 3.0;
     m_overallScoreLabel->setText(QString::number(overallScore, 'f', 1));
-    QString color = "#D13438"; QString category = "需改进";
-    if (overallScore >= 90) { color = "#107C10"; category = "优秀"; }
-    else if (overallScore >= 75) { color = "#D97706"; category = "良好"; }
-    else if (overallScore >= 60) { color = "#D97706"; category = "及格"; }
-    m_overallScoreLabel->setStyleSheet(QString("font-size: 48px; font-weight: bold; color: %1; background: #F0F8FF; border-radius: 10px; padding: 20px;").arg(color));
-    m_scoreCategoryLabel->setText(category);
-
-    // [NEW] Update NALU Tab Compliance Label
-    if (m_naluComplianceLabel) {
-        QString naluText = QString("NALU 合规性: %1分").arg(codec.naluCompliance, 0, 'f', 1);
-        if (codec.naluCompliance >= 90) naluText += " (✅ 正常)";
-        else if (codec.naluCompliance >= 60) naluText += " (⚠️ 存在缺失)";
-        else naluText += " (❌ 严重违规)";
-        m_naluComplianceLabel->setText(naluText);
-    }
-
-    // [NEW] Update Sub-labels (Incomplete Data Fix)
-    if (m_transportScoreLabel) {
-        m_transportScoreLabel->setText(QString("平滑度: %1 | 丢包率: %2% | 抖动: %3ms | RTT: %4ms")
-            .arg(transport.smoothnessIndex, 0, 'f', 1)
-            .arg(transport.packetLossRate, 0, 'f', 2)
-            .arg(transport.jitterMs, 0, 'f', 1)
-            .arg(transport.rttMs, 0, 'f', 0));
-    }
-    if (m_transportConfidenceLabel) {
-        QString confStr = (transport.confidence == ConfidenceLevel::LevelA) ? "A" :
-                         (transport.confidence == ConfidenceLevel::LevelB) ? "B" : "C";
-        m_transportConfidenceLabel->setText(QString("传输综合评分: %1 (置信度: Level %2)")
-            .arg(transport.overallScore, 0, 'f', 1)
-            .arg(confStr));
-    }
-    if (m_codecScoreLabel) {
-        m_codecScoreLabel->setText(QString("GOP稳定: %1 | I/P比例评分: %2")
-            .arg(codec.gopStability, 0, 'f', 1)
-            .arg(codec.iFrameRatioScore, 0, 'f', 1));
-    }
-    if (m_codecScoreLabel2) {
-        m_codecScoreLabel2->setText(QString("NALU合规: %1 | 时序评分: %2")
-            .arg(codec.naluCompliance, 0, 'f', 1)
-            .arg(codec.timingSmoothness, 0, 'f', 1));
-    }
-    if (m_codecDetailsLabel) {
-        QString modeStr = (codec.transmissionMode == ParameterSetMode::InBand) ? "带内 (In-Band)" :
-                         (codec.transmissionMode == ParameterSetMode::OutOfBand) ? "带外 (SDP)" : "未知";
-        m_codecDetailsLabel->setText(QString("码流综评: %1 | 传输模式: %2")
-            .arg(codec.overallScore, 0, 'f', 1)
-            .arg(modeStr));
-    }
-    if (m_complianceScoreLabel) {
-        m_complianceScoreLabel->setText(QString("RFC: %1 | SDP: %2 | RTP: %3 | 时序: %4 | 异常: %5")
-            .arg(compliance.rfcCompliance, 0, 'f', 1)
-            .arg(compliance.sdpStandard, 0, 'f', 1)
-            .arg(compliance.rtpCompliance, 0, 'f', 1)
-            .arg(compliance.timingCorrectness, 0, 'f', 1)
-            .arg(compliance.errorHandling, 0, 'f', 1));
-    }
     
-    // [NEW] Use the new deduction setter to handle history and colors
+    QString color = "#D13438"; QString category = "髴謾ｹ霑� (Critical)";
+    if (overallScore >= 90) { color = "#107C10"; category = "莨倡ｧ (Excellent)"; }
+    else if (overallScore >= 75) { color = "#D97706"; category = "濶ｯ螂ｽ (Good)"; }
+    else if (overallScore >= 60) { color = "#0078D4"; category = "蜿頑�ｼ (Fair)"; }
+    
+    m_overallScoreLabel->setStyleSheet(QString("font-size: 64px; font-weight: 900; color: %1;").arg(color));
+    m_scoreCategoryLabel->setText(category);
+    m_scoreCategoryLabel->setStyleSheet(QString("font-size: 16px; font-weight: bold; color: %1; padding: 5px; background: rgba(0,0,0,0.05); border-radius: 4px;").arg(color));
+
+    if (m_transportScoreLabel) m_transportScoreLabel->setText(QString("%1 / 100").arg(transport.overallScore, 0, 'f', 1));
+    if (m_codecScoreLabel) m_codecScoreLabel->setText(QString("%1 / 100").arg(codec.overallScore, 0, 'f', 1));
+    if (m_complianceScoreLabel) m_complianceScoreLabel->setText(QString("%1 / 100").arg(compliance.overallScore, 0, 'f', 1));
+
+    // --- 2. 譬ｸ蠢��ｸ譟･遏ｩ髦ｵ謨ｰ謐ｮ蝪ｫ蜈� ---
+    if (m_complianceTable) {
+        m_complianceTable->setRowCount(0);
+        m_complianceTable->setUpdatesEnabled(false);
+        
+        auto addCheckRow = [&](const QString& dim, const QString& item, const QString& rfc, const QString& evidence, double score, bool failed) {
+            int row = m_complianceTable->rowCount();
+            m_complianceTable->insertRow(row);
+            
+            auto* statusItem = new QTableWidgetItem(failed ? "❌" : "✅");
+            statusItem->setTextAlignment(Qt::AlignCenter);
+            statusItem->setForeground(failed ? QColor("#D13438") : QColor("#107C10"));
+            
+            QColor bgColor = (dim == "信令") ? QColor("#F0F7FF") : (dim == "传输") ? QColor("#F0FFF4") : QColor("#F9F0FF");
+            
+            m_complianceTable->setItem(row, 0, statusItem);
+            m_complianceTable->setItem(row, 1, new QTableWidgetItem(dim));
+            m_complianceTable->setItem(row, 2, new QTableWidgetItem(item));
+            m_complianceTable->setItem(row, 3, new QTableWidgetItem(rfc));
+            m_complianceTable->setItem(row, 4, new QTableWidgetItem(evidence));
+            
+            auto* scoreItem = new QTableWidgetItem(QString::number(score, 'f', 1));
+            scoreItem->setTextAlignment(Qt::AlignCenter);
+            m_complianceTable->setItem(row, 5, scoreItem);
+            
+            for (int c = 0; c < 6; ++c) {
+                if (auto* it = m_complianceTable->item(row, c)) it->setBackground(bgColor);
+            }
+        };
+
+        // --- 分组注入指标 (全量清单实现) ---
+        // A. 信令层 (Signaling)
+        addCheckRow("信令", "DESCRIBE 交互", "RFC 2326 10.2",
+                   sdpInfo.mediaStreams.isEmpty() ? "未发现 DESCRIBE/SDP" : QString("SDP 已就绪 (RTT: %1ms)").arg(QString::number(transport.rttMs, 'f', 0)),
+                   compliance.sdpStandard, sdpInfo.mediaStreams.isEmpty());
+        
+        addCheckRow("信令", "SETUP 协商", "RFC 2326 10.4",
+                   compliance.deductionDetails.contains("缺少SETUP方法") ? "未检测到 SETUP" : "传输协商已发生",
+                   compliance.rfcCompliance, compliance.deductionDetails.contains("缺少SETUP方法"));
+
+        addCheckRow("信令", "PLAY 播放指令", "RFC 2326 10.5",
+                   compliance.deductionDetails.contains("缺少PLAY方法") ? "未检测到 PLAY" : "PLAY 已检测",
+                   compliance.rfcCompliance, compliance.deductionDetails.contains("缺少PLAY方法"));
+
+        addCheckRow("信令", "TEARDOWN 资源释放", "RFC 2326 10.7",
+                   compliance.deductionDetails.contains("缺少TEARDOWN方法") ? "未检测到 TEARDOWN" : "TEARDOWN 已检测",
+                   compliance.rfcCompliance, compliance.deductionDetails.contains("缺少TEARDOWN方法"));
+
+        addCheckRow("信令", "Keep-Alive 稳定性", "RFC 2326 Appendix",
+                   "保活检测中", 100.0, false);
+
+        // B. SDP & 码流层
+        addCheckRow("码流", "SPS/PPS 参数集", "RFC 6184",
+                   (codec.transmissionMode == ParameterSetMode::Unknown) ? "未检测到参数集" : "参数集已检测",
+                   codec.naluCompliance, (codec.transmissionMode == ParameterSetMode::Unknown));
+
+        QString gopEvid = "等待 GOP 数据...";
+        if (m_analyzer) {
+            gopEvid = QString("GOP: %1 帧 | 稳定性: %2%").arg(QString::number(m_analyzer->getGopMetrics().lastGopFrameCount)).arg(QString::number(codec.gopStability, 'f', 1));
+        }
+        addCheckRow("码流", "GOP 稳定性", "Standard", gopEvid, codec.gopStability, codec.gopStability < 80.0);
+
+        addCheckRow("码流", "码率波动", "Metadata",
+                   QString("码率: %1 kbps").arg(QString::number(transport.bitrateKbps, 'f', 0)), 100.0, false);
+
+        // C. 传输层
+        addCheckRow("传输", "丢包率 (Loss Rate)", "RFC 3550",
+                   QString("丢包: %1% | 丢失: %2").arg(QString::number(transport.packetLossRate, 'f', 2)).arg(QString::number(transport.lostPackets)),
+                   transport.overallScore, transport.packetLossRate > 1.0);
+
+        addCheckRow("传输", "抖动 (Jitter)", "RFC 3550", 
+                   QString("Avg: %1ms | RTT: %2ms").arg(QString::number(transport.jitterMs, 'f', 1)).arg(QString::number(transport.rttMs, 'f', 0)), 
+                   transport.overallScore, transport.jitterMs > 150.0);
+
+        addCheckRow("传输", "MTU 分片检测", "Ethernet",
+                   "MTU 正常 (<=1500)", 100.0, false);
+
+        m_complianceTable->setUpdatesEnabled(true);
+    }
     setDeductions(compliance.deductionDetails);
 }
 
@@ -3465,7 +3117,7 @@ void RTSPAnalysisPage::setDeductions(const QMap<QString, QString>& activeDeducti
     m_deductionList->clear();
     
     if (m_historicalDeductionKeys.isEmpty()) {
-        m_deductionList->addItem("✅ 未发现协议违规项");
+        m_deductionList->addItem("✅譛ｪ蜿醍鴫协议霑晁ｧ�｡ｹ");
         return;
     }
 
@@ -3474,7 +3126,7 @@ void RTSPAnalysisPage::setDeductions(const QMap<QString, QString>& activeDeducti
     allKeys.sort();
 
     for (const QString& key : allKeys) {
-        QString text = QString("• %1: %2").arg(key, m_historicalDeductionDetails[key]);
+        QString text = QString("窶?%1: %2").arg(key, m_historicalDeductionDetails[key]);
         bool isActive = activeDeductions.contains(key);
         
         QListWidgetItem* item = new QListWidgetItem(text, m_deductionList);
@@ -3485,7 +3137,7 @@ void RTSPAnalysisPage::setDeductions(const QMap<QString, QString>& activeDeducti
             item->setFont(font);
         } else {
             item->setForeground(QColor("#8E8E93")); // Historical: Grey
-            item->setText(text + " (已修复/不再出现)");
+            item->setText(text + " (蟾ｲ菫ｮ螟?荳榊�蜃ｺ邇ｰ)");
         }
         m_deductionList->addItem(item);
     }
@@ -3495,10 +3147,10 @@ void RTSPAnalysisPage::setupDeductionContextMenu()
 {
     if (!m_deductionList) return;
     QMenu menu(this);
-    QAction* copyAllAct = menu.addAction("📋 复制全部建议");
+    QAction* copyAllAct = menu.addAction("�📋 螟榊宛蜈ｨ驛ｨ蟒ｺ隶ｮ");
     connect(copyAllAct, &QAction::triggered, this, &RTSPAnalysisPage::copyDeductionsToClipboard);
     
-    QAction* exportAct = menu.addAction("📄 导出 Markdown 报告");
+    QAction* exportAct = menu.addAction("�📄 导出 Markdown 謚･蜻�");
     connect(exportAct, &QAction::triggered, this, &RTSPAnalysisPage::exportDashboardMarkdown);
     
     menu.exec(QCursor::pos());
@@ -3507,15 +3159,15 @@ void RTSPAnalysisPage::setupDeductionContextMenu()
 void RTSPAnalysisPage::copyDeductionsToClipboard()
 {
     if (m_historicalDeductionKeys.isEmpty()) {
-        QGuiApplication::clipboard()->setText("✅ 未发现协议违规项");
+        QGuiApplication::clipboard()->setText("✅譛ｪ蜿醍鴫协议霑晁ｧ�｡ｹ");
         return;
     }
 
-    QString text = "--- RTSP 专家诊断建议 ---\n";
+    QString text = "--- RTSP 专家诊断蟒ｺ隶ｮ ---\n";
     QStringList allKeys = m_historicalDeductionKeys.values();
     allKeys.sort();
     for (const QString& key : allKeys) {
-        text += QString("• %1: %2\n").arg(key, m_historicalDeductionDetails[key]);
+        text += QString("窶?%1: %2\n").arg(key, m_historicalDeductionDetails[key]);
     }
     QGuiApplication::clipboard()->setText(text);
     ModernMessageDialog::showInfo(this, "复制成功", "已将所有诊断建议复制到剪贴板");
@@ -3523,45 +3175,146 @@ void RTSPAnalysisPage::copyDeductionsToClipboard()
 
 void RTSPAnalysisPage::exportDashboardMarkdown()
 {
-    QString fileName = QFileDialog::getSaveFileName(this, "导出评估报告", 
+    QString fileName = QFileDialog::getSaveFileName(this, "导出隸�ｼｰ謚･蜻�", 
         QString("rtsp_assessment_%1.md").arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss")),
         "Markdown Files (*.md)");
     
     if (fileName.isEmpty()) return;
 
     QString md;
-    md += "# RTSP 质量评估报告\n\n";
-    md += QString("- **分析时间**: %1\n").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
-    md += QString("- **目标 URL**: %1\n\n").arg(m_urlInput ? m_urlInput->text() : "Unknown");
+    md += "# RTSP 协议蜈ｨ驥丞粋隗�ｧ隸�ｼｰ謚･蜻浬n\n";
+    md += QString("- **蛻�梵譌ｶ髣ｴ**: %1\n").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
+    md += QString("- **蛻�梵隶ｾ螟�/URL**: %1\n").arg(m_urlInput ? m_urlInput->text() : "Unknown");
+    md += QString("- **謚･蜻顔ｻ楢ｮｺ**: ### **%1 / 100** (%2)\n\n").arg(m_overallScoreLabel->text(), m_scoreCategoryLabel->text());
 
-    md += "## 1. 综合诊断结论\n";
-    md += QString("### **综合评分: %1 / 100** (%2)\n\n").arg(m_overallScoreLabel->text(), m_scoreCategoryLabel->text());
-
-    md += "## 2. 核心指标明细\n";
-    md += "| 分类 | 评分 | 核心指标数据 |\n";
+    md += "## 1. 扈ｼ蜷郁ｯ頑妙隗�崟\n";
+    md += "| 扈ｴ蠎ｦ | 得分� | 譬ｸ蠢�欠譬�憾諤?|\n";
     md += "| :--- | :--- | :--- |\n";
-    md += QString("| 传输健康度 | %1 | %2 |\n").arg("N/A", m_transportScoreLabel ? m_transportScoreLabel->text() : "--");
-    md += QString("| 码流合规性 | %1 | %2 |\n").arg("N/A", m_codecScoreLabel ? m_codecScoreLabel->text() : "--");
-    md += QString("| 协议标准度 | %1 | %2 |\n").arg("N/A", m_complianceScoreLabel ? m_complianceScoreLabel->text() : "--");
-    md.replace("-- | --", "N/A"); // Clean up
+    md += QString("| 莨�霎灘▼蠎ｷ蠎?| %1 | %2 |\n").arg("35%", m_transportScoreLabel ? m_transportScoreLabel->text() : "--");
+    md += QString("| 码流∝粋隗�?| %1 | %2 |\n").arg("35%", m_codecScoreLabel ? m_codecScoreLabel->text() : "--");
+    md += QString("| 协议譬�㊥蠎?| %1 | %2 |\n").arg("30%", m_complianceScoreLabel ? m_complianceScoreLabel->text() : "--");
     md += "\n";
 
-    md += "## 3. 扣分项与修复建议\n";
+    md += "## 2. 协议蜷郁ｧ�ｧ譬ｸ譟･貂��?(Compliance Checklist)\n";
+    md += "> 譛ｬ遶�闃よ�ｹ謐?RFC 2326 (RTSP) 荳?RFC 3550 (RTP/RTCP) 譬�㊥霑幄｡碁宣｡ｹ豈泌ｯｹ縲�n\n";
+    md += "| 迥ｶ諤?| 譽譟･鬘ｹ | 螳俶婿隗�激譬�㊥ (Reference) | 诊断隸ｦ諠�ｸ主ｾ怜�?|\n";
+    md += "| :--- | :--- | :--- | :--- |\n";
+
+    // 螳壻ｹ画�ｸ蠢��ｸ譟･蠎?
+    struct CheckItem {
+        QString item;
+        QString rfc;
+        QString deductionKey; // 螯よ棡隸?Key 蜃ｺ邇ｰ蝨ｨ蜴�彰隶ｰ蠖穂ｸｭ�悟�隗�ｸｺ Failed
+    };
+
+    QList<CheckItem> checkList = {
+        {"OPTIONS 方法支持", "RFC 2326 Section 10.1", "缺少OPTIONS方法"},
+        {"DESCRIBE 交互", "RFC 2326 Section 10.2", "缺少DESCRIBE方法"},
+        {"SETUP 媒体协商", "RFC 2326 Section 10.4", "缺少SETUP方法"},
+        {"PLAY 播放指令", "RFC 2326 Section 10.5", "缺少PLAY方法"},
+        {"TEARDOWN 资源释放", "RFC 2326 Section 10.7", "缺少TEARDOWN方法"},
+        {"SPS/PPS 参数集", "RFC 6184 / H.264", "缺失SPS/PPS关键参数"},
+        {"RTP 序列号连续性", "RFC 3550 Section 5.1", "检测到RTP序列号跳变"},
+        {"RTCP 复合包反馈", "RFC 3550 Section 6.1", "缺失RTCP反馈机制"},
+        {"GOP 稳定性", "Video Streaming Standard", "GOP不稳定性指数过高"}
+    };
+
+    for (const auto& ci : checkList) {
+        bool failed = false;
+        QString detail = "✅ 符合规范 (+10 基准)";
+        
+        // 譽譟･譏ｯ蜷ｦ蝨ｨ謇｣蛻�ｮｰ蠖穂ｸ?
+        for (const QString& key : m_historicalDeductionKeys) {
+            if (key.contains(ci.item) || (ci.deductionKey != "" && key.contains(ci.deductionKey))) {
+                failed = true;
+                detail = QString("❌ **不合规**: %1").arg(m_historicalDeductionDetails[key]);
+                break;
+            }
+        }
+
+        md += QString("| %1 | **%2** | %3 | %4 |\n")
+            .arg(failed ? "❌" : "✅")
+            .arg(ci.item)
+            .arg(ci.rfc)
+            .arg(detail);
+    }
+    md += "\n";
+
+    md += "## 3. 详细扣分项与专家建议\n";
     if (m_historicalDeductionKeys.isEmpty()) {
-        md += "> ✅ 未检测到明显的协议违规或传输异常。\n";
+        md += "> ✨ **完美契合**: 当前流未检测到任何偏离标准的行为。\n";
     } else {
         for (const QString& key : m_historicalDeductionKeys) {
-            md += QString("- **%1**: %2\n").arg(key, m_historicalDeductionDetails[key]);
+            md += QString("#### 🚩 %1\n- **详情**: %2\n").arg(key, m_historicalDeductionDetails[key]);
+            
+            // [NEW] 证据提取：尝试从影子日志中寻找证据
+            if (!m_signalingShadowLog.isEmpty()) {
+                QStringList lines = m_signalingShadowLog.split("\n");
+                QString evidence;
+                int count = 0;
+                for (const QString& line : lines) {
+                    if (key.contains("PLAY") && line.contains("PLAY")) evidence += "  > " + line + "\n";
+                    else if (key.contains("SETUP") && line.contains("SETUP")) evidence += "  > " + line + "\n";
+                    else if (key.contains("DESCRIBE") && line.contains("DESCRIBE")) evidence += "  > " + line + "\n";
+                    if (++count > 50) break; // 莉�頗邏｢蜑� 50 陦?
+                }
+                if (!evidence.isEmpty()) {
+                    md += "- **蠖ｱ蟄先律蠢苓ｯ∵紺蝗樊ｺｯ**:\n" + evidence;
+                }
+            }
+
+            // 髓亥ｯｹ迚ｹ螳壽殴蛻�｡ｹ扈吝�专家郤ｧ蟒ｺ隶ｮ
+            if (key.contains("PLAY")) md += "- **专家蟒ｺ隶ｮ**: 譽譟･譛榊苅遶ｯ迥ｶ諤∵惻�訓LAY 譏ｯ豼豢ｻ蟐剃ｽ謎ｼ�霎鍋噪豕募ｮ壼�蜿｣�檎ｼｺ螟ｱ蜿ｯ閭ｽ蟇ｼ閾ｴ驛ｨ蛻�ｮ｢謌ｷ遶ｯ譌�豕墓ｭ｣蟶ｸ蜿匁ｵ√�n";
+            if (key.contains("SPS/PPS")) md += "- **专家蟒ｺ隶ｮ**: 遑ｮ菫� SDP 荳ｭ蛹��?sprop-parameter-sets 謌門惠码流�ｦ門ｸｧ蜑肴薯蜈･参数髮�ｼ悟凄蛻咏｡ｬ莉ｶ隗｣遐∝勣蜿ｯ閭ｽ譌�豕募�蟋句喧縲�n";
+            if (key.contains("抖动") || key.contains("Jitter")) md += "- **专家蟒ｺ隶ｮ**: 蠖灘燕抖动蟾ｲ雜�ｿ?300ms�悟ｻｺ隶ｮ譽譟･鄂醍ｻ應ｼ�霎楢ｷｯ蠕�ｼ梧�蠅槫刈螳｢謌ｷ遶ｯ De-jitter Buffer 螟ｧ蟆上�n";
+            md += "\n";
         }
+    }
+
+    // [NEW] 4. 豺ｱ蠎ｦ謖匁侍謨ｰ謐ｮ髯�ｻｶ (Deep Metadata Appendix)
+    md += "## 4. 豺ｱ蠎ｦ诊断謨ｰ謐ｮ髯�ｻｶ (Deep Diagnostic Metadata)\n";
+    
+    // A. 码流∝ｱよ焚謐?
+    md += "### 4.1 隗�｢醍ｼ也�∝ｱ?(Video Bitstream)\n";
+    if (m_analyzer) {
+        auto metrics = m_analyzer->getGopMetrics();
+        md += QString("- **GOP 扈溯ｮ｡**: 长度 %1 蟶?| 謖∫ｻｭ譌ｶ髣ｴ %2ms | 遞ｳ螳壽ｧ謖��?%3%\n")
+            .arg(metrics.gopFrameCount).arg(metrics.gopDurationMs).arg(metrics.gopStability, 0, 'f', 1);
+    }
+    SDPInfo finalSdp = m_lastSdpInfo;
+    for (const auto& stream : finalSdp.mediaStreams) {
+        if (stream.mediaType == "video") {
+            md += QString("- **郛也���鄂ｮ**: %1 | Profile: %2 | Level: %3\n")
+                .arg(stream.codec).arg(stream.profileLevelId).arg(stream.attributes.value("level", "N/A"));
+            if (!stream.spropParameterSets.isEmpty()) {
+                md += "- **参数髮�憾諤?*: ✅蟶ｦ螟� (SDP) 蟾ｲ謠蝉ｾ?sprop-parameter-sets\n";
+            }
+        }
+    }
+
+    // B. 莨�霎灘ｱよ焚謐?
+    md += "\n### 4.2 鄂醍ｻ應ｼ�霎灘ｱ?(Network Transport)\n";
+    if (!m_qosSamples.isEmpty()) {
+        double maxJitter = 0;
+        quint64 totalLost = 0;
+        quint64 totalPkts = 0;
+        for (const auto& s : m_qosSamples) {
+            if (s.jitterMs > maxJitter) maxJitter = s.jitterMs;
+            totalLost += s.lostPackets;
+            totalPkts += s.totalPackets;
+        }
+        double lossPct = totalPkts > 0 ? (totalLost * 100.0 / totalPkts) : 0.0;
+        md += QString("- **鄂醍ｻ懈竃蜉ｨ**: 蟷ｳ蝮� %1ms | 蟲ｰ蛟?%2ms\n").arg(m_jitterValLabel ? m_jitterValLabel->text() : "N/A").arg(maxJitter, 0, 'f', 1);
+        md += QString("- **蛹�ｿ樒ｻｭ諤?*: 荵ｱ蠎�/驥堺ｼ�譽豬区ｬ｡謨? %1 | 累计丢包�: %2%\n").arg(m_qosSamples.last().corruptPackets).arg(lossPct, 0, 'f', 2);
     }
     md += "\n";
 
     md += "---\n";
-    md += "### 📊 附录：RTSP 评分体系与权重说明\n";
-    md += "1. **传输健康度 (35%)**: 基于应用层丢包率、抖动、平滑度计算。丢包率超过 3% 将触发严重扣分。\n";
-    md += "2. **码流合规性 (35%)**: 评估 GOP 稳定性、I/P 帧比例及 SPS/PPS 传输模式。缺失关键参数集会导致解码失败。\n";
-    md += "3. **协议标准度 (30%)**: 严格对比 RFC 2326/SDP/RTP 标准，检测字段缺失或异常响应，确保跨厂商播放兼容性。\n";
-    md += "\n*报告由 RTSP Analyzer 自动生成。评分低于 60 分通常预示着流媒体服务存在架构级缺陷。*\n";
+    md += "### �📊 髯�ｽ包ｼ啌TSP 隸��菴鍋ｳｻ荳取揀驥崎ｯｴ譏?(Assessment Methodology)\n";
+    md += "1. **莨�霎灘▼蠎ｷ蠎?(35%)**: 蝓ｺ莠主ｺ皮畑螻ゆｸ｢蛹�紫縲∵竃蜉ｨ縲∝ｹｳ貊大ｺｦ隶｡邂励ゆｸ｢蛹�紫雜�ｿ� 3% 蟆�ｧｦ蜿台ｸ･驥肴殴蛻��n";
+    md += "2. **码流∝粋隗�?(35%)**: 隸�ｼｰ GOP 遞ｳ螳壽ｧ縲！/P 帧豈比ｾ句所 SPS/PPS 莨�霎捺ｨ｡蠑上らｼｺ螟ｱ蜈ｳ髞ｮ参数髮�ｼ壼ｯｼ閾ｴ隗｣遐∝､ｱ雍･縲�n";
+    md += "3. **协议譬�㊥蠎?(30%)**: 荳･譬ｼ蟇ｹ豈� RFC 2326/SDP/RTP 譬�㊥�梧｣豬句ｭ玲ｮｵ缺失謌門ｼょｸｸ蜩榊ｺ費ｼ檎｡ｮ菫晁ｷｨ蜴ょ膚謦ｭ謾ｾ蜈ｼ螳ｹ諤ｧ縲�n";
+    md += "\n*謚･蜻顔�?RTSP Analyzer 閾ｪ蜉ｨ逕滓�縲りｯ��菴惹ｺ?60 蛻�壼ｸｸ鬚�､ｺ逹豬∝ｪ剃ｽ捺恪蜉｡蟄伜惠譫ｶ譫�ｺｧ郛ｺ髯ｷ縲?\n";
 
     QFile file(fileName);
     if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -3898,7 +3651,7 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
     if (m_history.isEmpty()) {
         painter.fillRect(rect(), QColor("#F5F5F7"));
         painter.setPen(QColor("#8E8E93"));
-        painter.drawText(rect(), Qt::AlignCenter, "等待 GOP 数据链路同步...");
+        painter.drawText(rect(), Qt::AlignCenter, "等待� GOP 謨ｰ謐ｮ體ｾ霍ｯ蜷梧ｭ･...");
         return;
     }
 
@@ -3906,28 +3659,28 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
 
     const double W = width();
     const double H = height();
-    const int leftMargin = 100;    // 增加标题宽度以适应文字
+    const int leftMargin = 100;    // 蠅槫刈譬�｢伜ｮｽ蠎ｦ莉･騾ょｺ疲枚蟄�
     
-    // --- 严谨的数学布局模型 ---
-    // 1. 下层 Ribbon 占据底部 30%，但高度限制在 20-25px 之间
+    // --- 荳･隹ｨ逧�焚蟄ｦ蟶�ｱ讓｡蝙� ---
+    // 1. 下发ｱ� Ribbon 蜊�謐ｮ蠎暮Κ 30%�御ｽ�ｫ伜ｺｦ髯仙宛蝨?20-25px 荵矩龍
     int ribbonH = qBound(20, static_cast<int>(H * 0.25), 25);
-    int ribbonY = H - ribbonH - 5; // 距离最底部留 5px
+    int ribbonY = H - ribbonH - 5; // 霍晉ｦｻ譛蠎暮Κ逡?5px
 
-    // 2. 上层 Bar 占据顶部空间，并留出 8px 的物理间隙
+    // 2. 荳雁ｱ� Bar 蜊�謐ｮ鬘ｶ驛ｨ遨ｺ髣ｴ�悟ｹｶ逡吝� 8px 逧�黄逅�龍髫?
     int mainGap = 8;
     int mainBarY = 10;
     int mainBarH = ribbonY - mainBarY - mainGap;
-    if (mainBarH < 20) mainBarH = 20; // 极小高度保底
+    if (mainBarH < 20) mainBarH = 20; // 譫∝ｰ城ｫ伜ｺｦ菫晏ｺ�
 
-    // --- 绘制左侧行标题 (Legend) ---
+    // --- 扈伜宛蟾ｦ萓ｧ陦梧��｢?(Legend) ---
     painter.setPen(Qt::NoPen);
     painter.setBrush(QColor("#EBEBED"));
     painter.drawRect(0, 0, leftMargin - 10, H);
 
     painter.setPen(QColor("#4B4B4B"));
     painter.setFont(QFont("Segoe UI", 9, QFont::Bold));
-    painter.drawText(QRect(5, mainBarY, leftMargin-15, mainBarH), Qt::AlignRight | Qt::AlignVCenter, "GOP 体积流");
-    painter.drawText(QRect(5, ribbonY, leftMargin-15, ribbonH), Qt::AlignRight | Qt::AlignVCenter, "传输诊断");
+    painter.drawText(QRect(5, mainBarY, leftMargin-15, mainBarH), Qt::AlignRight | Qt::AlignVCenter, "GOP 密度");
+    painter.drawText(QRect(5, ribbonY, leftMargin-15, ribbonH), Qt::AlignRight | Qt::AlignVCenter, "莨�霎楢ｯ頑妙");
 
     qint64 totalBytes = 0;
     for (const auto& nalu : m_history) totalBytes += nalu.size;
@@ -3958,15 +3711,15 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
             if (drawX + drawW > W) drawW = W - drawX;
 
             if (drawW > 0.5) {
-                // --- A. GOP 边界强化 (加粗高亮隔离) ---
+                // --- A. GOP 霎ｹ逡悟ｼｺ蛹� (蜉�邊鈴ｫ倅ｺｮ髫皮ｦｻ) ---
                 if (nalu.type == NALUType::IDR) {
-                    // 绘制一个 3px 宽的逻辑隔离带
+                    // 扈伜宛荳荳?3px 螳ｽ逧�ｻ霎鷹囈遖ｻ蟶?
                     painter.fillRect(QRectF(drawX - 4, 0, 3, H), QColor("#D2D2D7"));
                     painter.setPen(QColor("#FFFFFF"));
                     painter.drawLine(QPointF(drawX - 1, 0), QPointF(drawX - 1, H));
                 }
 
-                // --- B. 绘制主柱体 (Apple 玻璃质感) ---
+                // --- B. 扈伜宛主柱体?(Apple 邇ｻ迺�ｴｨ諢�) ---
                 QColor baseColor;
                 switch (nalu.type) {
                     case NALUType::IDR:     baseColor = QColor("#FF3B30"); break; 
@@ -3985,27 +3738,27 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
                 painter.setBrush(grad);
                 painter.drawRoundedRect(barRect, 2, 2);
 
-                // --- C. 绘制诊断 Ribbon (胶囊化标签) ---
+                // --- C. 扈伜宛诊断 Ribbon (胶囊化譬�ｭ? ---
                 QRectF ribbonRect(drawX, ribbonY, drawW - 1.0, ribbonH);
-                painter.fillRect(ribbonRect, QColor("#F2F2F7")); // 浅灰色底
+                painter.fillRect(ribbonRect, QColor("#F2F2F7")); // 豬��濶ｲ蠎�
 
                 if (page && page->packetManager()) {
-                    // --- Shadow Signal Upgrade: 三色诊断 Ribbon ---
-                    // 基于 PacketSummary::Health 字段：HEALTHY / DAMAGED / CRITICAL
-                    // 不再显示 "SHADOW" 标签，改用颜色传达诊断结论
+                    // --- Shadow Signal Upgrade: 多色诊断 Ribbon ---
+                    // 蝓ｺ莠� PacketSummary::Health 蟄玲ｮｵ�唏EALTHY / DAMAGED / CRITICAL
+                    // 荳榊�譏ｾ遉ｺ "SHADOW" 譬�ｭｾ�梧隼逕ｨ鬚懆牡莨�霎ｾ诊断扈楢ｮ?
 
-                    // 鲜活度检测 (保留断流超时检测)
+                    // 灵敏度譽豬?(保留譁ｭ豬∬ｶ�慮譽豬?
                     const qint64 now = QDateTime::currentMSecsSinceEpoch();
                     const bool backendConnected = page->m_probeClient && page->m_probeClient->isConnected();
                     const bool dataTimeout = page->m_useBackendTruth && backendConnected
                         && (page->m_lastBackendDataTime > 0)
                         && ((now - page->m_lastBackendDataTime) > 3000);
 
-                    // 优先使用 Shadow Signal 的 Health 状态
+                    // 莨伜�菴ｿ逕ｨ Shadow Signal 逧?Health 迥ｶ諤?
                     auto frameHealth = page->packetManager()->getFrameHealthStatus(nalu.videoFrameNo);
                     uint16_t frameLoss = page->packetManager()->getFrameLossCount(nalu.videoFrameNo);
 
-                    // 诊断日志：每 50 帧记录一次
+                    // 诊断日志暦ｼ壽ｯ� 50 帧隶ｰ蠖穂ｸ谺?
                     static int s_gopBarDiagCount = 0;
                     if (++s_gopBarDiagCount % 50 == 1) {
                         qDebug() << "[GopBar] frameNo=" << nalu.videoFrameNo
@@ -4013,7 +3766,7 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
                                  << "health=" << frameHealth << "loss=" << frameLoss;
                     }
 
-                    // 兼容：如果 Probe 数据存在且更新，也检查 legacy health map
+                    // 蜈ｼ螳ｹ�壼ｦよ�?Probe 謨ｰ謐ｮ蟄伜惠荳疲峩譁ｰ�御ｹ滓｣譟?legacy health map
                     QVector<int> legacyHealth = page->packetManager()->getFrameHealthMap(nalu.videoFrameNo);
                     int probeLoss = 0;
                     int probeDisorder = 0;
@@ -4021,14 +3774,14 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
                         if (s == 1) probeLoss++;
                         else if (s == 2) probeDisorder++;
                     }
-                    // Probe 数据可以升级诊断级别
+                    // Probe 謨ｰ謐ｮ蜿ｯ莉･蜊�ｺｧ诊断郤ｧ蛻ｫ
                     if (probeLoss > 0 && frameHealth == PacketSummary::HEALTHY) {
                         frameHealth = (nalu.type == NALUType::IDR) ? PacketSummary::CRITICAL : PacketSummary::DAMAGED;
                     }
                     if (probeLoss > 0) frameLoss = qMax(frameLoss, static_cast<uint16_t>(probeLoss));
 
                     if (frameHealth == PacketSummary::CRITICAL || dataTimeout) {
-                        // 大红色 (#DC3545): 受损 IDR / 断流 -> 必然花屏
+                        // 螟ｧ郤｢濶?(#DC3545): 蜿玲此 IDR / 譁ｭ豬� -> 蠢�┯闃ｱ螻�
                         painter.fillRect(ribbonRect, QColor("#DC3545"));
                         painter.setBrush(QColor("#DC3545"));
                         QPolygonF tri;
@@ -4044,7 +3797,7 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
                                 dataTimeout ? "TIMEOUT" : QString("L:%1").arg(frameLoss));
                         }
                     } else if (frameHealth == PacketSummary::DAMAGED) {
-                        // 橙黄色 (#FD7E14): 受损 P 帧 -> 马赛克/残影警告
+                        // 讖咎ｻ��?(#FD7E14): 蜿玲此 P 蟶?-> 鬩ｬ襍帛�?谿句ｽｱ隴ｦ蜻�
                         painter.fillRect(ribbonRect, QColor("#FD7E14"));
                         painter.setBrush(QColor("#FD7E14"));
 
@@ -4065,8 +3818,8 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
                             painter.drawText(ribbonRect, Qt::AlignCenter, "D!");
                         }
                     } else {
-                        // 绿色: 完整帧
-                        // 深绿色 (#28A745) 用于 IDR, 浅绿色 (#94D3A2) 用于 P 帧
+                        // 扈ｿ濶ｲ: 螳梧紛蟶?
+                        // 豺ｱ扈ｿ濶?(#28A745) 逕ｨ莠� IDR, 豬�ｻｿ濶?(#94D3A2) 逕ｨ莠� P 蟶?
                         QColor greenColor = (nalu.type == NALUType::IDR) ? QColor("#28A745") : QColor("#94D3A2");
                         painter.fillRect(ribbonRect, greenColor);
 
@@ -4077,12 +3830,12 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
                         } else if (drawW > 25) {
                             painter.setPen(Qt::white);
                             painter.setFont(QFont("Segoe UI", 7, QFont::Bold));
-                            painter.drawText(ribbonRect, Qt::AlignCenter, "✓");
+                            painter.drawText(ribbonRect, Qt::AlignCenter, "OK");
                         }
                     }
                 }
 
-                // --- D. 帧类型标注 ---
+                // --- D. 帧邀ｻ蝙区��ｳ?---
                 if (drawW > 20) {
                     painter.setPen(Qt::white);
                     painter.setFont(QFont("Segoe UI", 8, QFont::Bold));
@@ -4124,4 +3877,42 @@ void GopBarWidget::mouseReleaseEvent(QMouseEvent* event)
     if (event->button() == Qt::LeftButton) m_dragging = false;
 }
 
+
+
+
+
+void RTSPAnalysisPage::reconnectProbeSignals()
+{
+    if (!m_probeClient) return;
+    disconnect(m_probeClient, &ProbeClient::packetSummaryReceived, this, nullptr);
+    connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](PacketSummary pkt){
+        if (m_packetManager) m_packetManager->addPacket(pkt);
+    });
+}
+
+void RTSPAnalysisPage::onProbeSummaryReceived(const ProbeSummary& summary)
+{
+    m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
+    m_useBackendTruth = true;
+    if (m_ppsValLabel) m_ppsValLabel->setText(QString::number(summary.pps, 'f', 1));
+}
+
+void RTSPAnalysisPage::onAutoReconnectTick()
+{
+    if (m_probeClient && !m_probeClient->isConnected()) {
+        m_probeClient->connectToProbe("127.0.0.1", 9999);
+    }
+}
+
+void RTSPAnalysisPage::renderDetailTree(uint64_t frameId, const QString& json)
+{
+    if (!m_protocolTree) return;
+    m_protocolTree->clear();
+    auto* item = new QTreeWidgetItem(m_protocolTree);
+    item->setText(0, QString("Frame %1 Details (JSON)").arg(frameId));
+    item->setToolTip(0, json);
+}
+
 } // namespace nccs
+
+

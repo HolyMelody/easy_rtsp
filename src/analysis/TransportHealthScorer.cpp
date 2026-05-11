@@ -39,6 +39,8 @@ TransportHealthScore TransportHealthScorer::calculateScore(
     score.packetLossRate = calculatePacketLossRate(latestStats);
     score.jitterMs = latestStats.jitterMs;
     score.rttMs = latestStats.rttMs;
+    score.bitrateKbps = latestStats.bitrateKbps;
+    score.lostPackets = latestStats.lostPackets;
 
     // Evaluate smoothness index if we have historical samples
     if (qosSamples.size() > 1) {

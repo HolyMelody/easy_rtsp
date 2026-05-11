@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <QWidget>
 #include <QVBoxLayout>
@@ -118,7 +118,7 @@ private:
 class RTSPAnalysisPage : public QWidget
 {
     Q_OBJECT
-    friend class GopBarWidget; // [NEW] 允许 GOP 密度条访问内部管理器进行高效渲染
+    friend class GopBarWidget; // [NEW] 鍏佽 GOP 瀵嗗害鏉¤闂唴閮ㄧ鐞嗗櫒杩涜楂樻晥娓叉煋
 
 public:
     explicit RTSPAnalysisPage(QWidget* parent = nullptr);
@@ -129,7 +129,7 @@ public:
     void proceedWithPlay(const QString& url, const QString& selectedIface = "AUTO");
     void reconnectProbeSignals();
 
-    PacketIndexManager* packetManager() const { return m_packetManager; } // [NEW] 公有访问器
+    PacketIndexManager* packetManager() const { return m_packetManager; } // [NEW] 鍏湁璁块棶鍣?
 
 private slots:
     void onPlayClicked();
@@ -179,12 +179,12 @@ private:
     void setupNaluTimelineArea();
     void setupDeepDiagnosisArea();
     void renderDetailTree(uint64_t frameId, const QString& json);
-    void setupDashboardPage(); // 合并首页
+    void setupDashboardPage(); // 鍚堝苟棣栭〉
     void setupControlBar();
     void updateEnvironmentStatus();
     void applyModernStyle();
     
-    // KPI 卡片缓存，防止 findChild 导致的 UI 卡顿
+    // KPI 鍗＄墖缂撳瓨锛岄槻姝?findChild 瀵艰嚧鐨?UI 鍗￠】
     QLabel* m_ppsValLabel = nullptr;
     QLabel* m_bitrateValLabel = nullptr;
     QLabel* m_lossValLabel = nullptr;
@@ -202,8 +202,8 @@ private:
     
     // Scoring
     void updateScores();
-    void copyDeductionsToClipboard(); // [NEW] Copy all deductions
     void setDeductions(const QMap<QString, QString>& activeDeductions);
+    void copyDeductionsToClipboard(); // [NEW] Copy all deductions
     void exportDashboardMarkdown();
     void enterSilentMode();
     void exitSilentMode();
@@ -239,7 +239,7 @@ private:
     QWidget* m_scoreDashboardWidget;
     QWidget* m_naluTimelineWidget;
     QWidget* m_deepDiagnosisWidget;
-    QWidget* m_dashboardWidget; // 新首页仪表盘
+    QWidget* m_dashboardWidget; // 鏂伴椤典华琛ㄧ洏
     
     // Signaling record table
     QTableWidget* m_signalingTable;
@@ -293,7 +293,7 @@ private:
     
     // Control bar
     QLineEdit* m_urlInput;
-    class QComboBox* m_interfaceCombo; // [NEW] 首页网卡选择
+    class QComboBox* m_interfaceCombo; // [NEW] 棣栭〉缃戝崱閫夋嫨
     QPushButton* m_playButton;
     QPushButton* m_pauseButton;
     QPushButton* m_exportJsonButton;
@@ -311,6 +311,7 @@ private:
     QLabel* m_codecScoreLabel2; // Split row for codec health
     QLabel* m_codecDetailsLabel;
     
+    QTableWidget* m_complianceTable = nullptr; // Compliance Matrix table
     QSet<QString> m_historicalDeductionKeys; // Track all deductions seen
     QMap<QString, QString> m_historicalDeductionDetails; // Store descriptions
 
@@ -376,16 +377,16 @@ private:
     ExpertTableModel* m_expertModel = nullptr;
     PacketIndexManager* m_packetManager = nullptr;
     QMap<uint64_t, QJsonObject> m_tsharkDetailCache; // Local cache for TShark packet details
-    uint64_t m_lastRequestedDetailFrame = 0; // 用于异步加载加固
+    uint64_t m_lastRequestedDetailFrame = 0; // 鐢ㄤ簬寮傛鍔犺浇鍔犲浐
     QTableView* m_packetTableView = nullptr;
     QTreeWidget* m_protocolTree = nullptr;
     QTextEdit* m_hexView = nullptr;
     QLabel* m_treeTitle = nullptr;
     QLabel* m_hexTitle = nullptr;
-    QTextEdit* m_infoDetailView = nullptr; // 用于显示 Info 列的完整内容，解决省略号问题
+    QTextEdit* m_infoDetailView = nullptr; // 鐢ㄤ簬鏄剧ず Info 鍒楃殑瀹屾暣鍐呭锛岃В鍐崇渷鐣ュ彿闂
     QLabel* m_packetCountLabel = nullptr;
-    QLabel* m_totalGlobalCountLabel = nullptr; // 全量报文总数
-    QLabel* m_batchCountdownLabel = nullptr; // 批处理刷新倒计时显示
+    QLabel* m_totalGlobalCountLabel = nullptr; // 鍏ㄩ噺鎶ユ枃鎬绘暟
+    QLabel* m_batchCountdownLabel = nullptr; // 鎵瑰鐞嗗埛鏂板€掕鏃舵樉绀?
     QPushButton* m_freezeBtn = nullptr;
     QPushButton* m_autoScrollBtn = nullptr;
 
@@ -393,17 +394,17 @@ private:
     QString m_signalingShadowLog;
     QVector<QString> m_anomalySnapshots;
     
-    // 批处理监控
+    // 鎵瑰鐞嗙洃鎺?
     QElapsedTimer m_batchElapsedTimer;
     QTimer* m_uiRefreshTimer = nullptr;
     int m_targetBatchInterval = 200; 
     
-    // 筛选器组件
+    // 绛涢€夊櫒缁勪欢
     QLineEdit* m_filterSource;
     QLineEdit* m_filterDest;
     QLineEdit* m_filterProtocol;
 
-    // 发现的所有协议，用于饼图稳定显示
+    // 鍙戠幇鐨勬墍鏈夊崗璁紝鐢ㄤ簬楗煎浘绋冲畾鏄剧ず
     QSet<QString> m_discoveredProtocols;
 
     // Session state
@@ -411,9 +412,11 @@ private:
     bool m_silentMode = false;
     bool m_useBackendTruth = false; // Shadow Signal: Preferred Backend vs FFmpeg Fallback
     qint64 m_lastBackendDataTime = 0;
-    double m_lastRealPacketTimestamp = 0.0; // [NEW] 用于影子信号接续
-    qint64 m_sessionStartTimeMs = 0;        // [NEW] 会话开始时间戳
+    double m_lastRealPacketTimestamp = 0.0; // [NEW] 鐢ㄤ簬褰卞瓙淇″彿鎺ョ画
+    qint64 m_sessionStartTimeMs = 0;        // [NEW] 浼氳瘽寮€濮嬫椂闂存埑
     SDPInfo m_lastSdpInfo; // [NEW] Keep track of latest SDP for injection
 };
 
 } // namespace nccs
+
+
