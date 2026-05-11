@@ -1,4 +1,4 @@
-#include "ReportExporterMd.h"
+﻿#include "ReportExporterMd.h"
 #include <QDateTime>
 #include <QDebug>
 #include <QFile>
@@ -25,7 +25,7 @@ QString ReportExporterMd::exportReport(const QString& targetUrl,
     report += generateComplianceSection(complianceScore, transportScore);
     report += generateCodecSection(codecScore);
     report += generateSignalingSequence(signalingRecords);
-    report += generateExpertPacketsSection(expertPackets); // 插入专家报文快照
+    report += generateExpertPacketsSection(expertPackets); // 鎻掑叆涓撳鎶ユ枃蹇収
     report += generateNaluTimeline(naluRecords);
     report += generateKeyframePayloads(naluRecords);
     report += generateSDPSection(sdpInfo);

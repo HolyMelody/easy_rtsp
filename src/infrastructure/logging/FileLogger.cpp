@@ -1,4 +1,4 @@
-#include "FileLogger.h"
+﻿#include "FileLogger.h"
 #include <chrono>
 #include <iomanip>
 #include <sstream>

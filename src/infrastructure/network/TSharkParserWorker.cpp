@@ -1,4 +1,4 @@
-#include "TSharkParserWorker.h"
+﻿#include "TSharkParserWorker.h"
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QDebug>
@@ -128,7 +128,7 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
             bool ok;
             int firstByte = payloadStart.toInt(&ok, 16);
             if (ok && (firstByte & 0x1F) == 7) {
-                pkt.info = "[✨SPS] " + pkt.info;
+                pkt.info = "[鉁⊿PS] " + pkt.info;
             }
         }
 

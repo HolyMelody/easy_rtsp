@@ -1,4 +1,4 @@
-#include "ProbeClient.h"
+﻿#include "ProbeClient.h"
 #include "common/Types.h"
 #include <QDataStream>
 #include <QDateTime>
@@ -9,7 +9,7 @@
 #include <QTimer>
 #include <QtEndian>
 
-// 后端 sendFrame 使用的二进制帧头格式（与后端 common/Protocol.h 对齐）
+// 鍚庣 sendFrame 浣跨敤鐨勪簩杩涘埗甯уご鏍煎紡锛堜笌鍚庣 common/Protocol.h 瀵归綈锛?
 namespace probe_protocol {
     const uint32_t MAGIC_NUM = 0x52545350; // "RTSP" in HEX
     #pragma pack(push, 1)
@@ -44,11 +44,11 @@ static bool isRunningAsAdmin()
 
 static bool startProcessElevated(const QString& exePath, const QStringList& args)
 {
-    // 使用 PowerShell 强制触发 UAC 提权
+    // 浣跨敤 PowerShell 寮哄埗瑙﹀彂 UAC 鎻愭潈
     QString params;
     for (const QString& a : args) {
         if (!params.isEmpty()) params += ' ';
-        params += "\\\"" + a + "\\\""; // 转义双引号给 PowerShell
+        params += "\\\"" + a + "\\\""; // 杞箟鍙屽紩鍙风粰 PowerShell
     }
 
     QString command = QString("Start-Process -FilePath '%1' -ArgumentList '%2' -Verb RunAs")
@@ -104,12 +104,12 @@ void ProbeClient::connectToProbe(const QString& host, quint16 port)
         return;
     }
 
-    // 关键优化：接收缓冲区
+    // 鍏抽敭浼樺寲锛氭帴鏀剁紦鍐插尯
     m_socket->setReadBufferSize(1024 * 1024); // 1MB buffer
 
     if (host == "127.0.0.1" || host == "localhost") {
-        // 先探测端口是否已在监听（后端可能已经在运行）
-        // 这样避免重复启动 RTSPProbe.exe 导致端口冲突
+        // 鍏堟帰娴嬬鍙ｆ槸鍚﹀凡鍦ㄧ洃鍚紙鍚庣鍙兘宸茬粡鍦ㄨ繍琛岋級
+        // 杩欐牱閬垮厤閲嶅鍚姩 RTSPProbe.exe 瀵艰嚧绔彛鍐茬獊
         bool probeAlreadyRunning = false;
         {
             QTcpSocket testSocket;
@@ -162,14 +162,14 @@ void ProbeClient::connectToProbe(const QString& host, quint16 port)
                             }
                         } else {
                             emit logMessage(QString("Auto-starting backend probe (elevated): %1").arg(path), "SYS");
-                            // ShellExecuteEx 启动需要更长时间（UAC 弹窗 + 进程初始化）
-                            // 给后端 2 秒启动时间再连接
+                            // ShellExecuteEx 鍚姩闇€瑕佹洿闀挎椂闂达紙UAC 寮圭獥 + 杩涚▼鍒濆鍖栵級
+                            // 缁欏悗绔?2 绉掑惎鍔ㄦ椂闂村啀杩炴帴
                             QTimer::singleShot(2000, this, [this, host, port]() {
                                 if (m_socket->state() == QAbstractSocket::UnconnectedState) {
                                     m_socket->connectToHost(host, port);
                                 }
                             });
-                            return; // 不走下面的 500ms 连接，改用 2000ms
+                            return; // 涓嶈蛋涓嬮潰鐨?500ms 杩炴帴锛屾敼鐢?2000ms
                         }
                     } else {
                         m_probeProcess->start(path, args);
@@ -248,7 +248,7 @@ void ProbeClient::sendStartCapture(const QString& url, const QString& interfaceN
     QByteArray urlBytes = url.toUtf8();
     QByteArray ifaceBytes = interfaceName.toUtf8();
     
-    // 协议头: [TotalSize(4B)] [MsgType(4B)] [UrlLen(4B)] [UrlBytes...] [IfaceLen(4B)] [IfaceBytes...]
+    // 鍗忚澶? [TotalSize(4B)] [MsgType(4B)] [UrlLen(4B)] [UrlBytes...] [IfaceLen(4B)] [IfaceBytes...]
     quint32 msgType = (quint32)ProbeMessageType::START_CAPTURE;
     quint32 urlLen = (quint32)urlBytes.size();
     quint32 ifaceLen = (quint32)ifaceBytes.size();
@@ -291,7 +291,7 @@ void ProbeClient::sendResetCapture()
 
     out << (quint32)sizeof(quint32) << (quint32)ProbeMessageType::RESET_CAPTURE;
     m_socket->write(block);
-    m_socket->flush(); // 强制刷新，确保重置指令第一时间到达
+    m_socket->flush(); // 寮哄埗鍒锋柊锛岀‘淇濋噸缃寚浠ょ涓€鏃堕棿鍒拌揪
     emit logMessage("Sent RESET_CAPTURE (Force Cleanup)", "CMD");
 }
 
@@ -334,12 +334,12 @@ void ProbeClient::onReadyRead()
     while (m_socket->bytesAvailable() > 0) {
         if (m_socket->bytesAvailable() < 4) return;
 
-        // Peek 前4字节（原生字节序）
+        // Peek 鍓?瀛楄妭锛堝師鐢熷瓧鑺傚簭锛?
         uint32_t rawFirstWord;
         m_socket->peek(reinterpret_cast<char*>(&rawFirstWord), 4);
 
-        // 1. 检查是否为后端的 FrameHeader 二进制格式 (MAGIC_NUM, 原生字节序)
-        //    后端 sendFrame 用 writeRawData 写入，所以是 native endian
+        // 1. 妫€鏌ユ槸鍚︿负鍚庣鐨?FrameHeader 浜岃繘鍒舵牸寮?(MAGIC_NUM, 鍘熺敓瀛楄妭搴?
+        //    鍚庣 sendFrame 鐢?writeRawData 鍐欏叆锛屾墍浠ユ槸 native endian
         if (rawFirstWord == probe_protocol::MAGIC_NUM) {
             if (m_socket->bytesAvailable() < (int)sizeof(probe_protocol::FrameHeader)) return;
 
@@ -358,7 +358,7 @@ void ProbeClient::onReadyRead()
             continue;
         }
 
-        // 2. 旧的 QDataStream 格式 (Size + Type + Payload, 大端序)
+        // 2. 鏃х殑 QDataStream 鏍煎紡 (Size + Type + Payload, 澶х搴?
         uint32_t firstWordBE = qFromBigEndian(rawFirstWord);
 
         if (m_nextBlockSize == 0) {
@@ -401,7 +401,7 @@ void ProbeClient::processMessage(ProbeMessageType type, const QByteArray& payloa
             nccs::PacketSummary pkt;
             in >> pkt.frameNumber >> pkt.timestamp >> pkt.srcIp >> pkt.dstIp >> pkt.protocol >> pkt.length >> pkt.info;
 
-            // 补全 v2.0 字段: status (quint8), rtp_seq (quint16)
+            // 琛ュ叏 v2.0 瀛楁: status (quint8), rtp_seq (quint16)
             if (!in.atEnd()) {
                 quint8 status;
                 quint16 rtpSeq;
@@ -409,7 +409,7 @@ void ProbeClient::processMessage(ProbeMessageType type, const QByteArray& payloa
                 pkt.status = status;
                 pkt.rtpSeq = rtpSeq;
 
-                // Shadow Signal Upgrade: 根据 Probe 的 status 设置 healthStatus
+                // Shadow Signal Upgrade: 鏍规嵁 Probe 鐨?status 璁剧疆 healthStatus
                 // status: 0=Normal, 1=Loss, 2=Disorder, 3=Duplicate
                 if (status == 1) {
                     pkt.healthStatus = nccs::PacketSummary::CRITICAL;
@@ -422,11 +422,11 @@ void ProbeClient::processMessage(ProbeMessageType type, const QByteArray& payloa
                     pkt.healthStatus = nccs::PacketSummary::DAMAGED;
                 }
 
-                // --- 识别保活信令 ---
+                // --- 璇嗗埆淇濇椿淇′护 ---
                 if (pkt.protocol == "RTSP") {
                     if (pkt.info.contains("GET_PARAMETER", Qt::CaseInsensitive) || 
                         pkt.info.contains("OPTIONS", Qt::CaseInsensitive)) {
-                        // 如果 info 比较短，通常意味着没有 Body，是心跳
+                        // 濡傛灉 info 姣旇緝鐭紝閫氬父鎰忓懗鐫€娌℃湁 Body锛屾槸蹇冭烦
                         if (pkt.length < 200) { 
                             pkt.isKeepAlive = true;
                         }
@@ -434,7 +434,7 @@ void ProbeClient::processMessage(ProbeMessageType type, const QByteArray& payloa
                 }
             }
 
-            // 补全 v3.0 字段: videoFrameNo + 诊断字段
+            // 琛ュ叏 v3.0 瀛楁: videoFrameNo + 璇婃柇瀛楁
             if (!in.atEnd()) {
                 quint64 videoFrameNo;
                 in >> videoFrameNo;

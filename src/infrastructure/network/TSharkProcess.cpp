@@ -1,4 +1,4 @@
-#include "TSharkProcess.h"
+﻿#include "TSharkProcess.h"
 #include "TSharkParserWorker.h"
 #include <QDebug>
 #include <QFileInfo>
@@ -53,7 +53,7 @@ TSharkProcess::TSharkProcess(QObject* parent)
     m_batchTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_batchTimer, &QTimer::timeout, this, &TSharkProcess::flushPending);
 
-    // 注意：m_batchTimer 不在构造函数中启动，改为 startLiveCapture() 中启动
+    // 娉ㄦ剰锛歮_batchTimer 涓嶅湪鏋勯€犲嚱鏁颁腑鍚姩锛屾敼涓?startLiveCapture() 涓惎鍔?
 }
 
 void TSharkProcess::setBatchInterval(int ms)
@@ -188,7 +188,7 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
             quint32 mask   = entry.netmask().toIPv4Address();
 
             if ((local & mask) == (target & mask)) {
-                // Same subnet → try to match by GUID against cached tshark -D list
+                // Same subnet 鈫?try to match by GUID against cached tshark -D list
                 QString rawName = iface.name().toUpper(); // Windows GUIDs are usually uppercase in registry
                 
                 qDebug() << "[TShark] Subnet match:" << hostIp << "<->" << entry.ip().toString()
@@ -242,7 +242,7 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     
     m_userStopped = false; // Reset flag for new capture
 
-    // 启动批处理定时器（从构造函数移至此处，避免空转）
+    // 鍚姩鎵瑰鐞嗗畾鏃跺櫒锛堜粠鏋勯€犲嚱鏁扮Щ鑷虫澶勶紝閬垮厤绌鸿浆锛?
     if (qApp->property("expert.batch.enabled").toBool() && !m_batchTimer.isActive()) {
         m_batchTimer.start();
     }
@@ -314,7 +314,7 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
 
 void TSharkProcess::stopCapture()
 {
-    // 停止批处理定时器
+    // 鍋滄鎵瑰鐞嗗畾鏃跺櫒
     if (m_batchTimer.isActive()) {
         m_batchTimer.stop();
     }
@@ -325,7 +325,7 @@ void TSharkProcess::stopCapture()
         qDebug() << "[TShark] Stopping capture process...";
         m_process->terminate();
         
-        // Windows 下 terminate() 有时不够强力，等待一会后强制 kill
+        // Windows 涓?terminate() 鏈夋椂涓嶅寮哄姏锛岀瓑寰呬竴浼氬悗寮哄埗 kill
         if (!m_process->waitForFinished(1000)) {
             qDebug() << "[TShark] Terminate failed, killing process...";
             m_process->kill();

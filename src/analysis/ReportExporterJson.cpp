@@ -157,11 +157,9 @@ QJsonObject ReportExporterJson::exportScores(const ComplianceScore& compliance, 
     
     scores["compliance"] = complianceScoreToJson(compliance);
     scores["transport"] = transportScoreToJson(transport);
-    
-    // Add Physical Diagnosis: Virtual Buffer stats (if available in session context)
-    // Note: This would typically come from the latest ProbeSummary
+    // Add Physical Diagnosis: Virtual Buffer stats
     QJsonObject bufferStats;
-    bufferStats["watermark"] = 0.0; // Placeholder
+    bufferStats["watermark"] = 0.0;
     bufferStats["overflows"] = 0;
     bufferStats["underflows"] = 0;
     scores["physicalBuffer"] = bufferStats;
@@ -182,7 +180,7 @@ QJsonObject ReportExporterJson::exportScores(const ComplianceScore& compliance, 
     scores["overall"] = QJsonObject({
         {"score", overallScore},
         {"grade", overallScore >= 90 ? "A" : overallScore >= 80 ? "B" : overallScore >= 70 ? "C" : overallScore >= 60 ? "D" : "F"},
-        {"description", overallScore >= 90 ? "优秀" : overallScore >= 80 ? "良好" : overallScore >= 70 ? "一般" : overallScore >= 60 ? "较差" : "很差"}
+        {"description", overallScore >= 90 ? QString::fromUtf8("优秀") : overallScore >= 80 ? QString::fromUtf8("良好") : overallScore >= 70 ? QString::fromUtf8("一般") : overallScore >= 60 ? QString::fromUtf8("较差") : QString::fromUtf8("失败")}
     });
     
     return scores;
@@ -194,7 +192,7 @@ bool ReportExporterJson::saveToFile(const QString& filePath, const QString& json
     
     QFile file(filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        m_lastError = QString("无法打开文件进行写入: %1").arg(file.errorString());
+        m_lastError = QString::fromUtf8("无法打开文件进行写入: %1").arg(file.errorString());
         return false;
     }
     
@@ -203,7 +201,7 @@ bool ReportExporterJson::saveToFile(const QString& filePath, const QString& json
     out << jsonContent;
     
     if (file.error() != QFile::NoError) {
-        m_lastError = QString("写入文件时发生错误: %1").arg(file.errorString());
+        m_lastError = QString::fromUtf8("写入文件时发生错误: %1").arg(file.errorString());
         return false;
     }
     
@@ -347,7 +345,9 @@ QJsonObject ReportExporterJson::transportScoreToJson(const TransportHealthScore&
     obj["jitterMs"] = score.jitterMs;
     obj["rttMs"] = score.rttMs;
     obj["overallScore"] = score.overallScore;
-    obj["confidence"] = confidenceLevelToString(score.confidence);
+    
+    QString confStr = confidenceLevelToString(score.confidence);
+    obj["confidence"] = confStr;
     
     return obj;
 }
@@ -355,10 +355,10 @@ QJsonObject ReportExporterJson::transportScoreToJson(const TransportHealthScore&
 QString ReportExporterJson::confidenceLevelToString(ConfidenceLevel level)
 {
     switch (level) {
-        case ConfidenceLevel::LevelA: return "LevelA";
-        case ConfidenceLevel::LevelB: return "LevelB";
-        case ConfidenceLevel::LevelC: return "LevelC";
-        default: return "Unknown";
+        case ConfidenceLevel::LevelA: return QString::fromUtf8("LevelA");
+        case ConfidenceLevel::LevelB: return QString::fromUtf8("LevelB");
+        case ConfidenceLevel::LevelC: return QString::fromUtf8("LevelC");
+        default: return QString::fromUtf8("Unknown");
     }
 }
 

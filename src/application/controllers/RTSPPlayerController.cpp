@@ -1,4 +1,4 @@
-#include "RTSPPlayerController.h"
+﻿#include "RTSPPlayerController.h"
 #include "infrastructure/logging/Logger.h"
 #include "infrastructure/logging/FileLogger.h"
 #include "analysis/SDPTranslator.h"
@@ -161,23 +161,23 @@ bool RTSPPlayerController::play(const std::string& url, int channelId)
 {
     std::cout << "\n[RTSP][UI_ENTRY] play(url, id) called! URL: " << url << " ID: " << channelId << std::endl;
     
-    // 标记旧线程停止
+    // 鏍囪鏃х嚎绋嬪仠姝?
     m_impl->shouldStop = true;
     
     m_impl->currentUrl = url;
     m_impl->channelId = channelId;
     m_impl->isPlaying = false;
     
-    // 在后台线程执行：先等待旧线程结束，再启动新连接
-    // 这样 UI 线程完全不被阻塞
+    // 鍦ㄥ悗鍙扮嚎绋嬫墽琛岋細鍏堢瓑寰呮棫绾跨▼缁撴潫锛屽啀鍚姩鏂拌繛鎺?
+    // 杩欐牱 UI 绾跨▼瀹屽叏涓嶈闃诲
     auto oldThread = std::move(m_impl->readThread);
     m_impl->readThread = std::make_unique<std::thread>([this, oldThread = std::move(oldThread)]() mutable {
-        // 等待旧线程结束
+        // 绛夊緟鏃х嚎绋嬬粨鏉?
         if (oldThread && oldThread->joinable()) {
             oldThread->join();
         }
         
-        m_impl->shouldStop = false; // 重置停止标志，允许新线程运行
+        m_impl->shouldStop = false; // 閲嶇疆鍋滄鏍囧織锛屽厑璁告柊绾跨▼杩愯
         playSelfResearch();
     });
     
@@ -377,14 +377,14 @@ RTSPPlayerController::StreamStats RTSPPlayerController::getStreamStats() const
     // Read atomic counters (no lock needed)
     stats.packetsReceived = m_impl->demuxedPackets.load(std::memory_order_relaxed);
     stats.packetsLost = m_impl->lostPackets.load(std::memory_order_relaxed);
-    stats.corruptPackets = m_impl->corruptPackets.load(std::memory_order_relaxed); // 修正：映射到损坏
-    stats.packetsDisordered = 0; // 暂时清零，避免误导
+    stats.corruptPackets = m_impl->corruptPackets.load(std::memory_order_relaxed); // 淇锛氭槧灏勫埌鎹熷潖
+    stats.packetsDisordered = 0; // 鏆傛椂娓呴浂锛岄伩鍏嶈瀵?
     stats.bytesReceived = m_impl->totalBytes.load(std::memory_order_relaxed);
     stats.frameCount = static_cast<int>(m_impl->decodedFrames.load(std::memory_order_relaxed));
     return stats;
 }
 
-// ... (其他代码保持不变)
+// ... (鍏朵粬浠ｇ爜淇濇寔涓嶅彉)
 bool RTSPPlayerController::playSelfResearch()
 {
     LOG_INFO(std::string("[RTSP] Starting playback for URL: ") + m_impl->currentUrl);
@@ -398,9 +398,9 @@ bool RTSPPlayerController::playSelfResearch()
     LOG_INFO("[RTSP] Status updated to: Connecting...");
     
     // Open RTSP stream with FFmpeg
-    // 使用 interrupt callback 强制超时，因为 stimeout 在 Windows 上可能不生效
+    // 浣跨敤 interrupt callback 寮哄埗瓒呮椂锛屽洜涓?stimeout 鍦?Windows 涓婂彲鑳戒笉鐢熸晥
     auto connectStartTime = std::chrono::steady_clock::now();
-    const int connectTimeoutSec = 10; // 10秒连接超时（部分摄像头响应较慢）
+    const int connectTimeoutSec = 10; // 10绉掕繛鎺ヨ秴鏃讹紙閮ㄥ垎鎽勫儚澶村搷搴旇緝鎱級
     
     auto tryOpenWithTransport = [this, &connectStartTime, connectTimeoutSec](const char* transport, int& outRet) -> bool {
         LOG_INFO(std::string("[RTSP] Opening stream with transport=") + (transport && transport[0] != '\0' ? transport : "auto"));
@@ -411,12 +411,12 @@ bool RTSPPlayerController::playSelfResearch()
         }
         av_dict_set(&options, "user_agent", "NCCS-RTSP-Player", 0);
         av_dict_set(&options, "max_delay", "500000", 0);  // 500ms
-        av_dict_set(&options, "analyzeduration", "1000000", 0);  // 1秒
+        av_dict_set(&options, "analyzeduration", "1000000", 0);  // 1绉?
         av_dict_set(&options, "probesize", "5000000", 0);  // 5MB
-        av_dict_set(&options, "stimeout", "10000000", 0);  // 10秒超时（微秒）
+        av_dict_set(&options, "stimeout", "10000000", 0);  // 10绉掕秴鏃讹紙寰锛?
         av_dict_set(&options, "buffer_size", "1048576", 0);  // 1MB
         av_dict_set(&options, "reorder_queue_size", "64", 0); 
-        // 仅在 auto 模式下设置 prefer_tcp；显式指定 TCP/UDP 时不设，避免 prefer_tcp 覆盖 rtsp_transport
+        // 浠呭湪 auto 妯″紡涓嬭缃?prefer_tcp锛涙樉寮忔寚瀹?TCP/UDP 鏃朵笉璁撅紝閬垮厤 prefer_tcp 瑕嗙洊 rtsp_transport
         if (!transport || transport[0] == '\0') {
             av_dict_set(&options, "rtsp_flags", "prefer_tcp", 0);
         }
@@ -428,7 +428,7 @@ bool RTSPPlayerController::playSelfResearch()
         LOG_INFO("[RTSP] Allocating format context...");
         m_impl->formatCtx = avformat_alloc_context();
         
-        // 设置 interrupt callback：超时或 shouldStop 时中断
+        // 璁剧疆 interrupt callback锛氳秴鏃舵垨 shouldStop 鏃朵腑鏂?
         struct InterruptCtx {
             std::chrono::steady_clock::time_point* startTime;
             std::atomic<bool>* shouldStop;
@@ -450,9 +450,9 @@ bool RTSPPlayerController::playSelfResearch()
             return (elapsed >= ctx->timeoutSec) ? 1 : 0;
         };
 
-        // [FIX] Windows 上 FFmpeg 的 interrupt callback 在 TCP connect() 期间不会被调用，
-        // 导致 avformat_open_input 对不可达主机无限挂起。
-        // 使用 std::async + wait_for 实现硬超时：如果超时则设置 shouldStop 强制中断。
+        // [FIX] Windows 涓?FFmpeg 鐨?interrupt callback 鍦?TCP connect() 鏈熼棿涓嶄細琚皟鐢紝
+        // 瀵艰嚧 avformat_open_input 瀵逛笉鍙揪涓绘満鏃犻檺鎸傝捣銆?
+        // 浣跨敤 std::async + wait_for 瀹炵幇纭秴鏃讹細濡傛灉瓒呮椂鍒欒缃?shouldStop 寮哄埗涓柇銆?
         LOG_INFO("[RTSP] Calling avformat_open_input (with hard timeout)...");
         
         // Capture options by raw pointer so async thread can free it
@@ -464,21 +464,21 @@ bool RTSPPlayerController::playSelfResearch()
             return r;
         });
         
-        auto timeoutMs = std::chrono::milliseconds(connectTimeoutSec * 1000 + 2000); // 比 interrupt callback 多 2s
+        auto timeoutMs = std::chrono::milliseconds(connectTimeoutSec * 1000 + 2000); // 姣?interrupt callback 澶?2s
         auto status = openFuture.wait_for(timeoutMs);
         
         if (status == std::future_status::timeout) {
-            // 硬超时：interrupt callback 没能中断 FFmpeg（Windows TCP connect 阻塞）
+            // 纭秴鏃讹細interrupt callback 娌¤兘涓柇 FFmpeg锛圵indows TCP connect 闃诲锛?
             LOG_ERROR("[RTSP] HARD TIMEOUT: avformat_open_input did not return within timeout, forcing abort");
             std::cout << "[RTSP] HARD TIMEOUT: forcing abort after " << connectTimeoutSec << "s" << std::endl;
-            // 设置 shouldStop 让 interrupt callback 尽快返回（如果它最终被调用的话）
+            // 璁剧疆 shouldStop 璁?interrupt callback 灏藉揩杩斿洖锛堝鏋滃畠鏈€缁堣璋冪敤鐨勮瘽锛?
             m_impl->shouldStop = true;
-            // 再等一小段时间让 FFmpeg 有机会自行退出
+            // 鍐嶇瓑涓€灏忔鏃堕棿璁?FFmpeg 鏈夋満浼氳嚜琛岄€€鍑?
             openFuture.wait_for(std::chrono::seconds(3));
-            // 如果仍然没返回，formatCtx 可能处于不一致状态，但我们无法安全释放它
-            // 将 formatCtx 置空，让后续代码跳过清理
+            // 濡傛灉浠嶇劧娌¤繑鍥烇紝formatCtx 鍙兘澶勪簬涓嶄竴鑷寸姸鎬侊紝浣嗘垜浠棤娉曞畨鍏ㄩ噴鏀惧畠
+            // 灏?formatCtx 缃┖锛岃鍚庣画浠ｇ爜璺宠繃娓呯悊
             m_impl->formatCtx = nullptr;
-            m_impl->shouldStop = false; // 重置，允许后续重试
+            m_impl->shouldStop = false; // 閲嶇疆锛屽厑璁稿悗缁噸璇?
             outRet = AVERROR_EXIT;
             LOG_ERROR("[RTSP] avformat_open_input hard timeout, connection aborted");
             return false;
@@ -493,8 +493,8 @@ bool RTSPPlayerController::playSelfResearch()
             av_strerror(outRet, errBuf, sizeof(errBuf));
             LOG_ERROR(std::string("[RTSP] avformat_open_input failed: ") + errBuf);
         } else {
-            // [FIX] 连接成功后清除 interrupt callback，否则超时后回调仍会返回 1，
-            // 导致所有 av_read_frame 收到 AVERROR_EXIT ("Immediate exit requested")
+            // [FIX] 杩炴帴鎴愬姛鍚庢竻闄?interrupt callback锛屽惁鍒欒秴鏃跺悗鍥炶皟浠嶄細杩斿洖 1锛?
+            // 瀵艰嚧鎵€鏈?av_read_frame 鏀跺埌 AVERROR_EXIT ("Immediate exit requested")
             m_impl->formatCtx->interrupt_callback.callback = nullptr;
             m_impl->formatCtx->interrupt_callback.opaque = nullptr;
         }
@@ -519,7 +519,7 @@ bool RTSPPlayerController::playSelfResearch()
         }
 
         // 2) Force TCP
-        connectStartTime = std::chrono::steady_clock::now(); // 重置超时计时
+        connectStartTime = std::chrono::steady_clock::now(); // 閲嶇疆瓒呮椂璁℃椂
         LOG_INFO("[RTSP] Trying TCP transport...");
         opened = tryOpenWithTransport("tcp", ret);
     }
@@ -536,7 +536,7 @@ bool RTSPPlayerController::playSelfResearch()
         }
 
         // 3) Force UDP
-        connectStartTime = std::chrono::steady_clock::now(); // 重置超时计时
+        connectStartTime = std::chrono::steady_clock::now(); // 閲嶇疆瓒呮椂璁℃椂
         LOG_INFO("[RTSP] Trying UDP transport...");
         opened = tryOpenWithTransport("udp", ret);
     }
@@ -561,7 +561,7 @@ bool RTSPPlayerController::playSelfResearch()
             avformat_free_context(m_impl->formatCtx);
             m_impl->formatCtx = nullptr;
         }
-        m_impl->isPlaying = false;  // 重置播放标志
+        m_impl->isPlaying = false;  // 閲嶇疆鎾斁鏍囧織
         
         return false;
     }
@@ -569,9 +569,9 @@ bool RTSPPlayerController::playSelfResearch()
     LOG_INFO("[RTSP] Stream opened successfully");
     std::cout << "[RTSP] Stream opened successfully" << std::endl;
     
-    // [FIX] 连接成功后，禁用 interrupt callback：将 connectStartTime 设为 max，
-    // 使所有内部连接（AVIO/RTSP control connection）的 callback 永远返回 0。
-    // 否则 5 秒后 callback 返回 1，RTSP keep-alive 等内部操作被中断导致 AVERROR_EXIT。
+    // [FIX] 杩炴帴鎴愬姛鍚庯紝绂佺敤 interrupt callback锛氬皢 connectStartTime 璁句负 max锛?
+    // 浣挎墍鏈夊唴閮ㄨ繛鎺ワ紙AVIO/RTSP control connection锛夌殑 callback 姘歌繙杩斿洖 0銆?
+    // 鍚﹀垯 5 绉掑悗 callback 杩斿洖 1锛孯TSP keep-alive 绛夊唴閮ㄦ搷浣滆涓柇瀵艰嚧 AVERROR_EXIT銆?
     connectStartTime = (std::chrono::steady_clock::time_point::max)();
     std::cout << "[RTSP] Interrupt callback disabled (connectStartTime set to max)" << std::endl;
     
@@ -592,7 +592,7 @@ bool RTSPPlayerController::playSelfResearch()
         
         avformat_close_input(&m_impl->formatCtx);
         m_impl->formatCtx = nullptr;
-        m_impl->isPlaying = false;  // 重置播放标志
+        m_impl->isPlaying = false;  // 閲嶇疆鎾斁鏍囧織
         
         return false;
     }
@@ -621,7 +621,7 @@ bool RTSPPlayerController::playSelfResearch()
         
         avformat_close_input(&m_impl->formatCtx);
         m_impl->formatCtx = nullptr;
-        m_impl->isPlaying = false;  // 重置播放标志
+        m_impl->isPlaying = false;  // 閲嶇疆鎾斁鏍囧織
         
         return false;
     }
@@ -875,7 +875,7 @@ bool RTSPPlayerController::playSelfResearch()
         
         avformat_close_input(&m_impl->formatCtx);
         m_impl->formatCtx = nullptr;
-        m_impl->isPlaying = false;  // 重置播放标志
+        m_impl->isPlaying = false;  // 閲嶇疆鎾斁鏍囧織
         
         return false;
     }
@@ -926,7 +926,7 @@ bool RTSPPlayerController::playSelfResearch()
         m_impl->codecCtx = nullptr;
         avformat_close_input(&m_impl->formatCtx);
         m_impl->formatCtx = nullptr;
-        m_impl->isPlaying = false;  // 重置播放标志
+        m_impl->isPlaying = false;  // 閲嶇疆鎾斁鏍囧織
         
         return false;
     }
@@ -966,7 +966,7 @@ bool RTSPPlayerController::playSelfResearch()
         m_impl->statusCallback(m_impl->status);
     }
     
-    // playSelfResearch() 已在 readThread 中运行，直接调用 readLoop 即可
+    // playSelfResearch() 宸插湪 readThread 涓繍琛岋紝鐩存帴璋冪敤 readLoop 鍗冲彲
     std::cout << "[RTSP] Starting readLoop (already in background thread)..." << std::endl;
     readLoop(videoStreamIndex);
     
@@ -1077,7 +1077,7 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
     av_frame_free(&frame);
     av_packet_free(&packet);
     
-    // 清理播放状态和 FFmpeg 资源
+    // 娓呯悊鎾斁鐘舵€佸拰 FFmpeg 璧勬簮
     if (m_impl->swsCtx) {
         sws_freeContext(m_impl->swsCtx);
         m_impl->swsCtx = nullptr;

@@ -1,4 +1,4 @@
-#include "CPUMonitor.h"
+﻿#include "CPUMonitor.h"
 #include <QDebug>
 #include <QDateTime>
 #include <QFile>

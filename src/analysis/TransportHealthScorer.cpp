@@ -1,4 +1,4 @@
-#include "TransportHealthScorer.h"
+﻿#include "TransportHealthScorer.h"
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -135,7 +135,7 @@ double TransportHealthScorer::calculatePacketLossRate(const RTPStats& stats)
     }
 
     // totalPackets counts video frames, lostPackets counts estimated RTP packets.
-    // Convert to consistent basis: each frame ≈ 20 RTP packets.
+    // Convert to consistent basis: each frame 鈮?20 RTP packets.
     const quint64 estimatedTotalRtp = stats.totalPackets * 20;
     return (stats.lostPackets * 100.0) / estimatedTotalRtp;
 }

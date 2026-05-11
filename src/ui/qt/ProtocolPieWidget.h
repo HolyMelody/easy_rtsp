@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <QWidget>
 #include <QMap>
@@ -22,7 +22,7 @@ protected:
     void leaveEvent(QEvent* event) override;
 
 private:
-    int m_hoveredIndex = -1; // 当前鼠标悬停的协议索引
+    int m_hoveredIndex = -1; // 褰撳墠榧犳爣鎮仠鐨勫崗璁储寮?
     struct Slice {
         QString label;
         int count;

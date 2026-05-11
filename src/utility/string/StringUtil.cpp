@@ -1,4 +1,4 @@
-#include "utility/string/StringUtil.h"
+﻿#include "utility/string/StringUtil.h"
 
 #include <algorithm>
 #include <cctype>

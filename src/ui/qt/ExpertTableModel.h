@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <QAbstractTableModel>
 #include <QVector>
@@ -11,7 +11,7 @@
 namespace nccs {
 
 /**
- * @brief 禁止省略号的委托，用于 Info 列
+ * @brief 绂佹鐪佺暐鍙风殑濮旀墭锛岀敤浜?Info 鍒?
  */
 class NoElideDelegate : public QStyledItemDelegate {
     Q_OBJECT
@@ -52,7 +52,7 @@ public:
     int visibleOffset() const;  // offset into PacketIndexManager for first visible row
 
     void forceRefresh();
-    void updateRow(uint64_t frameNumber); // 根据帧号更新特定行
+    void updateRow(uint64_t frameNumber); // 鏍规嵁甯у彿鏇存柊鐗瑰畾琛?
     
     // Filtering
     void setFilter(const QString& src, const QString& dst, const QString& proto);
@@ -70,7 +70,7 @@ public:
 
 signals:
     void packetsUpdated();
-    void forceRefreshSignal(); // 改名为信号名，避免冲突
+    void forceRefreshSignal(); // 鏀瑰悕涓轰俊鍙峰悕锛岄伩鍏嶅啿绐?
 
 private slots:
     void onPacketAdded(const PacketSummary& packet);
@@ -87,10 +87,10 @@ private:
     mutable std::mutex m_pendingMutex;
     int m_lastOffset = 0;
     bool m_frozen = false;
-    int m_frozenRowCount = -1;   // 冻结时锁定的行数，-1 表示动态
-    int m_frozenOffset = -1;     // 冻结时锁定的偏移
-    QVector<PacketSummary> m_frozenDataCache; // 冻结数据物理快照
-    QVector<int> m_frozenFilteredIndices;    // 冻结筛选索引快照
+    int m_frozenRowCount = -1;   // 鍐荤粨鏃堕攣瀹氱殑琛屾暟锛?1 琛ㄧず鍔ㄦ€?
+    int m_frozenOffset = -1;     // 鍐荤粨鏃堕攣瀹氱殑鍋忕Щ
+    QVector<PacketSummary> m_frozenDataCache; // 鍐荤粨鏁版嵁鐗╃悊蹇収
+    QVector<int> m_frozenFilteredIndices;    // 鍐荤粨绛涢€夌储寮曞揩鐓?
     int m_lastVisibleCount = 0;
 
     // Filter state

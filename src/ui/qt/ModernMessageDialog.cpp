@@ -1,4 +1,4 @@
-#include "ui/qt/ModernMessageDialog.h"
+﻿#include "ui/qt/ModernMessageDialog.h"
 #include <QMessageBox>
 
 namespace nccs {

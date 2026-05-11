@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <string>
 #include <vector>
@@ -29,7 +29,7 @@ struct NALUInfo {
     int size = 0;
     qint64 timestampMs = 0;
     bool isKeyFrame = false;
-    QByteArray payload; // 关键帧载荷 (SPS/PPS/VPS/IDR)
+    QByteArray payload; // 鍏抽敭甯ц浇鑽?(SPS/PPS/VPS/IDR)
 
     // Sprint 4: GOP Mapping
     uint64_t videoFrameNo = 0; 
@@ -55,7 +55,7 @@ enum class ProbeMessageType : uint32_t {
     START_CAPTURE = 1,
     STOP_CAPTURE = 2,
     GET_DETAIL = 3,
-    RESET_CAPTURE = 4, // 强制重置指令，解决换流崩溃
+    RESET_CAPTURE = 4, // 寮哄埗閲嶇疆鎸囦护锛岃В鍐虫崲娴佸穿婧?
     SUBSCRIBE_DIAGNOSIS = 10,
     
     PROBE_SUMMARY = 100,

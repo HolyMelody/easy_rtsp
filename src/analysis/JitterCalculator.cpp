@@ -1,4 +1,4 @@
-#include "JitterCalculator.h"
+﻿#include "JitterCalculator.h"
 #include <QDebug>
 
 namespace nccs {

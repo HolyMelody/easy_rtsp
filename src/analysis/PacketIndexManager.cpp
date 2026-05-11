@@ -1,4 +1,4 @@
-#include "PacketIndexManager.h"
+﻿#include "PacketIndexManager.h"
 
 namespace nccs {
 
@@ -28,12 +28,12 @@ void PacketIndexManager::addPacket(PacketSummary& packet)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     
-    // Assign global sequence (序号归一化)
+    // Assign global sequence (搴忓彿褰掍竴鍖?
     if (m_forceOverwrite || packet.frameNumber == 0) {
         packet.frameNumber = ++m_globalSequence;
     }
     
-    // Sprint 4: 自动建立 Frame -> Packets 映射
+    // Sprint 4: 鑷姩寤虹珛 Frame -> Packets 鏄犲皠
     if (packet.videoFrameNo > 0) {
         m_frameToPackets[packet.videoFrameNo].append(packet.frameNumber);
 
@@ -60,7 +60,7 @@ void PacketIndexManager::addPacket(PacketSummary& packet)
         uint64_t removedId = m_packets.front().frameNumber;
         uint64_t removedFrame = m_packets.front().videoFrameNo;
         
-        // 清理映射表中的过期数据
+        // 娓呯悊鏄犲皠琛ㄤ腑鐨勮繃鏈熸暟鎹?
         if (removedFrame > 0 && m_frameToPackets.contains(removedFrame)) {
             m_frameToPackets[removedFrame].removeAll(removedId);
             if (m_frameToPackets[removedFrame].isEmpty()) {
@@ -103,7 +103,7 @@ QVector<int> PacketIndexManager::getFrameHealthMap(uint64_t videoFrameNo) const
 
     const QList<uint64_t>& packetIds = itMapping->second;
     for (uint64_t id : packetIds) {
-        // 二分查找报文详情
+        // 浜屽垎鏌ユ壘鎶ユ枃璇︽儏
         auto itPkt = std::lower_bound(m_packets.begin(), m_packets.end(), id, 
             [](const PacketSummary& a, uint64_t id) {
                 return a.frameNumber < id;

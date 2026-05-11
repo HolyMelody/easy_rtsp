@@ -1,4 +1,4 @@
-#include "RTSPAnalyzerThread.h"
+﻿#include "RTSPAnalyzerThread.h"
 #include "analysis/RTSPHeaderParser.h"
 #include "analysis/SDPParser.h"
 #include "analysis/SDPTranslator.h"
@@ -44,10 +44,10 @@ RTSPAnalyzerThread::~RTSPAnalyzerThread()
     }
     m_waitCondition.wakeAll();
     
-    // 确保线程安全退出，避免 QThread: Destroyed while thread is still running
+    // 纭繚绾跨▼瀹夊叏閫€鍑猴紝閬垮厤 QThread: Destroyed while thread is still running
     if (isRunning()) {
         quit();
-        if (!wait(2000)) { // 给 2 秒时间退出
+        if (!wait(2000)) { // 缁?2 绉掓椂闂撮€€鍑?
             terminate();
             wait();
         }
@@ -167,7 +167,7 @@ void RTSPAnalyzerThread::updateSDPInfo(const SDPInfo& sdpInfo) {
 void RTSPAnalyzerThread::run()
 {
     emit analysisStarted();
-    emit connectionStatusChanged("正在分析...");
+    emit connectionStatusChanged("姝ｅ湪鍒嗘瀽...");
     setSessionState(RTSPSessionState::Active);
 
     qint64 lastQoSTime = QDateTime::currentMSecsSinceEpoch();
@@ -180,7 +180,7 @@ void RTSPAnalyzerThread::run()
         qint64 now = QDateTime::currentMSecsSinceEpoch();
         
         // Shadow Signal is now driven by recordFrameData() (Shadow Signal Upgrade)
-        // No more fake 10Hz shadow packets — real RTP diagnostics emitted per video frame
+        // No more fake 10Hz shadow packets 鈥?real RTP diagnostics emitted per video frame
 
         if (now - lastQoSTime >= 1000) {
             QMutexLocker locker(&m_mutex);
@@ -289,7 +289,7 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
             // Quick response for jitter chart
             m_rtpStats.jitterMs = m_rtpStats.jitterMs * 0.7 + arrivalDeviation * 0.3;
 
-            // Shadow Signal Upgrade: 到达间隔异常推断丢包
+            // Shadow Signal Upgrade: 鍒拌揪闂撮殧寮傚父鎺ㄦ柇涓㈠寘
             // Grace period: skip first 30 frames to avoid false positives during warmup
             // [FIX] Relaxed threshold: 3.5x avg + 100ms minimum to reduce false positives
             // from normal network jitter and VBR streams
@@ -307,7 +307,7 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
         nalu.size = size;
         nalu.isKeyFrame = isKeyFrame;
         
-        // 增强 NALU 类型推导 (基于 pictType 和 RFC 6184/7798)
+        // 澧炲己 NALU 绫诲瀷鎺ㄥ (鍩轰簬 pictType 鍜?RFC 6184/7798)
         if (m_videoCodec.toLower() == "h264") {
             if (isKeyFrame) {
                 nalu.type = NALUType::IDR;
@@ -360,7 +360,7 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
         }
 
         // 3. IDR Compliance Check
-        // [FIX] FFmpeg consumes SPS/PPS/VPS internally — pictType 7 = BI frame (NOT SPS),
+        // [FIX] FFmpeg consumes SPS/PPS/VPS internally 鈥?pictType 7 = BI frame (NOT SPS),
         // 8 doesn't exist in FFmpeg enum. So m_hasSeenSps/m_hasSeenPps are ALWAYS false.
         // If FFmpeg can decode successfully, param sets MUST exist (in-band or SDP).
         // Only flag "missing param sets" when FFmpeg ALSO reports decode errors.
@@ -424,7 +424,7 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
         }
 
         // --- Shadow Signal Upgrade: Compute videoFrameNo BEFORE naluCaptured emit ---
-        // Assign video frame number — increment on each new IDR boundary
+        // Assign video frame number 鈥?increment on each new IDR boundary
         if (nalu.type == NALUType::IDR || isKeyFrame) {
             m_videoFrameCounter++;
         }
@@ -458,8 +458,8 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
             else if (nalu.type == NALUType::SEI) rawNaluType = 6;
 
             // Health Status Evaluation (Qualitative Analysis)
-            // IDR frame truncation/loss -> CRITICAL (必然花屏)
-            // P frame truncation/loss -> DAMAGED (可能花屏)
+            // IDR frame truncation/loss -> CRITICAL (蹇呯劧鑺卞睆)
+            // P frame truncation/loss -> DAMAGED (鍙兘鑺卞睆)
             PacketSummary::Health health = PacketSummary::HEALTHY;
 
             if (!nalu.complianceValid) {
@@ -473,13 +473,13 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
             // Seq gap affects health (from RTP seq if available)
             if (seqGapDetected) {
                 if (isKeyFrame || nalu.type == NALUType::IDR) {
-                    health = PacketSummary::CRITICAL; // IDR + 丢包 = 必然花屏
+                    health = PacketSummary::CRITICAL; // IDR + 涓㈠寘 = 蹇呯劧鑺卞睆
                 } else if (health == PacketSummary::HEALTHY) {
-                    health = PacketSummary::DAMAGED;  // P帧 + 丢包 = 可能花屏
+                    health = PacketSummary::DAMAGED;  // P甯?+ 涓㈠寘 = 鍙兘鑺卞睆
                 }
             }
 
-            // 到达间隔异常推断丢包 (FFmpeg 无 RTP seq 时的核心诊断手段)
+            // 鍒拌揪闂撮殧寮傚父鎺ㄦ柇涓㈠寘 (FFmpeg 鏃?RTP seq 鏃剁殑鏍稿績璇婃柇鎵嬫)
             if (arrivalAnomalyDetected) {
                 if (isKeyFrame || nalu.type == NALUType::IDR) {
                     health = PacketSummary::CRITICAL;
@@ -488,8 +488,8 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
                 }
             }
 
-            // FFmpeg 解码错误检测 (花屏核心诊断)
-            // FFmpeg 解码损坏帧时会输出 error/warning 日志
+            // FFmpeg 瑙ｇ爜閿欒妫€娴?(鑺卞睆鏍稿績璇婃柇)
+            // FFmpeg 瑙ｇ爜鎹熷潖甯ф椂浼氳緭鍑?error/warning 鏃ュ織
             bool ffmpegError = m_ffmpegDecodeError.exchange(false);
             if (ffmpegError) {
                 if (isKeyFrame || nalu.type == NALUType::IDR) {
@@ -499,7 +499,7 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
                 }
             }
 
-            // Probe/TShark 累积丢包统计也影响诊断
+            // Probe/TShark 绱Н涓㈠寘缁熻涔熷奖鍝嶈瘖鏂?
             uint16_t probeLossDelta = 0;
             if (m_rtpStats.lostPackets > m_lastLostPackets) {
                 probeLossDelta = static_cast<uint16_t>(m_rtpStats.lostPackets - m_lastLostPackets);
@@ -740,8 +740,8 @@ void RTSPAnalyzerThread::setupFFmpegLogCallback() {
             QByteArray line(buf);
             QByteArray lineLower = line.toLower();
 
-            // Shadow Signal Upgrade: 捕获 FFmpeg 解码错误
-            // 花屏时 FFmpeg 会输出 error/warning 级别的解码错误
+            // Shadow Signal Upgrade: 鎹曡幏 FFmpeg 瑙ｇ爜閿欒
+            // 鑺卞睆鏃?FFmpeg 浼氳緭鍑?error/warning 绾у埆鐨勮В鐮侀敊璇?
             if (level <= AV_LOG_WARNING) {
                 bool isDecodeError = lineLower.contains("error") ||
                                      lineLower.contains("corrupt") ||

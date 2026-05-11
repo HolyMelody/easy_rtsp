@@ -1,4 +1,4 @@
-#include "infrastructure/network/HttpClient.h"
+﻿#include "infrastructure/network/HttpClient.h"
 #include "infrastructure/logging/Logger.h"
 
 #include <QEventLoop>

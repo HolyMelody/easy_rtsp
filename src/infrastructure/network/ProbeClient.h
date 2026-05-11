@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <QObject>
 #include <QTcpSocket>
@@ -30,7 +30,7 @@ public:
     // Outbound commands
     void sendStartCapture(const QString& url, const QString& interfaceName = "");
     void sendStopCapture();
-    void sendResetCapture(); // 发送强制重置指令
+    void sendResetCapture(); // 鍙戦€佸己鍒堕噸缃寚浠?
     void requestPacketDetail(uint64_t frameNumber);
 
 signals:

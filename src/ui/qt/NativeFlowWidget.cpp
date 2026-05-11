@@ -1,4 +1,4 @@
-#include "NativeFlowWidget.h"
+﻿#include "NativeFlowWidget.h"
 #include <QPainter>
 #include <QVBoxLayout>
 

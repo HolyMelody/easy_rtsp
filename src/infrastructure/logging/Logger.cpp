@@ -1,4 +1,4 @@
-#include "infrastructure/logging/Logger.h"
+﻿#include "infrastructure/logging/Logger.h"
 
 #include <filesystem>
 #include <iomanip>

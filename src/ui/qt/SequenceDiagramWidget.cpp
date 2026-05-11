@@ -1,4 +1,4 @@
-#include "SequenceDiagramWidget.h"
+﻿#include "SequenceDiagramWidget.h"
 #include <QPainter>
 #include <QPaintEvent>
 #include <QScrollBar>
@@ -90,7 +90,7 @@ void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
         p.setPen(QColor("#888888"));
         QFont font("Segoe UI", 11);
         p.setFont(font);
-        p.drawText(rect(), Qt::AlignCenter, "等待捕获信令...\n\n点击「开始分析」连接 RTSP 流");
+        p.drawText(rect(), Qt::AlignCenter, QString::fromUtf8("等待捕获信令...\n\n点击「开始分析」连接 RTSP 流"));
         return;
     }
 

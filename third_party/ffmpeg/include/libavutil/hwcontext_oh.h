@@ -1,4 +1,4 @@
-/*
+﻿/*
  * This file is part of FFmpeg.
  *
  * Copyright (c) 2025 Zhao Zhili <quinkblack@foxmail.com>

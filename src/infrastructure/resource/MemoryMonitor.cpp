@@ -1,4 +1,4 @@
-#include "MemoryMonitor.h"
+﻿#include "MemoryMonitor.h"
 #include <QDebug>
 #include <QDateTime>
 

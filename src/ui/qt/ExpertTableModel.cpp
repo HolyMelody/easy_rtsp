@@ -1,4 +1,4 @@
-#include "ExpertTableModel.h"
+﻿#include "ExpertTableModel.h"
 #include <QColor>
 #include <QBrush>
 #include <QThread>
@@ -45,12 +45,12 @@ void ExpertTableModel::setManager(PacketIndexManager* manager)
 
 int ExpertTableModel::visibleOffset() const
 {
-    // [暴力锁死] 冻结时强制返回快照偏移，绝对静止
+    // [鏆村姏閿佹] 鍐荤粨鏃跺己鍒惰繑鍥炲揩鐓у亸绉伙紝缁濆闈欐
     if (m_frozen) {
         return (m_frozenOffset >= 0) ? m_frozenOffset : 0;
     }
     
-    if (m_isFiltering) return 0; // 筛选模式不使用滑动偏移
+    if (m_isFiltering) return 0; // 绛涢€夋ā寮忎笉浣跨敤婊戝姩鍋忕Щ
     if (!m_manager) return 0;
     size_t total = m_manager->count();
     if (total <= MAX_VISIBLE_ROWS) return 0;
@@ -61,7 +61,7 @@ int ExpertTableModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid()) return 0;
     
-    // [暴力锁死] 冻结时强制返回快照行数，无论是否在筛选
+    // [鏆村姏閿佹] 鍐荤粨鏃跺己鍒惰繑鍥炲揩鐓ц鏁帮紝鏃犺鏄惁鍦ㄧ瓫閫?
     if (m_frozen) {
         return (m_frozenRowCount >= 0) ? m_frozenRowCount : 0;
     }
@@ -86,7 +86,7 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
     if (index.row() >= rowCountInView) return QVariant();
 
     PacketSummary pkt;
-    // [终极锁死] 如果已冻结，直接从物理缓存中取数，完全无视底层 manager
+    // [缁堟瀬閿佹] 濡傛灉宸插喕缁擄紝鐩存帴浠庣墿鐞嗙紦瀛樹腑鍙栨暟锛屽畬鍏ㄦ棤瑙嗗簳灞?manager
     if (m_frozen) {
         if (index.row() < m_frozenDataCache.size()) {
             pkt = m_frozenDataCache[index.row()];
@@ -116,18 +116,18 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
     }
 
     if (role == Qt::BackgroundRole) {
-        // 协议背景染色，提高可读性
-        if (pkt.protocol == "RTSP") return QBrush(QColor("#E1F5FE")); // 浅蓝
-        if (pkt.protocol == "SDP")  return QBrush(QColor("#F3E5F5")); // 浅紫
-        if (pkt.protocol == "RTCP") return QBrush(QColor("#FFF3E0")); // 浅橙
+        // 鍗忚鑳屾櫙鏌撹壊锛屾彁楂樺彲璇绘€?
+        if (pkt.protocol == "RTSP") return QBrush(QColor("#E1F5FE")); // 娴呰摑
+        if (pkt.protocol == "SDP")  return QBrush(QColor("#F3E5F5")); // 娴呯传
+        if (pkt.protocol == "RTCP") return QBrush(QColor("#FFF3E0")); // 娴呮
         return QVariant();
     }
     
     if (role == Qt::ForegroundRole) {
-        if (pkt.status == 1) return QBrush(QColor(Qt::red)); // 丢包红色
-        if (pkt.status == 2) return QBrush(QColor(Qt::darkYellow)); // 乱序深黄
+        if (pkt.status == 1) return QBrush(QColor(Qt::red)); // 涓㈠寘绾㈣壊
+        if (pkt.status == 2) return QBrush(QColor(Qt::darkYellow)); // 涔卞簭娣遍粍
         
-        if (index.column() == 4) { // Protocol coloring (文字颜色)
+        if (index.column() == 4) { // Protocol coloring (鏂囧瓧棰滆壊)
             if (pkt.protocol == "RTSP") return QBrush(QColor("#0288D1"));
             if (pkt.protocol == "RTP")  return QBrush(QColor("#2E7D32"));
             if (pkt.protocol == "RTCP") return QBrush(QColor("#E64A19"));
@@ -154,11 +154,11 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
                     prefix = "[Duplicate] ";
                 }
 
-                // 增加丢包间隔统计 (Sprint 4 可视化强化)
+                // 澧炲姞涓㈠寘闂撮殧缁熻 (Sprint 4 鍙鍖栧己鍖?
                 if (pkt.protocol == "RTP" && pkt.rtpSeq > 0) {
                     static QMap<QString, uint16_t> s_lastSeqs;
-                    // 通过简单的静态缓存对比上一个包的序号
-                    // 仅用于视觉展示，真正的逻辑在后端
+                    // 閫氳繃绠€鍗曠殑闈欐€佺紦瀛樺姣斾笂涓€涓寘鐨勫簭鍙?
+                    // 浠呯敤浜庤瑙夊睍绀猴紝鐪熸鐨勯€昏緫鍦ㄥ悗绔?
                     QString key = pkt.srcIp + ":" + pkt.dstIp;
                     uint16_t last = s_lastSeqs.value(key, 0);
                     if (last > 0) {
@@ -170,12 +170,12 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
                     s_lastSeqs[key] = pkt.rtpSeq;
                 }
 
-                // 1. 优先显示详情解析缓存
+                // 1. 浼樺厛鏄剧ず璇︽儏瑙ｆ瀽缂撳瓨
                 if (s_smartInfoCache.contains(pkt.frameNumber)) {
                     return prefix + s_smartInfoCache[pkt.frameNumber];
                 }
                 
-    // 2. 如果没有详情 Cache，根据协议和长度进行“人话”自推导
+    // 2. 濡傛灉娌℃湁璇︽儏 Cache锛屾牴鎹崗璁拰闀垮害杩涜鈥滀汉璇濃€濊嚜鎺ㄥ
                 QString proto = pkt.protocol.toUpper();
                 uint64_t len = pkt.length;
 
@@ -222,7 +222,7 @@ void ExpertTableModel::onPacketAdded(const PacketSummary& packet)
         std::lock_guard<std::mutex> lock(m_pendingMutex);
         m_pendingPackets.push_back(packet);
         
-        // 如果正在筛选，实时将符合条件的包索引加入 m_filteredIndices
+        // 濡傛灉姝ｅ湪绛涢€夛紝瀹炴椂灏嗙鍚堟潯浠剁殑鍖呯储寮曞姞鍏?m_filteredIndices
         if (m_isFiltering && m_manager) {
             bool match = true;
             if (!m_filterSrc.isEmpty() && !packet.srcIp.contains(m_filterSrc, Qt::CaseInsensitive)) match = false;
@@ -230,7 +230,7 @@ void ExpertTableModel::onPacketAdded(const PacketSummary& packet)
             if (match && !m_filterProto.isEmpty() && !packet.protocol.contains(m_filterProto, Qt::CaseInsensitive)) match = false;
             
             if (match) {
-                // 索引是当前 manager 的总数（减1，因为 manager 已经加进去了）
+                // 绱㈠紩鏄綋鍓?manager 鐨勬€绘暟锛堝噺1锛屽洜涓?manager 宸茬粡鍔犺繘鍘讳簡锛?
                 m_filteredIndices.append(static_cast<int>(m_manager->count()) - 1);
             }
         }
@@ -264,38 +264,38 @@ void ExpertTableModel::updateRow(uint64_t frameNumber)
 void ExpertTableModel::setFrozen(bool frozen)
 {
     if (frozen && !m_frozen) {
-        // 1. 物理镜像克隆当前可见的所有数据
+        // 1. 鐗╃悊闀滃儚鍏嬮殕褰撳墠鍙鐨勬墍鏈夋暟鎹?
         m_frozenDataCache.clear();
         m_frozenFilteredIndices.clear();
         
-        // 获取当前视口的快照行数和偏移
+        // 鑾峰彇褰撳墠瑙嗗彛鐨勫揩鐓ц鏁板拰鍋忕Щ
         m_frozenRowCount = rowCount();
         m_frozenOffset = visibleOffset();
 
         if (m_isFiltering) {
-            // 筛选模式下，row() 对应 m_filteredIndices 的下标
+            // 绛涢€夋ā寮忎笅锛宺ow() 瀵瑰簲 m_filteredIndices 鐨勪笅鏍?
             for (int i = 0; i < m_filteredIndices.size(); ++i) {
                 m_frozenDataCache.append(m_manager->getAt(m_filteredIndices[i]));
             }
         } else {
-            // 非筛选模式下，row() 对应 [m_frozenOffset, m_frozenOffset + m_frozenRowCount)
+            // 闈炵瓫閫夋ā寮忎笅锛宺ow() 瀵瑰簲 [m_frozenOffset, m_frozenOffset + m_frozenRowCount)
             for (int i = 0; i < m_frozenRowCount; ++i) {
                 m_frozenDataCache.append(m_manager->getAt(m_frozenOffset + i));
             }
         }
         
-        // 2. [关键] 断开信号连接，彻底停止后台数据流入 Model
+        // 2. [鍏抽敭] 鏂紑淇″彿杩炴帴锛屽交搴曞仠姝㈠悗鍙版暟鎹祦鍏?Model
         if (m_manager) {
             disconnect(m_manager, &PacketIndexManager::packetAdded, this, &ExpertTableModel::onPacketAdded);
         }
         
         m_frozen = true;
-        // 强制刷新一次，让 View 看到刚固化的数据
+        // 寮哄埗鍒锋柊涓€娆★紝璁?View 鐪嬪埌鍒氬浐鍖栫殑鏁版嵁
         forceRefresh();
     } else if (!frozen && m_frozen) {
         m_frozen = false;
         
-        // 1. 恢复信号连接
+        // 1. 鎭㈠淇″彿杩炴帴
         if (m_manager) {
             connect(m_manager, &PacketIndexManager::packetAdded, this, &ExpertTableModel::onPacketAdded, Qt::QueuedConnection);
         }
@@ -320,24 +320,24 @@ void ExpertTableModel::setFilter(const QString& src, const QString& dst, const Q
         m_filteredIndices.clear();
         if (m_manager) {
             int total = static_cast<int>(m_manager->count());
-            // 全量筛选，确保历史关键信令（如 OPTIONS/DESCRIBE）不被漏掉
+            // 鍏ㄩ噺绛涢€夛紝纭繚鍘嗗彶鍏抽敭淇′护锛堝 OPTIONS/DESCRIBE锛変笉琚紡鎺?
             for (int i = 0; i < total; ++i) {
                 PacketSummary pkt = m_manager->getAt(i);
                 
-                // KeepAlive 过滤逻辑 (Noise Reduction)
+                // KeepAlive 杩囨护閫昏緫 (Noise Reduction)
                 if (m_hideKeepAlive && pkt.isKeepAlive) {
                     continue;
                 }
 
                 bool match = true;
                 
-                // 严格方向匹配逻辑 (源地址匹配)
+                // 涓ユ牸鏂瑰悜鍖归厤閫昏緫 (婧愬湴鍧€鍖归厤)
                 if (!m_filterSrc.isEmpty()) {
                     if (pkt.srcIp != m_filterSrc && !pkt.srcIp.contains(m_filterSrc)) {
                         match = false;
                     }
                 }
-                // 严格方向匹配逻辑 (目的地址匹配)
+                // 涓ユ牸鏂瑰悜鍖归厤閫昏緫 (鐩殑鍦板潃鍖归厤)
                 if (match && !m_filterDst.isEmpty()) {
                     if (pkt.dstIp != m_filterDst && !pkt.dstIp.contains(m_filterDst)) {
                         match = false;
@@ -379,13 +379,13 @@ void ExpertTableModel::processBatchUpdates()
     std::lock_guard<std::mutex> lock(m_pendingMutex);
     if (m_pendingPackets.empty()) return;
 
-    // 核心修复：如果已冻结，严禁发射任何信号，彻底隔离 View
+    // 鏍稿績淇锛氬鏋滃凡鍐荤粨锛屼弗绂佸彂灏勪换浣曚俊鍙凤紝褰诲簳闅旂 View
     if (m_frozen) {
         m_pendingPackets.clear();
         return;
     }
 
-    // 关键修复：即便正在筛选，也要发射信号，以便 UI 更新报文总数和饼图
+    // 鍏抽敭淇锛氬嵆渚挎鍦ㄧ瓫閫夛紝涔熻鍙戝皠淇″彿锛屼互渚?UI 鏇存柊鎶ユ枃鎬绘暟鍜岄ゼ鍥?
     if (m_isFiltering) {
         size_t totalCount = m_manager->count();
         size_t newCount = m_pendingPackets.size();
@@ -395,13 +395,13 @@ void ExpertTableModel::processBatchUpdates()
             int actualIdx = startIdx + i;
             PacketSummary pkt = m_manager->getAt(actualIdx);
             
-            // KeepAlive 过滤逻辑
+            // KeepAlive 杩囨护閫昏緫
             if (m_hideKeepAlive && pkt.isKeepAlive) {
                 continue;
             }
 
             bool match = true;
-            // 严格方向匹配逻辑
+            // 涓ユ牸鏂瑰悜鍖归厤閫昏緫
             if (!m_filterSrc.isEmpty()) {
                 if (pkt.srcIp != m_filterSrc && !pkt.srcIp.contains(m_filterSrc)) {
                     match = false;
@@ -419,10 +419,10 @@ void ExpertTableModel::processBatchUpdates()
             }
         }
         
-        // 注意：不返回，继续执行下面的信号发射
+        // 娉ㄦ剰锛氫笉杩斿洖锛岀户缁墽琛屼笅闈㈢殑淇″彿鍙戝皠
     }
 
-    // 使用 layoutAboutToBeChanged/layoutChanged 强制 View 重新加载可见区域
+    // 浣跨敤 layoutAboutToBeChanged/layoutChanged 寮哄埗 View 閲嶆柊鍔犺浇鍙鍖哄煙
     emit layoutAboutToBeChanged();
     m_pendingPackets.clear(); 
     emit layoutChanged();
@@ -434,7 +434,7 @@ void ExpertTableModel::setHideKeepAlive(bool hide)
 {
     if (m_hideKeepAlive != hide) {
         m_hideKeepAlive = hide;
-        // 重新应用过滤器
+        // 閲嶆柊搴旂敤杩囨护鍣?
         setFilter(m_filterSrc, m_filterDst, m_filterProto);
     }
 }

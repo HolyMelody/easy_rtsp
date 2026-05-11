@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <QObject>
 #include <deque>
@@ -25,18 +25,18 @@ public:
     void mapPacketToFrame(uint64_t packetId, uint64_t videoFrameNo);
     QList<uint64_t> getPacketsForFrame(uint64_t videoFrameNo) const;
     
-    // 返回该帧的报文健康分布 (0=正常, 1=丢包, 2=乱序)
-    // 用于 GOP 密度条渲染
+    // 杩斿洖璇ュ抚鐨勬姤鏂囧仴搴峰垎甯?(0=姝ｅ父, 1=涓㈠寘, 2=涔卞簭)
+    // 鐢ㄤ簬 GOP 瀵嗗害鏉℃覆鏌?
     QVector<int> getFrameHealthMap(uint64_t videoFrameNo) const;
 
-    // Shadow Signal Upgrade: 返回该帧的最高健康状态 (HEALTHY/DAMAGED/CRITICAL)
-    // 用于 GOP Bar 三色渲染
+    // Shadow Signal Upgrade: 杩斿洖璇ュ抚鐨勬渶楂樺仴搴风姸鎬?(HEALTHY/DAMAGED/CRITICAL)
+    // 鐢ㄤ簬 GOP Bar 涓夎壊娓叉煋
     PacketSummary::Health getFrameHealthStatus(uint64_t videoFrameNo) const;
 
-    // Shadow Signal Upgrade: 返回该帧的总丢包数
+    // Shadow Signal Upgrade: 杩斿洖璇ュ抚鐨勬€讳涪鍖呮暟
     uint16_t getFrameLossCount(uint64_t videoFrameNo) const;
     
-    // Counter for global sequence mapping (归一化序号)
+    // Counter for global sequence mapping (褰掍竴鍖栧簭鍙?
     uint64_t getNextSequence();
     void resetSequence(uint64_t startValue = 0);
     void setForceOverwriteSequence(bool enable);
@@ -47,9 +47,9 @@ public:
 
     size_t capacity() const { return m_capacity; }
 
-    bool isKeepAlive = false;  // 是否保活信令 (GET_PARAMETER/OPTIONS with no body)
+    bool isKeepAlive = false;  // 鏄惁淇濇椿淇′护 (GET_PARAMETER/OPTIONS with no body)
     
-    // Noise Reduction: 判定逻辑
+    // Noise Reduction: 鍒ゅ畾閫昏緫
     void setHideKeepAlive(bool hide);
     bool isVisible(const PacketSummary& packet) const;
 

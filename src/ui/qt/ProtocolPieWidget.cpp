@@ -1,4 +1,4 @@
-#include "ProtocolPieWidget.h"
+﻿#include "ProtocolPieWidget.h"
 #include <QPainter>
 #include <QtMath>
 #include <QMap>
@@ -14,7 +14,7 @@
 
 namespace nccs {
 
-// 静态颜色池：包含 40 种互不冲突的颜色
+// 闈欐€侀鑹叉睜锛氬寘鍚?40 绉嶄簰涓嶅啿绐佺殑棰滆壊
 static const QColor s_largePalette[] = {
     QColor("#107C10"), QColor("#007AFF"), QColor("#D97706"), QColor("#7B61FF"),
     QColor("#E84855"), QColor("#00B4D8"), QColor("#F4A261"), QColor("#2D6A4F"),
@@ -28,7 +28,7 @@ static const QColor s_largePalette[] = {
     QColor("#EE4266"), QColor("#33CA7F"), QColor("#FFD23F"), QColor("#3BCEAC")
 };
 
-// 协议到颜色的永久映射：一旦分配，不再改变
+// 鍗忚鍒伴鑹茬殑姘镐箙鏄犲皠锛氫竴鏃﹀垎閰嶏紝涓嶅啀鏀瑰彉
 static QMap<QString, QColor> s_persistentColorMap;
 static int s_nextColorIndex = 0;
 
@@ -36,7 +36,7 @@ static QColor getPersistentColor(const QString& proto) {
     if (s_persistentColorMap.contains(proto)) {
         return s_persistentColorMap[proto];
     }
-    // 按顺序从调色板取色，取完后循环
+    // 鎸夐『搴忎粠璋冭壊鏉垮彇鑹诧紝鍙栧畬鍚庡惊鐜?
     QColor color = s_largePalette[s_nextColorIndex % 40];
     s_persistentColorMap[proto] = color;
     s_nextColorIndex++;
@@ -47,7 +47,7 @@ ProtocolPieWidget::ProtocolPieWidget(QWidget* parent)
     : QWidget(parent)
 {
     setMinimumSize(200, 280);
-    setMouseTracking(true); // 必须开启，否则 mouseMoveEvent 只有在按下鼠标时才触发
+    setMouseTracking(true); // 蹇呴』寮€鍚紝鍚﹀垯 mouseMoveEvent 鍙湁鍦ㄦ寜涓嬮紶鏍囨椂鎵嶈Е鍙?
 }
 
 void ProtocolPieWidget::mouseMoveEvent(QMouseEvent* event)
@@ -55,9 +55,9 @@ void ProtocolPieWidget::mouseMoveEvent(QMouseEvent* event)
     if (m_total <= 0) return;
     
     int newHoverIndex = -1;
-    QPointF pos = event->position(); // 使用浮点坐标更精准
+    QPointF pos = event->position(); // 浣跨敤娴偣鍧愭爣鏇寸簿鍑?
 
-    // 1. 实时精准计算当前布局下的各个区域位置
+    // 1. 瀹炴椂绮惧噯璁＄畻褰撳墠甯冨眬涓嬬殑鍚勪釜鍖哄煙浣嶇疆
     bool isNarrow = width() < 280;
     int radius;
     QRect pieRect;
@@ -79,7 +79,7 @@ void ProtocolPieWidget::mouseMoveEvent(QMouseEvent* event)
         itemHeight = qBound(14, height() / 15, 22);
     }
 
-    // 2. 检测鼠标是否在饼图块上 (改用 QPainterPath 像素级碰撞检测，解决高分屏和坐标漂移)
+    // 2. 妫€娴嬮紶鏍囨槸鍚﹀湪楗煎浘鍧椾笂 (鏀圭敤 QPainterPath 鍍忕礌绾х鎾炴娴嬶紝瑙ｅ喅楂樺垎灞忓拰鍧愭爣婕傜Щ)
     int startAngle = 90 * 16;
     for (int i = 0; i < m_slices.size(); ++i) {
         if (m_slices[i].count <= 0) continue;
@@ -97,7 +97,7 @@ void ProtocolPieWidget::mouseMoveEvent(QMouseEvent* event)
         startAngle += spanAngle;
     }
 
-    // 3. 检测鼠标是否在图例文字上
+    // 3. 妫€娴嬮紶鏍囨槸鍚﹀湪鍥句緥鏂囧瓧涓?
     if (newHoverIndex == -1 && pos.x() >= legendX - 10 && pos.x() <= width()) {
         int idx = static_cast<int>((pos.y() - legendY) / itemHeight);
         if (idx >= 0 && idx < m_slices.size()) {
@@ -125,33 +125,33 @@ void ProtocolPieWidget::setData(const QMap<QString, double>& distribution)
     m_slices.clear();
     m_total = 0;
 
-    // 1. 先计算总数
+    // 1. 鍏堣绠楁€绘暟
     for (auto it = distribution.constBegin(); it != distribution.constEnd(); ++it) {
         m_total += static_cast<int>(it.value());
     }
 
-    // 2. 静态顺序列表
+    // 2. 闈欐€侀『搴忓垪琛?
     static const QStringList staticOrder = {
         "RTP", "RTSP", "RTCP", "SDP", "data", "SSDP", "MDNS", "HTTP", "TCP", "UDP", "Other"
     };
 
     QSet<QString> processed;
 
-    // 添加核心协议
+    // 娣诲姞鏍稿績鍗忚
     for (const QString& proto : staticOrder) {
         int count = static_cast<int>(distribution.value(proto, 0.0));
         m_slices.append({proto, count, getPersistentColor(proto)});
         processed.insert(proto);
     }
 
-    // 记录新发现的动态协议
+    // 璁板綍鏂板彂鐜扮殑鍔ㄦ€佸崗璁?
     for (auto it = distribution.constBegin(); it != distribution.constEnd(); ++it) {
         if (!processed.contains(it.key()) && !m_extraOrder.contains(it.key())) {
             m_extraOrder.append(it.key());
         }
     }
 
-    // 添加动态协议（即使 0 也会显示）
+    // 娣诲姞鍔ㄦ€佸崗璁紙鍗充娇 0 涔熶細鏄剧ず锛?
     for (const QString& proto : m_extraOrder) {
         if (processed.contains(proto)) continue;
         int count = static_cast<int>(distribution.value(proto, 0.0));
@@ -177,15 +177,15 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
-    // 1. 响应式布局决策
-    bool isNarrow = width() < 280; // 窄屏判断阈值
+    // 1. 鍝嶅簲寮忓竷灞€鍐崇瓥
+    bool isNarrow = width() < 280; // 绐勫睆鍒ゆ柇闃堝€?
     
     int radius;
     QRect pieRect;
     int legendX, legendY, itemHeight, fontSize;
 
     if (isNarrow) {
-        // --- 窄屏模式：上下布局 ---
+        // --- 绐勫睆妯″紡锛氫笂涓嬪竷灞€ ---
         radius = qMin(width(), height() / 2) / 2;
         radius = static_cast<int>(radius * 0.85);
         pieRect = QRect((width() - radius * 2) / 2, 10, radius * 2, radius * 2);
@@ -195,7 +195,7 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
         itemHeight = qBound(12, (height() - legendY) / 12, 18);
         fontSize = qBound(7, height() / 60, 9);
     } else {
-        // --- 宽屏模式：左右布局 ---
+        // --- 瀹藉睆妯″紡锛氬乏鍙冲竷灞€ ---
         int legendWidth = qBound(100, width() / 3, 180);
         int pieAreaWidth = width() - legendWidth - 30;
         radius = qMin(pieAreaWidth, height() - 40) / 2;
@@ -208,7 +208,7 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
         fontSize = qBound(8, height() / 40, 10);
     }
 
-    // 2. 绘制饼图
+    // 2. 缁樺埗楗煎浘
     if (m_total > 0) {
         int startAngle = 90 * 16;
         for (int i = 0; i < m_slices.size(); ++i) {
@@ -227,7 +227,7 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
             painter.setPen(Qt::NoPen);
             
             if (isHovered) {
-                // 优化高亮：改为外圈发光效果，不使用 translate 物理位移
+                // 浼樺寲楂樹寒锛氭敼涓哄鍦堝彂鍏夋晥鏋滐紝涓嶄娇鐢?translate 鐗╃悊浣嶇Щ
                 painter.setPen(QPen(slice.color.lighter(130), 4));
                 QRectF glowRect = QRectF(pieRect).adjusted(-2, -2, 2, 2);
                 painter.drawArc(glowRect, startAngle, spanAngle);
@@ -243,7 +243,7 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
         painter.drawEllipse(pieRect);
     }
 
-    // 3. 绘制响应视图图例
+    // 3. 缁樺埗鍝嶅簲瑙嗗浘鍥句緥
     QFont font = painter.font();
     font.setPointSize(fontSize);
     painter.setFont(font);
@@ -254,7 +254,7 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
 
         bool isHovered = (m_hoveredIndex == i);
 
-        // 高亮时增加一个浅蓝色背景气泡
+        // 楂樹寒鏃跺鍔犱竴涓祬钃濊壊鑳屾櫙姘旀场
         if (isHovered) {
             painter.setBrush(QColor(0, 122, 255, 30));
             painter.drawRoundedRect(legendX - 5, legendY, width() - legendX, itemHeight, 4, 4);
@@ -264,7 +264,7 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
         painter.setBrush(slice.color);
         painter.drawRoundedRect(legendX, legendY + (itemHeight - 10) / 2, 10, 10, 2, 2);
 
-        // 绘制文字：高亮时加粗并变色
+        // 缁樺埗鏂囧瓧锛氶珮浜椂鍔犵矖骞跺彉鑹?
         painter.setPen(isHovered ? QColor("#007aff") : QColor("#333333"));
         font.setBold(isHovered);
         painter.setFont(font);
@@ -273,7 +273,7 @@ void ProtocolPieWidget::paintEvent(QPaintEvent* event)
         QString text = QString("%1: %2 (%3%)").arg(slice.label).arg(slice.count).arg(pct, 0, 'f', 1);
         painter.drawText(legendX + 18, legendY + itemHeight - 4, text);
         
-        // 重置字体样式
+        // 閲嶇疆瀛椾綋鏍峰紡
         font.setBold(false);
         painter.setFont(font);
 

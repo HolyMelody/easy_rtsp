@@ -1,4 +1,4 @@
-#include <QApplication>
+﻿#include <QApplication>
 #include <QStyleFactory>
 #include <QDir>
 #include <QMessageBox>

@@ -1,4 +1,4 @@
-#include "HandleMonitor.h"
+﻿#include "HandleMonitor.h"
 #include <QDebug>
 #include <QDateTime>
 

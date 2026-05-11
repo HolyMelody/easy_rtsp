@@ -1,4 +1,4 @@
-#include "AnalysisSessionManager.h"
+﻿#include "AnalysisSessionManager.h"
 
 namespace nccs {
 

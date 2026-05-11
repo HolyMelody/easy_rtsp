@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <QString>
 #include <QDateTime>
@@ -274,21 +274,21 @@ struct PacketSummary {
     bool     hasSeqGap = false;    // RTP seq gap detected (packet loss)
     uint16_t lossCount = 0;       // Number of lost packets in gap
 
-    // --- [新增] NALU/帧完整性 ---
+    // --- [鏂板] NALU/甯у畬鏁存€?---
     uint8_t  naluType = 0;         // 1=P, 5=IDR, 7=SPS, 8=PPS
-    bool     isKeyframe = false;   // 是否关键帧
-    bool     fuStart = false;      // FU-A 开始位
-    bool     fuEnd = false;        // FU-A 结束位
-    bool     isComplete = true;    // 逻辑判定：S...E 是否齐全
+    bool     isKeyframe = false;   // 鏄惁鍏抽敭甯?
+    bool     fuStart = false;      // FU-A 寮€濮嬩綅
+    bool     fuEnd = false;        // FU-A 缁撴潫浣?
+    bool     isComplete = true;    // 閫昏緫鍒ゅ畾锛歋...E 鏄惁榻愬叏
 
-    // --- [新增] 信令过滤标记 ---
-    bool     isKeepAlive = false;  // 是否保活信令 (GET_PARAMETER/OPTIONS with no body)
+    // --- [鏂板] 淇′护杩囨护鏍囪 ---
+    bool     isKeepAlive = false;  // 鏄惁淇濇椿淇′护 (GET_PARAMETER/OPTIONS with no body)
 
-    // --- [新增] 健康状态评价 ---
+    // --- [鏂板] 鍋ュ悍鐘舵€佽瘎浠?---
     enum Health { HEALTHY, DAMAGED, CRITICAL };
     Health   healthStatus = HEALTHY;
 
-    // --- [新增] 真值来源 (用于单调升级/避免回退) ---
+    // --- [鏂板] 鐪熷€兼潵婧?(鐢ㄤ簬鍗曡皟鍗囩骇/閬垮厤鍥為€€) ---
     enum TruthSource { NONE = 0, SHADOW = 1, TSHARK = 2, PROBE = 3 };
     TruthSource truthSource = NONE;
 };

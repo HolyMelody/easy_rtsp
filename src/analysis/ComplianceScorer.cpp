@@ -1,4 +1,4 @@
-#include "ComplianceScorer.h"
+﻿#include "ComplianceScorer.h"
 #include <algorithm>
 #include <cmath>
 
@@ -74,35 +74,35 @@ double ComplianceScorer::evaluateRFCCompliance(const QVector<SignalingRecord>& r
     // Deductions
     if (!hasOptions) {
         score -= 10.0;
-        addDeduction(cs, "RFC合规", "缺少OPTIONS方法 (RFC 2326 10.1)", 10.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC鍚堣", "缂哄皯OPTIONS鏂规硶 (RFC 2326 10.1)", 10.0, ConfidenceLevel::LevelA);
     }
     if (!hasDescribe) {
         score -= 15.0;
-        addDeduction(cs, "RFC合规", "缺少DESCRIBE方法 (RFC 2326 10.2)", 15.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC鍚堣", "缂哄皯DESCRIBE鏂规硶 (RFC 2326 10.2)", 15.0, ConfidenceLevel::LevelA);
     }
     if (!hasSetup) {
         score -= 20.0;
-        addDeduction(cs, "RFC合规", "缺少SETUP方法 (RFC 2326 10.4)", 20.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC鍚堣", "缂哄皯SETUP鏂规硶 (RFC 2326 10.4)", 20.0, ConfidenceLevel::LevelA);
     }
     if (!hasPlay) {
         score -= 15.0;
-        addDeduction(cs, "RFC合规", "缺少PLAY方法 (RFC 2326 10.5)", 15.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC鍚堣", "缂哄皯PLAY鏂规硶 (RFC 2326 10.5)", 15.0, ConfidenceLevel::LevelA);
     }
     if (!hasTeardown) {
         score -= 5.0; // Optional but good practice
-        addDeduction(cs, "RFC合规", "缺少TEARDOWN方法(建议实现)", 5.0, ConfidenceLevel::LevelB);
+        addDeduction(cs, "RFC鍚堣", "缂哄皯TEARDOWN鏂规硶(寤鸿瀹炵幇)", 5.0, ConfidenceLevel::LevelB);
     }
     if (!hasSessionId) {
         score -= 20.0;
-        addDeduction(cs, "RFC合规", "缺少Session头(违反RFC 2326 12.37)", 20.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC鍚堣", "缂哄皯Session澶?杩濆弽RFC 2326 12.37)", 20.0, ConfidenceLevel::LevelA);
     }
     if (!hasCSeq) {
         score -= 25.0;
-        addDeduction(cs, "RFC合规", "缺少CSeq头(违反RFC 2326 12.17)", 25.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC鍚堣", "缂哄皯CSeq澶?杩濆弽RFC 2326 12.17)", 25.0, ConfidenceLevel::LevelA);
     }
     if (!validStatusCodes) {
         score -= 20.0;
-        addDeduction(cs, "RFC合规", "无效状态码(应为1xx-5xx)", 20.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC鍚堣", "鏃犳晥鐘舵€佺爜(搴斾负1xx-5xx)", 20.0, ConfidenceLevel::LevelA);
     }
 
     return std::max(0.0, score);
@@ -134,23 +134,23 @@ double ComplianceScorer::evaluateSDPStandard(const SDPInfo& sdpInfo, ComplianceS
     }
 
     // Deductions
-    if (!hasVersion) { score -= 20.0; addDeduction(cs, "SDP标准", "缺少v=版本行 (RFC 4566 5.1)", 20.0, ConfidenceLevel::LevelA); }
-    if (!hasOrigin) { score -= 15.0; addDeduction(cs, "SDP标准", "缺少o=发起者行 (RFC 4566 5.2)", 15.0, ConfidenceLevel::LevelA); }
-    if (!hasSessionName) { score -= 10.0; addDeduction(cs, "SDP标准", "缺少s=会话名行 (RFC 4566 5.3)", 10.0, ConfidenceLevel::LevelA); }
-    if (!hasConnection) { score -= 15.0; addDeduction(cs, "SDP标准", "缺少c=连接信息行 (RFC 4566 5.7)", 15.0, ConfidenceLevel::LevelA); }
-    if (!hasTiming) { score -= 15.0; addDeduction(cs, "SDP标准", "缺少t=时间行 (RFC 4566 5.9)", 15.0, ConfidenceLevel::LevelA); }
-    if (!hasMedia) { score -= 25.0; addDeduction(cs, "SDP标准", "缺少m=媒体描述行 (RFC 4566 5.14)", 25.0, ConfidenceLevel::LevelA); }
+    if (!hasVersion) { score -= 20.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯v=鐗堟湰琛?(RFC 4566 5.1)", 20.0, ConfidenceLevel::LevelA); }
+    if (!hasOrigin) { score -= 15.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯o=鍙戣捣鑰呰 (RFC 4566 5.2)", 15.0, ConfidenceLevel::LevelA); }
+    if (!hasSessionName) { score -= 10.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯s=浼氳瘽鍚嶈 (RFC 4566 5.3)", 10.0, ConfidenceLevel::LevelA); }
+    if (!hasConnection) { score -= 15.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯c=杩炴帴淇℃伅琛?(RFC 4566 5.7)", 15.0, ConfidenceLevel::LevelA); }
+    if (!hasTiming) { score -= 15.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯t=鏃堕棿琛?(RFC 4566 5.9)", 15.0, ConfidenceLevel::LevelA); }
+    if (!hasMedia) { score -= 25.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯m=濯掍綋鎻忚堪琛?(RFC 4566 5.14)", 25.0, ConfidenceLevel::LevelA); }
 
     // Check media streams
     if (!sdpInfo.mediaStreams.isEmpty()) {
         for (const auto& media : sdpInfo.mediaStreams) {
             if (media.payloadType == 0) {
                 score -= 10.0;
-                addDeduction(cs, "SDP标准", "无效载荷类型(PT=0保留给PCMU)", 10.0, ConfidenceLevel::LevelA);
+                addDeduction(cs, "SDP鏍囧噯", "鏃犳晥杞借嵎绫诲瀷(PT=0淇濈暀缁橮CMU)", 10.0, ConfidenceLevel::LevelA);
             }
             if (media.clockRate == 0) {
                 score -= 10.0;
-                addDeduction(cs, "SDP标准", "缺少时钟频率(rtpmap不完整)", 10.0, ConfidenceLevel::LevelA);
+                addDeduction(cs, "SDP鏍囧噯", "缂哄皯鏃堕挓棰戠巼(rtpmap涓嶅畬鏁?", 10.0, ConfidenceLevel::LevelA);
             }
         }
     }
@@ -172,7 +172,7 @@ double ComplianceScorer::evaluateAnomalies(const QVector<Anomaly>& anomalies, Co
         
         if (deduct > 0) {
             score -= deduct;
-            addDeduction(cs, "协议异常", QString("%1: %2").arg(anomaly.id, anomaly.description), deduct, ConfidenceLevel::LevelA);
+            addDeduction(cs, "鍗忚寮傚父", QString("%1: %2").arg(anomaly.id, anomaly.description), deduct, ConfidenceLevel::LevelA);
         }
     }
     

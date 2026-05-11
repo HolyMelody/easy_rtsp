@@ -1,4 +1,4 @@
-#include "EnvironmentChecker.h"
+﻿#include "EnvironmentChecker.h"
 #include <QDebug>
 #include <QCoreApplication>
 #include <iostream>

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <QThread>
 #include <QMutex>
@@ -191,7 +191,7 @@ private:
     bool m_hasSeenVps{false};
     qint64 m_lastValidPts{-1};
 
-    // [FIX] Former static locals → member vars, reset on new session
+    // [FIX] Former static locals 鈫?member vars, reset on new session
     qint64 m_lastTimingPts{-1};
     double m_ptsJitterAvgInterval{0.0};
     double m_ptsJitterM2{0.0};

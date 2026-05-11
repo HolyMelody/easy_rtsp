@@ -1,4 +1,4 @@
-#include "ui/qt/VideoRenderWidget.h"
+﻿#include "ui/qt/VideoRenderWidget.h"
 #include "application/controllers/RTSPPlayerController.h"
 #include "infrastructure/logging/FileLogger.h"
 #include <QLabel>
@@ -26,7 +26,7 @@ VideoRenderWidget::VideoRenderWidget(QWidget* parent, int index)
         
         m_videoContainer = new QLabel(this);
         m_videoContainer->setAlignment(Qt::AlignCenter);
-        m_videoContainer->setText(QString("视频播放 %1\n等待播放...").arg(index));
+        m_videoContainer->setText(QString::fromUtf8("视频播放 %1\n等待播放...").arg(index));
         m_videoContainer->setStyleSheet("background-color: #000000; color: #FFFFFF; font-size: 14px;");
         m_videoContainer->setScaledContents(true);
         
@@ -55,10 +55,10 @@ VideoRenderWidget::VideoRenderWidget(QWidget* parent, int index)
         LOG_INFO("VideoRenderWidget constructor completed successfully");
     } catch (const std::exception& e) {
         LOG_ERROR(std::string("Exception in VideoRenderWidget constructor: ") + e.what());
-        m_videoContainer->setText(QString("初始化错误: %1").arg(e.what()));
+        m_videoContainer->setText(QString::fromUtf8("初始化错误: %1").arg(e.what()));
     } catch (...) {
         LOG_ERROR("Unknown exception in VideoRenderWidget constructor");
-        m_videoContainer->setText("未知初始化错误");
+        m_videoContainer->setText(QString::fromUtf8("未知初始化错误"));
     }
 }
 
@@ -99,7 +99,7 @@ void VideoRenderWidget::play(const QString& url)
             LOG_INFO("Initializing RTSPPlayerController...");
             if (!m_player->initialize()) {
                 LOG_ERROR("RTSPPlayerController initialization failed");
-                m_videoContainer->setText("播放器初始化失败");
+                m_videoContainer->setText(QString::fromUtf8("播放器初始化失败"));
                 return;
             }
             LOG_INFO("RTSPPlayerController initialized successfully");
@@ -139,18 +139,18 @@ void VideoRenderWidget::play(const QString& url)
         LOG_INFO("Stopping existing playback...");
         LOG_INFO("Starting new playback...");
         
-        // 直接同步调用，后端 play 内部会自己处理线程启动
+        // 鐩存帴鍚屾璋冪敤锛屽悗绔?play 鍐呴儴浼氳嚜宸卞鐞嗙嚎绋嬪惎鍔?
         m_player->stop();
         m_player->play(url.toStdString());
         
-        m_videoContainer->setText(QString("正在连接: %1").arg(url));
+        m_videoContainer->setText(QString::fromUtf8("正在连接: %1").arg(url));
         LOG_INFO("Playback started");
     } catch (const std::exception& e) {
         LOG_ERROR(std::string("Exception in play: ") + e.what());
-        m_videoContainer->setText(QString("播放错误: %1").arg(e.what()));
+        m_videoContainer->setText(QString::fromUtf8("播放错误: %1").arg(e.what()));
     } catch (...) {
         LOG_ERROR("Unknown exception in play");
-        m_videoContainer->setText("未知播放错误");
+        m_videoContainer->setText(QString::fromUtf8("未知播放错误"));
     }
 }
 
@@ -163,7 +163,7 @@ void VideoRenderWidget::stop()
     } catch (...) {
         // Ignore stop exceptions
     }
-    m_videoContainer->setText(QString("视频播放 %1\n已停止").arg(m_index));
+    m_videoContainer->setText(QString::fromUtf8("视频播放 %1\n已停止").arg(m_index));
     m_currentFrame = QImage();
 }
 
@@ -250,7 +250,7 @@ void VideoRenderWidget::onErrorOccurred(const std::string& error)
     const QString text = QString::fromStdString(error);
     qDebug() << "[VideoRenderWidget] error:" << text;
     emit playbackErrorText(text);
-    m_videoContainer->setText(QString("错误: %1").arg(text));
+    m_videoContainer->setText(QString::fromUtf8("错误: %1").arg(text));
 }
 
 } // namespace nccs

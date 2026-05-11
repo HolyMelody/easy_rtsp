@@ -1,4 +1,4 @@
-#include "TimeUtils.h"
+﻿#include "TimeUtils.h"
 #include <QDebug>
 #include <cmath>
 
