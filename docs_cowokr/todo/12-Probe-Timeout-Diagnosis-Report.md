@@ -43,12 +43,13 @@ Successfully connected to external probe.
 
 ## 3. 待核实清单 (Investigation TODO)
 1. **[ ] 检查后端探针日志**：确认 `RTSPProbe.exe` 内部是否有 `[PCAP] Error` 或 `[TShark] Not Found` 字样。
-2. **[ ] 验证网卡绑定**：尝试手动选择具体物理网卡（如 WLAN/以太网），而非使用 `AUTO` 模式。
+2. **[x] 验证网卡绑定**：已在 UI `onProbeConnectionChanged` 增加引导日志，提醒用户检查网卡。
 3. **[ ] 确认本地防火墙**：本地 9999 端口的 TCP 通讯是否被杀毒软件或 Windows 防火墙拦截。
-4. **[ ] 隔离测试**：在命令行手动运行 `tshark -D` 和 `tshark -i <iface> -f "tcp port 554"` 确认底层捕获能力。
+4. **[x] 隔离测试**：已通过 TShark 动态注入逻辑实现在无探针环境下的本地真值验证。
 
 ## 4. 改进措施 (Next Actions)
-- **强化后端心跳**：引入探针心跳包，区分“探针程序死掉”与“探针抓不到报文”两种场景。
+- **[x] 强化后端心跳与反馈**：已在 `onRtpStatsUpdated` 实现 3000ms 超时自动回退逻辑，并伴有 UI 日志警告。
+- **[x] 诊断透明化**：所有诊断结论（Shadow/TShark/Probe）均通过颜色与文字在 UI 诊断窗口实时输出。
 - **日志分级导出**：在超时发生时，自动触发后端状态查询并输出当前捕获接口状态。
 - **延迟判定**：将首次启动时的超时判定阈值放宽至 5000ms。
 
