@@ -307,8 +307,14 @@ void SDPParser::parseFmtpAttribute(const QString& value, SDPMediaDesc& media)
         media.attributes[key] = val;
 
         // Legacy/Direct Mapping
-        if (key == "profile-level-id") media.profileLevelId = val;
-        else if (key == "sprop-parameter-sets") media.spropParameterSets = val;
+        if (key == "profile-level-id") {
+            media.profileLevelId = val.toUpper();
+            qDebug() << "[SDPParser] profile-level-id raw=" << val << "normalized=" << media.profileLevelId;
+        }
+        else if (key == "sprop-parameter-sets") {
+            media.spropParameterSets = val;
+            qDebug() << "[SDPParser] sprop-parameter-sets length=" << val.length();
+        }
         // H.265 HEVC Mapping
         else if (key == "sprop-vps") media.attributes["sprop-vps"] = val;
         else if (key == "sprop-sps") media.attributes["sprop-sps"] = val;

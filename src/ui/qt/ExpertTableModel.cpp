@@ -146,9 +146,29 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
             case 5: return (qulonglong)pkt.length;
             case 6: {
                 QString prefix = "";
-                if (pkt.status == 1) prefix = "[L] ";
-                else if (pkt.status == 2) prefix = "[D] ";
-                else if (pkt.status == 3) prefix = "[Duplicate] ";
+                if (pkt.status == 1) {
+                    prefix = "[L] ";
+                } else if (pkt.status == 2) {
+                    prefix = "[D] ";
+                } else if (pkt.status == 3) {
+                    prefix = "[Duplicate] ";
+                }
+
+                // 增加丢包间隔统计 (Sprint 4 可视化强化)
+                if (pkt.protocol == "RTP" && pkt.rtpSeq > 0) {
+                    static QMap<QString, uint16_t> s_lastSeqs;
+                    // 通过简单的静态缓存对比上一个包的序号
+                    // 仅用于视觉展示，真正的逻辑在后端
+                    QString key = pkt.srcIp + ":" + pkt.dstIp;
+                    uint16_t last = s_lastSeqs.value(key, 0);
+                    if (last > 0) {
+                        int diff = (int16_t)(pkt.rtpSeq - last);
+                        if (diff > 1 && diff < 1000) {
+                            prefix += QString("[Loss:%1] ").arg(diff - 1);
+                        }
+                    }
+                    s_lastSeqs[key] = pkt.rtpSeq;
+                }
 
                 // 1. 优先显示详情解析缓存
                 if (s_smartInfoCache.contains(pkt.frameNumber)) {

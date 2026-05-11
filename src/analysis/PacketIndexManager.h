@@ -25,6 +25,17 @@ public:
     void mapPacketToFrame(uint64_t packetId, uint64_t videoFrameNo);
     QList<uint64_t> getPacketsForFrame(uint64_t videoFrameNo) const;
     
+    // 返回该帧的报文健康分布 (0=正常, 1=丢包, 2=乱序)
+    // 用于 GOP 密度条渲染
+    QVector<int> getFrameHealthMap(uint64_t videoFrameNo) const;
+
+    // Shadow Signal Upgrade: 返回该帧的最高健康状态 (HEALTHY/DAMAGED/CRITICAL)
+    // 用于 GOP Bar 三色渲染
+    PacketSummary::Health getFrameHealthStatus(uint64_t videoFrameNo) const;
+
+    // Shadow Signal Upgrade: 返回该帧的总丢包数
+    uint16_t getFrameLossCount(uint64_t videoFrameNo) const;
+    
     // Counter for global sequence mapping (归一化序号)
     uint64_t getNextSequence();
     void resetSequence(uint64_t startValue = 0);
@@ -50,6 +61,15 @@ private:
 
     // Sprint 4: Frame Mapping
     std::map<uint64_t, QList<uint64_t>> m_frameToPackets;
+
+    struct FrameDiag {
+        PacketSummary::Health health = PacketSummary::HEALTHY;
+        uint16_t lossCount = 0;
+        PacketSummary::TruthSource truthSource = PacketSummary::NONE;
+    };
+
+    // Shadow Signal Upgrade: aggregated per-frame diagnostics (monotonic upgrade)
+    std::map<uint64_t, FrameDiag> m_frameDiag;
 };
 
 } // namespace nccs

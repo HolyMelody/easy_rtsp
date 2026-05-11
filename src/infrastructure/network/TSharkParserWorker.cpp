@@ -132,14 +132,20 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
             }
         }
 
-        if (pkt.rtpSsrc != 0) {
-            auto& state = m_rtpStates[pkt.rtpSsrc];
+        // Sprint 4.2: isolate seq continuity tracking by flowKey
+        // Prefer SSRC; fallback to transport srcPort when SSRC is missing/0.
+        const quint64 flowKey = (pkt.rtpSsrc != 0)
+            ? (static_cast<quint64>(1) << 32) | static_cast<quint64>(pkt.rtpSsrc)
+            : (static_cast<quint64>(2) << 32) | static_cast<quint64>(pkt.srcPort);
+
+        if (flowKey != 0) {
+            auto& state = m_rtpStates[flowKey];
             if (state.initialized) {
-                uint16_t expected = (uint16_t)(state.lastSeq + 1);
-                uint16_t actual = (uint16_t)pkt.rtpSeq;
-                
+                uint16_t expected = static_cast<uint16_t>(state.lastSeq + 1);
+                uint16_t actual = static_cast<uint16_t>(pkt.rtpSeq);
+
                 if (actual != expected) {
-                    int16_t diff = (int16_t)(actual - expected);
+                    int16_t diff = static_cast<int16_t>(actual - expected);
                     if (diff < 0 && diff > -100) {
                         pkt.isDisorder = true;
                     } else if (diff > 0) {

@@ -1,4 +1,4 @@
-﻿#include "RTSPAnalysisPage.h"
+#include "RTSPAnalysisPage.h"
 #include "ui/qt/VideoRenderWidget.h"
 #include "ui/qt/SequenceDiagramWidget.h"
 #include "ModernMessageDialog.h"
@@ -766,188 +766,188 @@ void RTSPAnalysisPage::renderDetailTree(uint64_t frameId, const QString& json)
 
 void RTSPAnalysisPage::reconnectProbeSignals()
 {
-    // 1. 彻底断开旧连接
-    if (m_probeClient) {
-        disconnect(m_probeClient, &ProbeClient::packetSummaryReceived, nullptr, nullptr);
-        disconnect(m_probeClient, &ProbeClient::packetDetailReceived, nullptr, nullptr);
-        disconnect(m_probeClient, &ProbeClient::summaryReceived, nullptr, nullptr);
-    }
+    if (!m_probeClient) return;
+
+    // 1. 彻底断开所有旧的数据信号连接
+    disconnect(m_probeClient, &ProbeClient::packetSummaryReceived, this, nullptr);
+    disconnect(m_probeClient, &ProbeClient::packetDetailReceived, this, nullptr);
+    disconnect(m_probeClient, &ProbeClient::summaryReceived, this, nullptr);
+
+    // 2. 重新建立数据链路信号
+    connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](nccs::PacketSummary pkt) {
+        if (!m_packetManager) return;
+        
+        m_useBackendTruth = true;
+        m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
+        if (pkt.frameNumber == 0) pkt.frameNumber = m_packetManager->getNextSequence();
+        m_lastRealPacketTimestamp = pkt.timestamp;
+
+        // Backend truth: highest authority
+        pkt.truthSource = nccs::PacketSummary::PROBE;
+
+        // --- 核心修复：建立报文与视频帧的关联 (Sprint 4) ---
+        // 后端发送的 PACKET_INDEX 含有 videoFrameNo 字段
+        // 如果 videoFrameNo 为 0，尝试根据时间戳在本地 NALU 队列中寻找匹配的帧
+        if (pkt.videoFrameNo == 0 && !m_gopHistory.isEmpty()) {
+            // 寻找时间戳最接近且在该包之前的 NALU 帧
+            for (int i = m_gopHistory.size() - 1; i >= 0; --i) {
+                if (m_gopHistory[i].timestampMs / 1000.0 <= pkt.timestamp + 0.1) {
+                    pkt.videoFrameNo = m_gopHistory[i].videoFrameNo;
+                    break;
+                }
+            }
+        }
+
+        m_packetManager->addPacket(pkt);
+        m_discoveredProtocols.insert(pkt.protocol);
+
+        // Shadow Signal Upgrade: Probe 包到达后触发 GOP Bar 重绘
+        // Probe 可能更新了某帧的 healthStatus（如检测到丢包），需要刷新颜色
+        if (pkt.healthStatus != nccs::PacketSummary::HEALTHY) {
+            if (m_probeLogView) {
+                QString sourceStr = (pkt.truthSource == nccs::PacketSummary::PROBE) ? "Probe" : "Truth";
+                QString healthStr = (pkt.healthStatus == nccs::PacketSummary::CRITICAL) ? "CRITICAL (花屏风险)" : "DAMAGED (马赛克风险)";
+                m_probeLogView->append(QString("<font color='#D13438'>[诊断自证] 帧#%1 来自 %2: %3, seq=%4</font>")
+                    .arg(pkt.videoFrameNo).arg(sourceStr).arg(healthStr).arg(pkt.rtpSeq));
+            }
+            updateGopBar();
+        }
+    });
+
+    connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t frameId, const QString& json) {
+        // 缓存后端返回的协议详情，避免重复请求
+        if (!json.isEmpty() && json != "{}") {
+            QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+            if (!doc.isNull() && doc.isObject()) {
+                if (m_tsharkDetailCache.size() > 5000) m_tsharkDetailCache.remove(m_tsharkDetailCache.firstKey());
+                m_tsharkDetailCache.insert(frameId, doc.object());
+            }
+        }
+        if (frameId == m_lastRequestedDetailFrame) renderDetailTree(frameId, json);
+    });
+
+    connect(m_probeClient, &ProbeClient::summaryReceived, this, [this](const nccs::ProbeSummary& summary) {
+        onProbeSummaryReceived(summary);
+    });
+
     if (m_tshark) {
         disconnect(m_tshark, &TSharkProcess::packetsReceivedBatch, nullptr, nullptr);
-    }
-
-    // 2. [核心] 大一统数据流水线：TShark -> 列表 + 泳道图 + 统计
-    if (m_tshark) {
         connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, [this](const QVector<nccs::TSharkPacket>& packets) {
             if (!m_packetManager) return;
             for (const auto& pkt : packets) {
-                // A. 专家分析列表摘要
                 nccs::PacketSummary summary;
                 summary.frameNumber = m_packetManager->getNextSequence();
                 summary.timestamp = pkt.relativeTime;
-                
-                // 协议归一化
                 QString fullProto = pkt.protocol.toLower();
                 if (fullProto.contains("rtp")) summary.protocol = "RTP";
                 else if (fullProto.contains("rtcp")) summary.protocol = "RTCP";
                 else if (fullProto.contains("rtsp")) summary.protocol = "RTSP";
                 else if (fullProto.contains("sdp")) summary.protocol = "SDP";
                 else summary.protocol = pkt.protocol.split(':').last().toUpper();
-
                 summary.srcIp = pkt.source;
                 summary.dstIp = pkt.destination;
                 summary.length = pkt.length;
                 summary.info = pkt.info;
 
-                // B. [关键] SPS/PPS 自动识别与统计对齐
+                // Shadow Signal Upgrade: 传递 TShark RTP 诊断数据
+                // 这是本地 RTP 层真值，不依赖后端 Probe
                 if (pkt.hasRtp) {
-                    NALUInfo nalu;
-                    nalu.timestampMs = static_cast<qint64>(pkt.relativeTime * 1000);
-                    nalu.size = pkt.length;
-                    
-                    int typeVal = 0;
-                    if (pkt.rawDetails.contains("h264_h264_nal_unit_type")) {
-                        typeVal = pkt.rawDetails.value("h264_h264_nal_unit_type").toVariant().toInt();
-                    } else if (pkt.info.contains("SPS")) {
-                        typeVal = 7;
-                    } else if (pkt.info.contains("PPS")) {
-                        typeVal = 8;
+                    summary.rtpSeq = static_cast<uint16_t>(pkt.rtpSeq);
+                    summary.truthSource = nccs::PacketSummary::TSHARK;
+                    if (pkt.isLoss) {
+                        summary.healthStatus = nccs::PacketSummary::CRITICAL;
+                        summary.hasSeqGap = true;
+                        summary.lossCount = 1;
+                    } else if (pkt.isDisorder) {
+                        summary.healthStatus = nccs::PacketSummary::DAMAGED;
+                        summary.hasSeqGap = true;
                     }
-
-                    if (typeVal == 7) nalu.type = NALUType::SPS;
-                    else if (typeVal == 8) nalu.type = NALUType::PPS;
-                    else if (typeVal == 5) nalu.type = NALUType::IDR;
-                    else nalu.type = NALUType::Slice;
-
-                    onNaluCaptured(nalu); // 物理驱动泳道图和统计
+                    // 诊断日志：前 10 个 RTP 包
+                    static int s_tsharkRtpLogCount = 0;
+                    if (++s_tsharkRtpLogCount <= 10) {
+                        qDebug() << "[TShark→Shadow] seq=" << pkt.rtpSeq
+                                 << "isLoss=" << pkt.isLoss << "isDisorder=" << pkt.isDisorder
+                                 << "=> health=" << summary.healthStatus;
+                    }
                 }
 
-                // C. 详情缓存
+                // TShark 包的 videoFrameNo 映射 (与 Probe 相同逻辑)
+                if (summary.videoFrameNo == 0 && !m_gopHistory.isEmpty()) {
+                    for (int i = m_gopHistory.size() - 1; i >= 0; --i) {
+                        if (m_gopHistory[i].timestampMs / 1000.0 <= summary.timestamp + 0.1) {
+                            summary.videoFrameNo = m_gopHistory[i].videoFrameNo;
+                            break;
+                        }
+                    }
+                }
+
                 if (m_tsharkDetailCache.size() > 5000) m_tsharkDetailCache.remove(m_tsharkDetailCache.firstKey());
                 m_tsharkDetailCache.insert(summary.frameNumber, pkt.rawDetails);
-
                 m_packetManager->addPacket(summary);
                 m_discoveredProtocols.insert(summary.protocol);
+
+                // TShark 发现丢包/乱序 → 触发 GOP Bar 重绘
+                if (summary.healthStatus != nccs::PacketSummary::HEALTHY) {
+                    if (m_probeLogView) {
+                        QString healthStr = (summary.healthStatus == nccs::PacketSummary::CRITICAL) ? "CRITICAL (丢包)" : "DAMAGED (乱序)";
+                        m_probeLogView->append(QString("<font color='#E67E22'>[诊断自证] 帧#%1 来自 TShark: %2, seq=%3</font>")
+                            .arg(summary.videoFrameNo).arg(healthStr).arg(summary.rtpSeq));
+                    }
+                    updateGopBar();
+                }
             }
         });
     }
 
-    // 处理影子信号 (由 AnalyzerThread 模拟 Hendrick 数据，当后端断开或超时时触发)
     connect(m_analyzer, &RTSPAnalyzerThread::shadowPacketReceived, this, [this](nccs::PacketSummary pkt) {
         if (m_packetManager) {
-            // 影子信号强制重新编号
             pkt.frameNumber = m_packetManager->getNextSequence();
-            
-            // --- [接续逻辑] 确保时间轴连续 ---
             qint64 now = QDateTime::currentMSecsSinceEpoch();
             if (m_lastRealPacketTimestamp > 0.001) {
-                // 接续最后一个真实包的时间戳 + 自那以后的偏移
                 double offset = static_cast<double>(now - m_lastBackendDataTime) / 1000.0;
                 pkt.timestamp = m_lastRealPacketTimestamp + offset;
             } else {
                 pkt.timestamp = static_cast<double>(now - m_sessionStartTimeMs) / 1000.0;
             }
-            // -------------------------------
-            
+
+            if (pkt.healthStatus != nccs::PacketSummary::HEALTHY && m_probeLogView) {
+                 QString healthStr = (pkt.healthStatus == nccs::PacketSummary::CRITICAL) ? "CRITICAL (解码/合规异常)" : "DAMAGED (到达抖动/解码警告)";
+                 m_probeLogView->append(QString("<font color='#8E8E93'>[诊断自证] 帧#%1 来自 Shadow: %2, seq=%3</font>")
+                    .arg(pkt.videoFrameNo).arg(healthStr).arg(pkt.rtpSeq));
+            }
+
             m_packetManager->addPacket(pkt);
         }
     });
-
-    // 3. 探针数据连接 (如有)
-    if (m_probeClient) {
-        connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](nccs::PacketSummary pkt) {
-            if (m_packetManager) {
-                // 如果是后端推送的包，已经带了序号归一化逻辑，但为了安全这里可以再次确认
-                if (pkt.frameNumber == 0) pkt.frameNumber = m_packetManager->getNextSequence();
-                
-                // 记录最后一次真实数据的时间，用于影子信号接续
-                m_lastRealPacketTimestamp = pkt.timestamp;
-                m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
-                
-                m_packetManager->addPacket(pkt);
-                m_discoveredProtocols.insert(pkt.protocol);
-            }
-        });
-        connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t frameId, const QString& json) {
-            if (frameId == m_lastRequestedDetailFrame) renderDetailTree(frameId, json);
-        });
-        connect(m_probeClient, &ProbeClient::summaryReceived, this, [this](const nccs::ProbeSummary& summary) {
-            onProbeSummaryReceived(summary);
-        });
-    }
 }
 
 void RTSPAnalysisPage::onProbeSummaryReceived(const nccs::ProbeSummary& summary)
 {
-    // KPI 标签更新 (物理真值)
     if (m_ppsValLabel)     m_ppsValLabel->setText(QString::number(summary.pps, 'f', 0));
     if (m_bitrateValLabel) m_bitrateValLabel->setText(QString::number(summary.bitrateKbps, 'f', 1));
     if (m_lossValLabel)    m_lossValLabel->setText(QString::number(summary.packetLossRate, 'f', 2));
     if (m_jitterValLabel)  m_jitterValLabel->setText(QString::number(summary.jitterMs, 'f', 2));
 
-    // 更新状态栏
-    QString qosStatus = QString("探针真值 | 码率: %1 Kbps | 丢包: %2% | 抖动: %3ms")
-        .arg(QString::number(summary.bitrateKbps, 'f', 1))
-        .arg(QString::number(summary.packetLossRate, 'f', 2))
-        .arg(QString::number(summary.jitterMs, 'f', 1));
-    if (m_statusLabel) m_statusLabel->setText(qosStatus);
-
-    // 更新图表 (物理对齐)
-    static qint64 startTime = QDateTime::currentMSecsSinceEpoch();
-    double currentTime = (QDateTime::currentMSecsSinceEpoch() - startTime) / 1000.0;
-    
-    if (m_lossGraph) m_lossGraph->addData(currentTime, summary.packetLossRate);
-    if (m_bitrateGraph) m_bitrateGraph->addData(currentTime, summary.bitrateKbps);
-    if (m_jitterGraph) m_jitterGraph->addData(currentTime, summary.jitterMs);
-    
-    // Update De-jitter Water Level
-    if (m_jitterWaterLevel) m_jitterWaterLevel->updateLevel(summary.jitterMs);
-
-    // [NEW] Feed Backend Truth into Scoring Engine (m_qosSamples)
-    RTPStats backendSample;
-    backendSample.totalPackets = summary.pps; // Use PPS as approximation if total is missing
-    backendSample.bitrateKbps = summary.bitrateKbps;
-    backendSample.lostPackets = static_cast<quint64>(summary.packetLossRate * 100); // Inverse approximation
-    backendSample.jitterMs = summary.jitterMs;
-    backendSample.lastNTPTimestampMs = QDateTime::currentMSecsSinceEpoch();
-    
-    m_qosSamples.append(backendSample);
-    if (m_qosSamples.size() > 100) m_qosSamples.removeFirst();
-
-    // 标记后端数据已到达
     m_useBackendTruth = true;
-    m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
-}
-
-void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
 {
     if (connected) {
         m_probeConnectionStatus->setText("已连接");
         m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #32D74B;");
-        m_probeLogView->append("[SYS] Probe 连接成功，正在订阅深度诊断...");
         
+        // --- 核心修复：连接成功后重新检查环境 ---
+        // 后端提权启动需要时间，连接成功说明后端已就绪，此时重新检查权限状态
+        updateEnvironmentStatus(); 
+
         if (m_probeClient) {
             m_probeClient->sendSubscribeDiagnosis();
-            
-            // If already analyzing, auto-trigger START_CAPTURE so probe begins capturing
             if (m_isAnalyzing && m_urlInput && !m_urlInput->text().isEmpty()) {
-                QString url = m_urlInput->text();
-                m_probeClient->sendStartCapture(url);
-                m_probeLogView->append(QString("[AUTO] 已自动触发探针抓包: %1").arg(url));
+                m_probeClient->sendStartCapture(m_urlInput->text());
             }
         }
     } else {
-        m_probeConnectionStatus->setText("连接中断 (自动重连中)");
+        m_probeConnectionStatus->setText("连接中断");
         m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #FF9500;");
-        
-        // [IMPORTANT] Reset backend truth flags on disconnect to prevent stale "TIMEOUT" warnings
         m_useBackendTruth = false;
-        m_lastBackendDataTime = 0;
-        
-        if (!m_shouldBeConnected) {
-            m_probeConnectionStatus->setText("未连接");
-            m_probeConnectionStatus->setStyleSheet("font-size: 14px; font-weight: 600; color: #86868B;");
-        }
     }
 }
 
@@ -962,21 +962,27 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
     qDebug() << "[RTSPAnalysisPage] Proceeding with play for:" << url << "on" << selectedIface;
     m_signalingTable->setRowCount(0);
     m_sdpTranslationText->clear();
+    m_lastSdpInfo = SDPInfo();
     m_statusLabel->setText(QString("Connecting to: %1").arg(url));
 
     // Start analysis
     m_analyzer->startAnalysis(url);
 
     // [NEW] Dynamic RTP Port Discovery & TShark Injection
-    // Gate Control: 仅对抓包功能做环境检查，不影响视频播放
+    // Gate Control: 仅对前端本地抓包做环境检查，不影响视频播放
+    // 重要：当 Probe 联动开启时，抓包由后端（管理员权限）执行，前端无需管理员权限
+    // 使用 m_shouldBeConnected 而非 isConnected()，避免后端启动中的时序问题
     auto envStatus = EnvironmentChecker::checkAll();
-    bool captureReady = envStatus.isAdmin && envStatus.tsharkAvailable && envStatus.npcapAvailable;
+    bool probeCaptureActive = m_shouldBeConnected;
+    bool captureReady = probeCaptureActive || (envStatus.isAdmin && envStatus.tsharkAvailable && envStatus.npcapAvailable);
     if (!captureReady && m_probeLogView) {
         QStringList gateWarnings;
         if (!envStatus.isAdmin) gateWarnings << "非管理员权限";
         if (!envStatus.tsharkAvailable) gateWarnings << "TShark 未安装";
         if (!envStatus.npcapAvailable) gateWarnings << "Npcap 未安装";
         m_probeLogView->append(QString("[SYS] 抓包环境不完整（%1），视频播放正常但深度抓包不可用").arg(gateWarnings.join("、")));
+    } else if (probeCaptureActive && m_probeLogView) {
+        m_probeLogView->append("[SYS] 后端 Probe 已接管抓包（管理员权限），深度诊断可用");
     }
 
     int targetRtpPort = 0;
@@ -3432,8 +3438,71 @@ void RTSPAnalysisPage::applyModernStyle()
 
 void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
 {
-    updateSDPTranslation(sdpInfo);
-    m_lastSdpInfo = sdpInfo;
+    // Shadow Signal Upgrade: 合并而非覆盖
+    // 两个 SDP 源: Analyzer(简陋,无fmtp) vs Player(丰富,有profileLevelId/sprop)
+    // 保留更丰富的数据，避免简陋 SDP 覆盖掉完整 SDP
+    auto makeTrackKey = [](const SDPMediaDesc& m) -> QString {
+        if (!m.controlUrl.isEmpty()) return QString("control:%1").arg(m.controlUrl);
+        return QString("%1|pt=%2|%3|%4")
+            .arg(m.mediaType)
+            .arg(m.payloadType)
+            .arg(m.codec)
+            .arg(m.clockRate);
+    };
+
+    auto isRich = [](const SDPMediaDesc& m) -> bool {
+        if (!m.profileLevelId.isEmpty()) return true;
+        if (!m.spropParameterSets.isEmpty()) return true;
+        if (m.attributes.contains("sprop-vps") && !m.attributes.value("sprop-vps").isEmpty()) return true;
+        if (m.attributes.contains("sprop-sps") && !m.attributes.value("sprop-sps").isEmpty()) return true;
+        if (m.attributes.contains("sprop-pps") && !m.attributes.value("sprop-pps").isEmpty()) return true;
+        return false;
+    };
+
+    SDPInfo merged = m_lastSdpInfo.mediaStreams.isEmpty() ? sdpInfo : m_lastSdpInfo;
+    QMap<QString, int> keyToIndex;
+    for (int i = 0; i < merged.mediaStreams.size(); ++i) {
+        keyToIndex[makeTrackKey(merged.mediaStreams[i])] = i;
+    }
+
+    for (const auto& newMedia : sdpInfo.mediaStreams) {
+        const QString key = makeTrackKey(newMedia);
+        if (!keyToIndex.contains(key)) {
+            merged.mediaStreams.push_back(newMedia);
+            keyToIndex[key] = merged.mediaStreams.size() - 1;
+            continue;
+        }
+
+        auto& dst = merged.mediaStreams[keyToIndex.value(key)];
+        const bool newIsRich = isRich(newMedia);
+        const bool dstIsRich = isRich(dst);
+
+        if (dst.mediaType.isEmpty() && !newMedia.mediaType.isEmpty()) dst.mediaType = newMedia.mediaType;
+        if (dst.port == 0 && newMedia.port != 0) dst.port = newMedia.port;
+        if (dst.transport.isEmpty() && !newMedia.transport.isEmpty()) dst.transport = newMedia.transport;
+        if (dst.payloadType == 0 && newMedia.payloadType != 0) dst.payloadType = newMedia.payloadType;
+        if (dst.codec.isEmpty() && !newMedia.codec.isEmpty()) dst.codec = newMedia.codec;
+        if (dst.clockRate == 0 && newMedia.clockRate != 0) dst.clockRate = newMedia.clockRate;
+        if (dst.controlUrl.isEmpty() && !newMedia.controlUrl.isEmpty()) dst.controlUrl = newMedia.controlUrl;
+
+        if (dst.profileLevelId.isEmpty() || (newIsRich && !dstIsRich)) {
+            if (!newMedia.profileLevelId.isEmpty()) dst.profileLevelId = newMedia.profileLevelId;
+        }
+        if (dst.spropParameterSets.isEmpty() || (newIsRich && !dstIsRich)) {
+            if (!newMedia.spropParameterSets.isEmpty()) dst.spropParameterSets = newMedia.spropParameterSets;
+        }
+
+        if (!newMedia.attributes.isEmpty()) {
+            for (auto it = newMedia.attributes.constBegin(); it != newMedia.attributes.constEnd(); ++it) {
+                if (!dst.attributes.contains(it.key()) || dst.attributes.value(it.key()).isEmpty() || (newIsRich && !dstIsRich)) {
+                    dst.attributes[it.key()] = it.value();
+                }
+            }
+        }
+    }
+
+    updateSDPTranslation(merged);
+    m_lastSdpInfo = merged;
 }
 
 // ============================================================================
@@ -3541,27 +3610,47 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
                 painter.fillRect(ribbonRect, QColor("#F2F2F7")); // 浅灰色底
 
                 if (page && page->packetManager()) {
-                    // --- 增加：鲜活度检测 (解决卡顿不标红问题) ---
-                    // 使用现有会话字段：m_useBackendTruth + m_lastBackendDataTime
+                    // --- Shadow Signal Upgrade: 三色诊断 Ribbon ---
+                    // 基于 PacketSummary::Health 字段：HEALTHY / DAMAGED / CRITICAL
+                    // 不再显示 "SHADOW" 标签，改用颜色传达诊断结论
+
+                    // 鲜活度检测 (保留断流超时检测)
                     const qint64 now = QDateTime::currentMSecsSinceEpoch();
                     const bool backendConnected = page->m_probeClient && page->m_probeClient->isConnected();
-                    const bool usingShadow = !page->m_useBackendTruth || !backendConnected;
                     const bool dataTimeout = page->m_useBackendTruth && backendConnected
                         && (page->m_lastBackendDataTime > 0)
                         && ((now - page->m_lastBackendDataTime) > 3000);
 
-                    QVector<int> health = page->packetManager()->getFrameHealthMap(nalu.videoFrameNo);
-                    int loss = 0;
-                    int disorder = 0;
-                    for (int s : health) {
-                        if (s == 1) loss++;
-                        else if (s == 2) disorder++;
+                    // 优先使用 Shadow Signal 的 Health 状态
+                    auto frameHealth = page->packetManager()->getFrameHealthStatus(nalu.videoFrameNo);
+                    uint16_t frameLoss = page->packetManager()->getFrameLossCount(nalu.videoFrameNo);
+
+                    // 诊断日志：每 50 帧记录一次
+                    static int s_gopBarDiagCount = 0;
+                    if (++s_gopBarDiagCount % 50 == 1) {
+                        qDebug() << "[GopBar] frameNo=" << nalu.videoFrameNo
+                                 << "type=" << nalu.typeName << "key=" << nalu.isKeyFrame
+                                 << "health=" << frameHealth << "loss=" << frameLoss;
                     }
 
-                    if (loss > 0 || dataTimeout) {
-                        // 1. 严重态：丢包或断流 (红色)
-                        painter.fillRect(ribbonRect, QColor("#FF3B30"));
-                        painter.setBrush(QColor("#FF3B30"));
+                    // 兼容：如果 Probe 数据存在且更新，也检查 legacy health map
+                    QVector<int> legacyHealth = page->packetManager()->getFrameHealthMap(nalu.videoFrameNo);
+                    int probeLoss = 0;
+                    int probeDisorder = 0;
+                    for (int s : legacyHealth) {
+                        if (s == 1) probeLoss++;
+                        else if (s == 2) probeDisorder++;
+                    }
+                    // Probe 数据可以升级诊断级别
+                    if (probeLoss > 0 && frameHealth == PacketSummary::HEALTHY) {
+                        frameHealth = (nalu.type == NALUType::IDR) ? PacketSummary::CRITICAL : PacketSummary::DAMAGED;
+                    }
+                    if (probeLoss > 0) frameLoss = qMax(frameLoss, static_cast<uint16_t>(probeLoss));
+
+                    if (frameHealth == PacketSummary::CRITICAL || dataTimeout) {
+                        // 大红色 (#DC3545): 受损 IDR / 断流 -> 必然花屏
+                        painter.fillRect(ribbonRect, QColor("#DC3545"));
+                        painter.setBrush(QColor("#DC3545"));
                         QPolygonF tri;
                         tri << QPointF(drawX + drawW/2, ribbonY - 6)
                             << QPointF(drawX + drawW/2 - 5, ribbonY)
@@ -3571,12 +3660,13 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
                         if (drawW > 35) {
                             painter.setPen(Qt::white);
                             painter.setFont(QFont("Segoe UI", 8, QFont::Bold));
-                            painter.drawText(ribbonRect, Qt::AlignCenter, dataTimeout ? "TIMEOUT" : QString("L:%1").arg(loss));
+                            painter.drawText(ribbonRect, Qt::AlignCenter,
+                                dataTimeout ? "TIMEOUT" : QString("L:%1").arg(frameLoss));
                         }
-                    } else if (disorder > 0 || usingShadow) {
-                        // 2. 警戒态：乱序或影子信号 (橙黄色)
-                        painter.fillRect(ribbonRect, QColor("#FFCC00"));
-                        painter.setBrush(QColor("#FFCC00"));
+                    } else if (frameHealth == PacketSummary::DAMAGED) {
+                        // 橙黄色 (#FD7E14): 受损 P 帧 -> 马赛克/残影警告
+                        painter.fillRect(ribbonRect, QColor("#FD7E14"));
+                        painter.setBrush(QColor("#FD7E14"));
 
                         QPolygonF tri;
                         tri << QPointF(drawX + drawW/2, ribbonY - 6)
@@ -3585,26 +3675,29 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
                         painter.drawPolygon(tri);
 
                         if (drawW > 50) {
-                            painter.setPen(Qt::black);
+                            painter.setPen(Qt::white);
                             painter.setFont(QFont("Segoe UI", 7, QFont::Bold));
-                            painter.drawText(ribbonRect, Qt::AlignCenter, usingShadow ? "SHADOW" : "DISORDER");
+                            painter.drawText(ribbonRect, Qt::AlignCenter,
+                                frameLoss > 0 ? QString("L:%1").arg(frameLoss) : "DAMAGED");
                         } else if (drawW > 25) {
-                            painter.setPen(Qt::black);
+                            painter.setPen(Qt::white);
                             painter.setFont(QFont("Segoe UI", 7, QFont::Bold));
-                            painter.drawText(ribbonRect, Qt::AlignCenter, usingShadow ? "S" : "D!");
+                            painter.drawText(ribbonRect, Qt::AlignCenter, "D!");
                         }
                     } else {
-                        // 3. 健康态 (绿色)
-                        painter.fillRect(ribbonRect, QColor("#34C759"));
+                        // 绿色: 完整帧
+                        // 深绿色 (#28A745) 用于 IDR, 浅绿色 (#94D3A2) 用于 P 帧
+                        QColor greenColor = (nalu.type == NALUType::IDR) ? QColor("#28A745") : QColor("#94D3A2");
+                        painter.fillRect(ribbonRect, greenColor);
 
                         if (drawW > 50) {
                             painter.setPen(Qt::white);
                             painter.setFont(QFont("Segoe UI", 7, QFont::Bold));
-                            painter.drawText(ribbonRect, Qt::AlignCenter, "HEALTHY");
+                            painter.drawText(ribbonRect, Qt::AlignCenter, "OK");
                         } else if (drawW > 25) {
                             painter.setPen(Qt::white);
                             painter.setFont(QFont("Segoe UI", 7, QFont::Bold));
-                            painter.drawText(ribbonRect, Qt::AlignCenter, "OK");
+                            painter.drawText(ribbonRect, Qt::AlignCenter, "✓");
                         }
                     }
                 }

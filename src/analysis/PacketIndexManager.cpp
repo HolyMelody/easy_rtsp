@@ -24,6 +24,24 @@ void PacketIndexManager::addPacket(PacketSummary& packet)
     // Sprint 4: 自动建立 Frame -> Packets 映射
     if (packet.videoFrameNo > 0) {
         m_frameToPackets[packet.videoFrameNo].append(packet.frameNumber);
+
+        // Shadow Signal Upgrade: aggregated per-frame diagnostics (monotonic upgrade)
+        auto& diag = m_frameDiag[packet.videoFrameNo];
+        // Truth source only upgrades
+        if (packet.truthSource > diag.truthSource) {
+            diag.truthSource = packet.truthSource;
+        }
+        // Loss count only accumulates/increases
+        if (packet.lossCount > 0) {
+            uint32_t sum = static_cast<uint32_t>(diag.lossCount) + static_cast<uint32_t>(packet.lossCount);
+            diag.lossCount = static_cast<uint16_t>(qMin<uint32_t>(sum, 0xFFFF));
+        }
+        // Health only worsens
+        if (packet.healthStatus == PacketSummary::CRITICAL) {
+            diag.health = PacketSummary::CRITICAL;
+        } else if (packet.healthStatus == PacketSummary::DAMAGED && diag.health == PacketSummary::HEALTHY) {
+            diag.health = PacketSummary::DAMAGED;
+        }
     }
     
     if (m_packets.size() >= m_capacity) {
@@ -35,6 +53,7 @@ void PacketIndexManager::addPacket(PacketSummary& packet)
             m_frameToPackets[removedFrame].removeAll(removedId);
             if (m_frameToPackets[removedFrame].isEmpty()) {
                 m_frameToPackets.erase(removedFrame);
+                m_frameDiag.erase(removedFrame);
             }
         }
         
@@ -62,11 +81,51 @@ QList<uint64_t> PacketIndexManager::getPacketsForFrame(uint64_t videoFrameNo) co
     return QList<uint64_t>();
 }
 
+QVector<int> PacketIndexManager::getFrameHealthMap(uint64_t videoFrameNo) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    QVector<int> healthMap;
+    
+    auto itMapping = m_frameToPackets.find(videoFrameNo);
+    if (itMapping == m_frameToPackets.end()) return healthMap;
+
+    const QList<uint64_t>& packetIds = itMapping->second;
+    for (uint64_t id : packetIds) {
+        // 二分查找报文详情
+        auto itPkt = std::lower_bound(m_packets.begin(), m_packets.end(), id, 
+            [](const PacketSummary& a, uint64_t id) {
+                return a.frameNumber < id;
+            });
+        
+        if (itPkt != m_packets.end() && itPkt->frameNumber == id) {
+            healthMap.append(itPkt->status);
+        }
+    }
+    return healthMap;
+}
+
+PacketSummary::Health PacketIndexManager::getFrameHealthStatus(uint64_t videoFrameNo) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    auto it = m_frameDiag.find(videoFrameNo);
+    if (it == m_frameDiag.end()) return PacketSummary::HEALTHY;
+    return it->second.health;
+}
+
+uint16_t PacketIndexManager::getFrameLossCount(uint64_t videoFrameNo) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    auto it = m_frameDiag.find(videoFrameNo);
+    if (it == m_frameDiag.end()) return 0;
+    return it->second.lossCount;
+}
+
 void PacketIndexManager::clear()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_packets.clear();
     m_frameToPackets.clear();
+    m_frameDiag.clear();
     m_globalSequence = 0;
     emit bufferCleared();
 }

@@ -267,14 +267,54 @@ struct PacketSummary {
     uint8_t status = 0; 
     uint16_t rtpSeq = 0;
     uint64_t videoFrameNo = 0; // For GOP mapping
+
+    // --- Shadow Signal Upgrade: RTP Layer Diagnostics ---
+    bool     hasSeqGap = false;    // RTP seq gap detected (packet loss)
+    uint16_t lossCount = 0;       // Number of lost packets in gap
+
+    // --- [新增] NALU/帧完整性 ---
+    uint8_t  naluType = 0;         // 1=P, 5=IDR, 7=SPS, 8=PPS
+    bool     isKeyframe = false;   // 是否关键帧
+    bool     fuStart = false;      // FU-A 开始位
+    bool     fuEnd = false;        // FU-A 结束位
+    bool     isComplete = true;    // 逻辑判定：S...E 是否齐全
+
+    // --- [新增] 健康状态评价 ---
+    enum Health { HEALTHY, DAMAGED, CRITICAL };
+    Health   healthStatus = HEALTHY;
+
+    // --- [新增] 真值来源 (用于单调升级/避免回退) ---
+    enum TruthSource { NONE = 0, SHADOW = 1, TSHARK = 2, PROBE = 3 };
+    TruthSource truthSource = NONE;
 };
 
 inline QDataStream& operator<<(QDataStream& out, const PacketSummary& s) {
-    out << s.frameNumber << s.timestamp << s.srcIp << s.dstIp << s.protocol << s.length << s.info << s.status << s.rtpSeq << s.videoFrameNo;
+    out << s.frameNumber << s.timestamp << s.srcIp << s.dstIp << s.protocol << s.length << s.info
+        << s.status << s.rtpSeq << s.videoFrameNo
+        << s.hasSeqGap << s.lossCount
+        << s.naluType << s.isKeyframe << s.fuStart << s.fuEnd
+        << s.isComplete << static_cast<qint32>(s.healthStatus)
+        << static_cast<qint32>(s.truthSource);
     return out;
 }
 inline QDataStream& operator>>(QDataStream& in, PacketSummary& s) {
-    in >> s.frameNumber >> s.timestamp >> s.srcIp >> s.dstIp >> s.protocol >> s.length >> s.info >> s.status >> s.rtpSeq >> s.videoFrameNo;
+    in >> s.frameNumber >> s.timestamp >> s.srcIp >> s.dstIp >> s.protocol >> s.length >> s.info
+       >> s.status >> s.rtpSeq >> s.videoFrameNo;
+    // Backward-compatible: new fields may be absent from older senders
+    if (!in.atEnd()) {
+        in >> s.hasSeqGap >> s.lossCount
+           >> s.naluType >> s.isKeyframe >> s.fuStart >> s.fuEnd
+           >> s.isComplete;
+        qint32 hs = 0;
+        in >> hs;
+        s.healthStatus = static_cast<PacketSummary::Health>(hs);
+
+        if (!in.atEnd()) {
+            qint32 ts = 0;
+            in >> ts;
+            s.truthSource = static_cast<PacketSummary::TruthSource>(ts);
+        }
+    }
     return in;
 }
 

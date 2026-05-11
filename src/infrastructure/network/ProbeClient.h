@@ -52,6 +52,7 @@ private slots:
 
 private:
     void processIncomingData();
+    void processMessage(ProbeMessageType type, const QByteArray& payload);
     
     QTcpSocket* m_socket;
     QTimer* m_heartbeatTimer;

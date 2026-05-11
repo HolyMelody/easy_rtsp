@@ -191,6 +191,24 @@ private:
     bool m_hasSeenVps{false};
     qint64 m_lastValidPts{-1};
 
+    // [FIX] Former static locals → member vars, reset on new session
+    qint64 m_lastTimingPts{-1};
+    double m_ptsJitterAvgInterval{0.0};
+    double m_ptsJitterM2{0.0};
+    int m_ptsJitterCount{0};
+    qint64 m_lastArrivalTime{0};
+    double m_avgArrivalInterval{33.3};
+    bool m_arrivalIntervalValid{false};
+    int m_arrivalFrameCount{0};
+    uint32_t m_lastLostPackets{0};
+
+    // Shadow Signal Upgrade: FU-A state tracking & frame diagnostics
+    uint64_t m_videoFrameCounter{0};     // Monotonic video frame number
+    bool m_fuInProgress{false};          // Currently in FU-A fragmentation
+    NALUType m_fuCurrentType{NALUType::Unknown}; // Type of current FU-A
+    bool m_currentFrameHadStart{false};  // Current logical frame had FU-A Start
+    bool m_currentFrameHadEnd{false};    // Current logical frame had FU-A End
+
     // RTCP state
     uint32_t m_lastRTCPNTPSeconds;
     uint32_t m_lastRTCPNTPFraction;
@@ -198,6 +216,7 @@ private:
     
     // FFmpeg log interception
     QByteArray m_logBuffer;
+    std::atomic<bool> m_ffmpegDecodeError{false}; // Set by FFmpeg log callback on decode error
     bool m_waitingForSdpBody = false;  // true after DESCRIBE response headers, waiting for SDP: log entry
     bool m_inRtspMessage = false;      // true while accumulating RTSP message lines
     QByteArray m_currentRtspMessage;   // reassembly buffer for current RTSP message

@@ -31,7 +31,7 @@ private:
         uint32_t lastSeq = 0;
         bool initialized = false;
     };
-    QMap<uint32_t, RtpState> m_rtpStates;
+    QMap<quint64, RtpState> m_rtpStates;
 };
 
 } // namespace nccs
