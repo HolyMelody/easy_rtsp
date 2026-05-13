@@ -3,6 +3,8 @@
 #include <QDebug>
 #include <QIcon>
 
+#include "ui/qt/PacketDetailPresenter.h"
+
 namespace nccs {
 
 uint64_t s_lastSelectedFrameForInfo = 0;
@@ -39,6 +41,12 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 
     setupUi();
     applyModernStyle();
+
+    m_packetDetailPresenter = new PacketDetailPresenter(this);
+    if (m_packetDetailPresenter) {
+        m_packetDetailPresenter->attachViews(m_protocolTree, m_hexView, m_probeLogView);
+        m_packetDetailPresenter->setProbeClient(m_probeClient);
+    }
 
     if (m_expertModel) {
         m_expertModel->setManager(m_packetManager);
@@ -104,10 +112,10 @@ RTSPAnalysisPage::~RTSPAnalysisPage()
 
     if (m_analyzer) {
         m_analyzer->stopAnalysis();
-        if (!m_analyzer->wait(2000)) {
+        if (!m_analyzer->wait(5000)) {
             qDebug() << "[RTSPAnalysisPage] Analyzer thread wait timeout, terminating...";
             m_analyzer->terminate();
-            m_analyzer->wait();
+            m_analyzer->wait(2000);
         }
     }
 
@@ -138,6 +146,7 @@ RTSPAnalysisPage::~RTSPAnalysisPage()
     m_transportScorer = nullptr;
     delete m_codecScorer;
     m_codecScorer = nullptr;
+    m_packetDetailPresenter = nullptr;
 
     qDebug() << "[RTSPAnalysisPage] Destructor complete";
 }

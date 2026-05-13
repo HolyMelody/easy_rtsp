@@ -57,6 +57,7 @@ class QTextEdit;
 namespace nccs {
 
 struct TSharkPacket;
+class PacketDetailPresenter;
 class VideoRenderWidget;
 class SDPParser;
 class SDPTranslator;
@@ -160,7 +161,6 @@ private:
     void exportDashboardMarkdown();
     void enterSilentMode();
     void exitSilentMode();
-    void renderDetailTree(uint64_t frameId, const QString& json);
     // `generateMermaidScript` 已提取到 analysis/MermaidGenerator.h
     int getTabIndexByPriority(int priority);
     void generateDemoData();
@@ -308,11 +308,11 @@ private:
     QVector<RTPStats> m_qosSamples;
     QSet<QString> m_historicalDeductionKeys;
     QMap<QString, QString> m_historicalDeductionDetails;
-    QMap<uint64_t, QJsonObject> m_tsharkDetailCache;
     QMap<uint64_t, uint64_t> m_uiFrameToBackendFrame;
     QSet<QString> m_discoveredProtocols;
     QString m_signalingShadowLog;
     QVector<QString> m_anomalySnapshots;
+    PacketDetailPresenter* m_packetDetailPresenter = nullptr;
 
     // GOP Metrics
     int m_gopIdrCount = 0;
@@ -343,7 +343,6 @@ private:
     QElapsedTimer m_batchElapsedTimer;
     qint64 m_logFilePos = 0;
     int m_targetBatchInterval = 200;
-    uint64_t m_lastRequestedDetailFrame = 0;
 
     struct TabInfo {
         QWidget* widget;

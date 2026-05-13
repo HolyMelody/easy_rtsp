@@ -4,7 +4,6 @@
 #include <QFile>
 #include <QHeaderView>
 #include <QItemSelectionModel>
-#include <QJsonDocument>
 #include <QRegularExpression>
 #include <QTextCursor>
 #include <QTextStream>
@@ -12,6 +11,7 @@
 
 #include "ModernMessageDialog.h"
 #include "analysis/TabVisibilityUpdater.h"
+#include "ui/qt/PacketDetailPresenter.h"
 
 namespace nccs {
 
@@ -64,14 +64,6 @@ PacketSummary makeSummaryFromTSharkPacket(const TSharkPacket& packet, uint64_t u
         summary.videoFrameNo = uiFrameNumber;
     }
     return summary;
-}
-
-void cacheDetailObject(QMap<uint64_t, QJsonObject>& cache, uint64_t frameNumber, const QJsonObject& detail)
-{
-    if (cache.size() > 5000) {
-        cache.remove(cache.firstKey());
-    }
-    cache.insert(frameNumber, detail);
 }
 
 } // namespace
@@ -129,7 +121,10 @@ void RTSPAnalysisPage::setupConnections()
 
     if (m_analyzer) {
         connect(m_analyzer, &RTSPAnalyzerThread::shadowPacketReceived, this, [this](PacketSummary packet) {
-            if (!m_packetManager) {
+            const bool probeLinked = m_probeClient && m_probeClient->isConnected() &&
+                m_probeLinkageToggle && m_probeLinkageToggle->isChecked();
+            const bool realCaptureActive = (m_tshark && m_tshark->isRunning()) || m_useBackendTruth || probeLinked;
+            if (!m_packetManager || realCaptureActive || m_isShuttingDown) {
                 return;
             }
 
@@ -150,9 +145,12 @@ void RTSPAnalysisPage::setupConnections()
         });
 
         connect(m_tshark, &TSharkProcess::packetReceived, this, [this](const TSharkPacket& packet) {
-            cacheDetailObject(m_tsharkDetailCache,
-                              static_cast<uint64_t>(qMax(0, packet.frameNumber)),
-                              packet.rawDetails);
+            if (!m_packetDetailPresenter) {
+                return;
+            }
+            m_packetDetailPresenter->cacheFromLocalCaptureBackendId(
+                static_cast<uint64_t>(qMax(0, packet.frameNumber)),
+                packet.rawDetails);
         });
 
         connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, [this](const QVector<TSharkPacket>& packets) {
@@ -165,12 +163,16 @@ void RTSPAnalysisPage::setupConnections()
                 PacketSummary summary = makeSummaryFromTSharkPacket(packet, uiFrameNumber);
                 m_uiFrameToBackendFrame[uiFrameNumber] = uiFrameNumber;
                 if (packet.frameNumber > 0) {
-                    m_uiFrameToBackendFrame[uiFrameNumber] = uiFrameNumber;
-                    cacheDetailObject(m_tsharkDetailCache,
-                                      static_cast<uint64_t>(packet.frameNumber),
-                                      packet.rawDetails);
+                    m_uiFrameToBackendFrame[uiFrameNumber] = static_cast<uint64_t>(packet.frameNumber);
+                    if (m_packetDetailPresenter) {
+                        m_packetDetailPresenter->cacheFromLocalCaptureBackendId(
+                            static_cast<uint64_t>(packet.frameNumber),
+                            packet.rawDetails);
+                    }
                 }
-                cacheDetailObject(m_tsharkDetailCache, uiFrameNumber, packet.rawDetails);
+                if (m_packetDetailPresenter) {
+                    m_packetDetailPresenter->cacheFromLocalCapture(uiFrameNumber, packet.rawDetails);
+                }
 
                 if (packet.hasRtp) {
                     NALUInfo nalu;
@@ -218,7 +220,7 @@ void RTSPAnalysisPage::setupConnections()
 
 void RTSPAnalysisPage::onExpertRowChanged(const QModelIndex& current, const QModelIndex&)
 {
-    if (!current.isValid() || !m_expertModel || !m_protocolTree || !m_hexView) {
+    if (!current.isValid() || !m_expertModel || !m_packetDetailPresenter) {
         return;
     }
 
@@ -230,42 +232,7 @@ void RTSPAnalysisPage::onExpertRowChanged(const QModelIndex& current, const QMod
 
     const uint64_t backendFrameId = m_uiFrameToBackendFrame.value(frameId, frameId);
     s_lastSelectedFrameForInfo = frameId;
-    m_protocolTree->clear();
-    m_hexView->clear();
-
-    if (m_tsharkDetailCache.contains(frameId)) {
-        m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): local capture").arg(frameId));
-        renderDetailTree(frameId, QJsonDocument(m_tsharkDetailCache.value(frameId)).toJson(QJsonDocument::Indented));
-        return;
-    }
-
-    if (backendFrameId != frameId && m_tsharkDetailCache.contains(backendFrameId)) {
-        m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): backend cache").arg(frameId));
-        renderDetailTree(frameId, QJsonDocument(m_tsharkDetailCache.value(backendFrameId)).toJson(QJsonDocument::Indented));
-        return;
-    }
-
-    m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): requesting detail...").arg(frameId));
-    m_hexView->setPlaceholderText("Loading packet data from backend...");
-    m_lastRequestedDetailFrame = backendFrameId;
-
-    if (m_probeClient && m_probeClient->isConnected()) {
-        m_probeClient->requestPacketDetail(backendFrameId);
-        QTimer::singleShot(1500, this, [this, frameId, backendFrameId]() {
-            if (!m_protocolTree) {
-                return;
-            }
-            if (m_lastRequestedDetailFrame != backendFrameId) {
-                return;
-            }
-            if (m_tsharkDetailCache.contains(frameId) || m_tsharkDetailCache.contains(backendFrameId)) {
-                return;
-            }
-            m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): probe timeout").arg(frameId));
-        });
-    } else {
-        m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): probe disconnected").arg(frameId));
-    }
+    m_packetDetailPresenter->showOrRequestDetail(frameId, backendFrameId);
 }
 
 void RTSPAnalysisPage::updateProtocolPie()
