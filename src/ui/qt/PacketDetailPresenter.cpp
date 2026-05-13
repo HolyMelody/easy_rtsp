@@ -571,7 +571,7 @@ void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t bac
 
     if (m_probeClient && m_probeClient->isConnected()) {
         m_probeClient->requestPacketDetail(requestFrame);
-        QTimer::singleShot(1500, this, [this, uiFrameId, requestFrame, summaryDetail]() {
+        QTimer::singleShot(3500, this, [this, uiFrameId, requestFrame, summaryDetail]() {
             if (!m_protocolTree || m_lastRequestedDetailFrame != requestFrame) {
                 return;
             }
@@ -591,7 +591,7 @@ void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t bac
         });
     } else {
         if (!summaryDetail.isEmpty()) {
-            m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): summary fallback; probe disconnected").arg(uiFrameId));
+            m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): summary preview; probe offline").arg(uiFrameId));
         } else {
             m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): probe disconnected").arg(uiFrameId));
         }

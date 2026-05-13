@@ -291,7 +291,7 @@ void RTSPAnalysisPage::applyModernStyle()
         }
 
         QPushButton#playButton {
-            min-width: 132px;
+            min-width: 112px;
             background: #1D4ED8;
             border: 1px solid #1D4ED8;
             color: #FFFFFF;
@@ -303,7 +303,7 @@ void RTSPAnalysisPage::applyModernStyle()
         }
 
         QPushButton#pauseButton {
-            min-width: 88px;
+            min-width: 72px;
             background: #E2E8F0;
             border: 1px solid #CBD5E1;
             color: #334155;

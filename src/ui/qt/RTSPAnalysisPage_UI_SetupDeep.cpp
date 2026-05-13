@@ -31,6 +31,8 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
 
     auto* toolBar = new QWidget(m_deepDiagnosisWidget);
     toolBar->setMinimumHeight(48);
+    toolBar->setMaximumHeight(56);
+    toolBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     toolBar->setStyleSheet(theme::deepToolbarStyle());
     auto* toolLayout = new QHBoxLayout(toolBar);
     toolLayout->setContentsMargins(15, 6, 15, 6);
@@ -40,6 +42,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     m_freezeBtn->setCheckable(true);
     m_freezeBtn->setMinimumWidth(88);
     m_freezeBtn->setMaximumWidth(120);
+    m_freezeBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_freezeBtn->setStyleSheet(theme::deepToggleButtonStyle());
 
     m_autoScrollBtn = new QPushButton("Auto Scroll", toolBar);
@@ -47,21 +50,26 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     m_autoScrollBtn->setChecked(true);
     m_autoScrollBtn->setMinimumWidth(88);
     m_autoScrollBtn->setMaximumWidth(120);
+    m_autoScrollBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_autoScrollBtn->setStyleSheet(m_freezeBtn->styleSheet());
 
     m_packetCountLabel = new QLabel("Window: 0", toolBar);
     m_packetCountLabel->setStyleSheet(theme::metricLabelStyle("#0078d4"));
     m_packetCountLabel->setMinimumWidth(92);
+    m_packetCountLabel->setMaximumWidth(130);
 
     m_totalGlobalCountLabel = new QLabel("Total: 0", toolBar);
     theme::applyMetricLabelStyle(m_totalGlobalCountLabel, "#2E7D32", "margin-left: 10px;");
     m_totalGlobalCountLabel->setMinimumWidth(88);
+    m_totalGlobalCountLabel->setMaximumWidth(130);
 
     m_batchCountdownLabel = new QLabel("Refresh: -- ms", toolBar);
     m_batchCountdownLabel->setStyleSheet(theme::refreshLabelIdleStyle());
+    m_batchCountdownLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
     auto* exportBtn = new QPushButton("Export Markdown", toolBar);
     exportBtn->setStyleSheet(theme::deepExportButtonStyle());
+    exportBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     connect(exportBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
 
     toolLayout->addWidget(m_freezeBtn);
@@ -71,9 +79,10 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     toolLayout->addWidget(m_batchCountdownLabel);
     toolLayout->addStretch();
     toolLayout->addWidget(exportBtn);
-    mainLayout->addWidget(toolBar);
+    mainLayout->addWidget(toolBar, 0);
 
     auto* mainHSplitter = new QSplitter(Qt::Horizontal, m_deepDiagnosisWidget);
+    mainHSplitter->setChildrenCollapsible(false);
 
     auto* leftWidget = new QWidget(mainHSplitter);
     auto* leftLayout = new QVBoxLayout(leftWidget);
@@ -102,6 +111,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     leftLayout->addWidget(filterBar);
 
     auto* vSplitter = new QSplitter(Qt::Vertical, leftWidget);
+    vSplitter->setChildrenCollapsible(false);
 
     m_packetTableView = new QTableView(vSplitter);
     m_packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -127,7 +137,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     vSplitter->setStretchFactor(0, 3);
     vSplitter->setStretchFactor(1, 4);
     vSplitter->setStretchFactor(2, 2);
-    leftLayout->addWidget(vSplitter);
+    leftLayout->addWidget(vSplitter, 1);
     mainHSplitter->addWidget(leftWidget);
 
     auto* rightWidget = new QWidget(mainHSplitter);
@@ -140,7 +150,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
 
     mainHSplitter->setStretchFactor(0, 4);
     mainHSplitter->setStretchFactor(1, 1);
-    mainLayout->addWidget(mainHSplitter);
+    mainLayout->addWidget(mainHSplitter, 1);
 
     auto onFilterChanged = [this]() {
         if (!m_expertModel || !m_packetTableView) {

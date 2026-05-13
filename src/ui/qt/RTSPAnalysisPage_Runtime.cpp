@@ -338,8 +338,9 @@ void RTSPAnalysisPage::reconnectProbeSignals()
         m_useBackendTruth = true;
         const uint64_t backendFrameId = packet.frameNumber;
         if (m_packetManager) {
+            const uint64_t uiFrameId = m_packetManager->getNextSequence();
+            packet.frameNumber = uiFrameId;
             m_packetManager->addPacket(packet);
-            const uint64_t uiFrameId = packet.frameNumber;
             const uint64_t mappedBackendId = backendFrameId > 0 ? backendFrameId : uiFrameId;
             m_uiFrameToBackendFrame[uiFrameId] = mappedBackendId;
         }

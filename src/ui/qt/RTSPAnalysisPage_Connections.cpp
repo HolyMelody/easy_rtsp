@@ -71,6 +71,22 @@ PacketSummary makeSummaryFromTSharkPacket(const TSharkPacket& packet, uint64_t u
 
 void RTSPAnalysisPage::setupConnections()
 {
+    if (m_videoWidget && m_analyzer) {
+        connect(m_videoWidget, &VideoRenderWidget::frameReceived, this,
+                [this](const QByteArray&, int, int, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize) {
+                    if (m_analyzer) {
+                        m_analyzer->recordFrameData(bitstreamSize, pts, isAudio, isKeyFrame, pictType);
+                    }
+                });
+
+        connect(m_videoWidget, &VideoRenderWidget::sdpInfoReceived, this,
+                [this](int, const nccs::SDPInfo& sdpInfo) {
+                    if (m_analyzer) {
+                        m_analyzer->updateSDPInfo(sdpInfo);
+                    }
+                });
+    }
+
     if (m_analyzer) {
         connect(m_analyzer, &RTSPAnalyzerThread::signalingRecordCaptured,
                 this, &RTSPAnalysisPage::onSignalingRecordCaptured);

@@ -116,7 +116,7 @@ void RTSPAnalysisPage::setupControlBar()
 
     auto* sourceLabel = new QLabel("RTSP Source", m_controlPanel);
     sourceLabel->setObjectName("controlCaption");
-    sourceLabel->setMinimumWidth(76);
+    sourceLabel->setMinimumWidth(92);
 
     m_urlInput = new QLineEdit(m_controlPanel);
     m_urlInput->setPlaceholderText("rtsp://example.com/stream");
@@ -127,7 +127,7 @@ void RTSPAnalysisPage::setupControlBar()
 
     auto* networkLabel = new QLabel("Capture NIC", m_controlPanel);
     networkLabel->setObjectName("controlCaption");
-    networkLabel->setMinimumWidth(76);
+    networkLabel->setMinimumWidth(92);
 
     m_interfaceCombo = new QComboBox(m_controlPanel);
     m_interfaceCombo->addItem("AUTO", "AUTO");
@@ -159,19 +159,21 @@ void RTSPAnalysisPage::setupControlBar()
             : QString("%1 (%2)").arg(displayName, ipString);
         m_interfaceCombo->addItem(label, iface.name());
     }
-    m_interfaceCombo->setMinimumWidth(180);
+    m_interfaceCombo->setMinimumWidth(160);
     m_interfaceCombo->setMinimumHeight(40);
-    m_interfaceCombo->setMaximumWidth(360);
-    m_interfaceCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    m_interfaceCombo->setMaximumWidth(300);
+    m_interfaceCombo->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
     m_playButton = new QPushButton("Start Analysis", m_controlPanel);
     m_playButton->setObjectName("playButton");
     m_playButton->setMinimumHeight(40);
-    m_playButton->setMinimumWidth(132);
+    m_playButton->setMinimumWidth(116);
+    m_playButton->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
     m_pauseButton = new QPushButton("Stop", m_controlPanel);
     m_pauseButton->setObjectName("pauseButton");
     m_pauseButton->setMinimumHeight(40);
-    m_pauseButton->setMinimumWidth(88);
+    m_pauseButton->setMinimumWidth(74);
+    m_pauseButton->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
     connect(m_playButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPlayClicked);
     connect(m_pauseButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPauseClicked);
 
@@ -191,18 +193,24 @@ void RTSPAnalysisPage::setupControlBar()
     sourceRow->addWidget(sourceLabel);
     sourceRow->addWidget(m_urlInput, 1);
 
+    auto* networkRow = new QHBoxLayout();
+    networkRow->setContentsMargins(0, 0, 0, 0);
+    networkRow->setSpacing(8);
+    networkRow->addWidget(networkLabel);
+    networkRow->addWidget(m_interfaceCombo, 0);
+    networkRow->addStretch();
+
     auto* actionRow = new QHBoxLayout();
     actionRow->setContentsMargins(0, 0, 0, 0);
-    actionRow->setSpacing(12);
-    actionRow->addWidget(networkLabel);
-    actionRow->addWidget(m_interfaceCombo, 1);
+    actionRow->setSpacing(8);
     actionRow->addWidget(m_playButton);
     actionRow->addWidget(m_pauseButton);
-    actionRow->addSpacing(4);
+    actionRow->addStretch();
     actionRow->addWidget(liveTag);
     actionRow->addWidget(m_statusLabel);
 
     rootLayout->addLayout(sourceRow);
+    rootLayout->addLayout(networkRow);
     rootLayout->addLayout(actionRow);
 
     auto* metricsRow = new QHBoxLayout();
