@@ -4,6 +4,7 @@
 #include <QLabel>
 #include <QVBoxLayout>
 #include <QPixmap>
+#include <QResizeEvent>
 #include <QDebug>
 #include <thread>
 #include <iostream>
@@ -92,6 +93,8 @@ void VideoRenderWidget::play(const QString& url)
     LOG_INFO(std::string("VideoRenderWidget::play() called with URL: ") + url.toStdString());
     
     try {
+        resetMetadataOverlay();
+
         // Lazy initialization - create player only when needed
         if (!m_player) {
             LOG_INFO("Creating RTSPPlayerController...");
@@ -163,6 +166,7 @@ void VideoRenderWidget::stop()
     } catch (...) {
         // Ignore stop exceptions
     }
+    resetMetadataOverlay();
     m_videoContainer->setText(QString("Video Channel %1\nStopped").arg(m_index));
     m_currentFrame = QImage();
 }
@@ -202,6 +206,12 @@ void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int wid
 void VideoRenderWidget::handleMetadataReceived(int channelId, const nccs::StreamMetadata& metadata)
 {
     if (channelId != m_index) return;
+    if (!m_metadataLabel) return;
+
+    if (metadata.codec.trimmed().isEmpty() && metadata.width <= 0 && metadata.height <= 0) {
+        resetMetadataOverlay();
+        return;
+    }
     
     QString text = QString("<b>[Live SPS Stats]</b><br/>"
                            "Codec: %1<br/>"
@@ -218,11 +228,7 @@ void VideoRenderWidget::handleMetadataReceived(int channelId, const nccs::Stream
     
     m_metadataLabel->setText(text);
     m_metadataLabel->show();
-    
-    // Position the label at top-left
-    m_metadataLabel->raise();
-    m_metadataLabel->move(10, 10);
-    m_metadataLabel->adjustSize();
+    positionMetadataOverlay();
 }
 
 void VideoRenderWidget::updateFrame()
@@ -250,7 +256,35 @@ void VideoRenderWidget::onErrorOccurred(const std::string& error)
     const QString text = QString::fromStdString(error);
     qDebug() << "[VideoRenderWidget] error:" << text;
     emit playbackErrorText(text);
+    resetMetadataOverlay();
     m_videoContainer->setText(QString("Error: %1").arg(text));
+}
+
+void VideoRenderWidget::resetMetadataOverlay()
+{
+    if (!m_metadataLabel) {
+        return;
+    }
+
+    m_metadataLabel->hide();
+    m_metadataLabel->clear();
+}
+
+void VideoRenderWidget::positionMetadataOverlay()
+{
+    if (!m_metadataLabel || !m_metadataLabel->isVisible()) {
+        return;
+    }
+
+    m_metadataLabel->adjustSize();
+    m_metadataLabel->raise();
+    m_metadataLabel->move(10, 10);
+}
+
+void VideoRenderWidget::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    positionMetadataOverlay();
 }
 
 } // namespace nccs

@@ -26,6 +26,15 @@ namespace nccs {
 
 namespace {
 
+QString getFirstJsonString(const QJsonValue& value)
+{
+    if (value.isArray()) {
+        const QJsonArray array = value.toArray();
+        return array.isEmpty() ? QString() : getFirstJsonString(array.first());
+    }
+    return value.toVariant().toString();
+}
+
 QString formatHexDump(const QString& raw)
 {
     QString hex = raw;
@@ -67,16 +76,172 @@ QString stringifyJsonValue(const QJsonValue& value)
     }
 }
 
-void appendJsonTree(QTreeWidgetItem* parent, const QString& name, const QJsonValue& value)
+QString prettifyFieldName(const QString& rawKey)
+{
+    static const QMap<QString, QString> dictionary = {
+        {"method", "Request Method"},
+        {"status_code", "Status Code"},
+        {"seq", "RTP Sequence"},
+        {"timestamp", "RTP Timestamp"},
+        {"ssrc", "SSRC Identifier"},
+        {"payload", "Payload Type"},
+        {"marker", "Marker Bit"},
+        {"subprotocol", "RTCP Type"},
+        {"src", "Source IP"},
+        {"dst", "Destination IP"},
+        {"addr", "MAC Address"},
+        {"src_resolved", "Source MAC"},
+        {"dst_resolved", "Destination MAC"},
+        {"time_relative", "Relative Time"},
+        {"len", "Frame Length (Bytes)"},
+        {"srcport", "Source Port"},
+        {"dstport", "Destination Port"},
+        {"flags_str", "TCP Flags"}
+    };
+
+    const QStringList parts = rawKey.split(QRegularExpression("[\\._]"), Qt::SkipEmptyParts);
+    if (parts.isEmpty()) {
+        return rawKey;
+    }
+
+    const QString onePart = parts.constLast();
+    if (dictionary.contains(onePart)) {
+        return dictionary.value(onePart);
+    }
+
+    if (parts.size() >= 2) {
+        const QString twoParts = parts.at(parts.size() - 2) + "_" + parts.constLast();
+        if (dictionary.contains(twoParts)) {
+            return dictionary.value(twoParts);
+        }
+    }
+
+    return rawKey;
+}
+
+QString extractSummaryFromLayers(const QJsonObject& layers)
+{
+    if (layers.contains("rtsp")) {
+        const QJsonObject rtsp = layers.value("rtsp").toObject();
+        const QString method = getFirstJsonString(rtsp.value("rtsp_rtsp_method"));
+        const QString status = getFirstJsonString(rtsp.value("rtsp_rtsp_status_code"));
+        if (!method.isEmpty()) {
+            return method;
+        }
+        if (!status.isEmpty()) {
+            return "Reply: " + status;
+        }
+    }
+    if (layers.contains("sdp")) {
+        return "SDP Description";
+    }
+    if (layers.contains("rtp")) {
+        const QJsonObject rtp = layers.value("rtp").toObject();
+        const QString seq = getFirstJsonString(rtp.value("rtp_rtp_seq"));
+        if (!seq.isEmpty()) {
+            return "RTP Seq=" + seq;
+        }
+        return "RTP Payload";
+    }
+    if (layers.contains("rtcp")) {
+        return "RTCP Report";
+    }
+    if (layers.contains("tcp")) {
+        const QJsonObject tcp = layers.value("tcp").toObject();
+        const QString flags = getFirstJsonString(tcp.value("tcp_tcp_flags_str"));
+        if (flags.contains("RST", Qt::CaseInsensitive)) {
+            return "TCP [RST]";
+        }
+        if (flags.contains("FIN", Qt::CaseInsensitive)) {
+            return "TCP [FIN]";
+        }
+        return "TCP Data";
+    }
+    if (layers.contains("udp")) {
+        return "UDP Payload";
+    }
+    if (layers.contains("data")) {
+        return "Data Payload";
+    }
+    return "Packet Detail";
+}
+
+QString repairMangledJson(QString input)
+{
+    if (!input.startsWith('{') && !input.startsWith('[')) {
+        const int firstBrace = qMax(input.indexOf('{'), input.indexOf('['));
+        if (firstBrace > 0) {
+            input = input.mid(firstBrace);
+        }
+    }
+
+    int braceDepth = input.count('{') - input.count('}');
+    int bracketDepth = input.count('[') - input.count(']');
+    while (bracketDepth-- > 0) {
+        input += ']';
+    }
+    while (braceDepth-- > 0) {
+        input += '}';
+    }
+    return input;
+}
+
+QJsonObject extractLayersObject(const QJsonValue& value)
+{
+    if (value.isObject()) {
+        const QJsonObject object = value.toObject();
+        if (object.contains("_source") && object.value("_source").isObject()) {
+            const QJsonObject source = object.value("_source").toObject();
+            if (source.contains("layers") && source.value("layers").isObject()) {
+                return source.value("layers").toObject();
+            }
+        }
+        if (object.contains("layers") && object.value("layers").isObject()) {
+            return object.value("layers").toObject();
+        }
+
+        const QStringList likelyProtocolKeys = {
+            "frame", "eth", "ip", "ipv6", "tcp", "udp", "rtsp", "rtp", "rtcp", "sdp", "data"
+        };
+        for (const QString& key : likelyProtocolKeys) {
+            if (object.contains(key)) {
+                return object;
+            }
+        }
+
+        for (auto it = object.begin(); it != object.end(); ++it) {
+            const QJsonObject nested = extractLayersObject(it.value());
+            if (!nested.isEmpty()) {
+                return nested;
+            }
+        }
+    } else if (value.isArray()) {
+        const QJsonArray array = value.toArray();
+        for (const QJsonValue& entry : array) {
+            const QJsonObject nested = extractLayersObject(entry);
+            if (!nested.isEmpty()) {
+                return nested;
+            }
+        }
+    }
+
+    return {};
+}
+
+void appendProtocolTree(QTreeWidgetItem* parent, const QString& name, const QJsonValue& value)
 {
     auto* item = new QTreeWidgetItem(parent);
-    item->setText(0, name.isEmpty() ? QString("<root>") : name);
+    item->setText(0, name.isEmpty() ? QString("<root>") : prettifyFieldName(name));
 
     if (value.isObject()) {
         const QJsonObject object = value.toObject();
         item->setText(1, QString("{%1 keys}").arg(object.size()));
+        item->setForeground(0, QColor("#005a9e"));
         for (auto it = object.begin(); it != object.end(); ++it) {
-            appendJsonTree(item, it.key(), it.value());
+            if (it.key() == "frame_raw" || it.key() == "data_data_data") {
+                continue;
+            }
+            appendProtocolTree(item, it.key(), it.value());
         }
         return;
     }
@@ -85,7 +250,7 @@ void appendJsonTree(QTreeWidgetItem* parent, const QString& name, const QJsonVal
         const QJsonArray array = value.toArray();
         item->setText(1, QString("[%1 items]").arg(array.size()));
         for (qsizetype i = 0; i < array.size(); ++i) {
-            appendJsonTree(item, QString("[%1]").arg(i), array.at(i));
+            appendProtocolTree(item, QString("[%1]").arg(i), array.at(i));
         }
         return;
     }
@@ -140,6 +305,74 @@ QString findHexCandidate(const QJsonValue& value, const QString& currentKey = {}
             if (!hit.isEmpty()) {
                 return hit;
             }
+        }
+    }
+
+    return {};
+}
+
+QJsonDocument parsePacketDetailJson(const QString& rawJson, bool* repaired, QString* sanitized)
+{
+    QString cleanJson = rawJson;
+    cleanJson.remove(QChar('\0'));
+    cleanJson = cleanJson.trimmed();
+
+    if (sanitized) {
+        *sanitized = cleanJson;
+    }
+
+    if (cleanJson.isEmpty()) {
+        return {};
+    }
+
+    QJsonParseError parseError;
+    QJsonDocument doc = QJsonDocument::fromJson(cleanJson.toUtf8(), &parseError);
+    if (parseError.error == QJsonParseError::NoError) {
+        return doc;
+    }
+
+    if (cleanJson.startsWith('"') && cleanJson.endsWith('"')) {
+        QString unescaped = cleanJson.mid(1, cleanJson.size() - 2);
+        unescaped.replace("\\\"", "\"");
+        unescaped.replace("\\\\", "\\");
+        cleanJson = unescaped.trimmed();
+        doc = QJsonDocument::fromJson(cleanJson.toUtf8(), &parseError);
+        if (parseError.error == QJsonParseError::NoError) {
+            if (repaired) {
+                *repaired = true;
+            }
+            if (sanitized) {
+                *sanitized = cleanJson;
+            }
+            return doc;
+        }
+    }
+
+    cleanJson = repairMangledJson(cleanJson);
+    doc = QJsonDocument::fromJson(cleanJson.toUtf8(), &parseError);
+    if (parseError.error == QJsonParseError::NoError) {
+        if (repaired) {
+            *repaired = true;
+        }
+        if (sanitized) {
+            *sanitized = cleanJson;
+        }
+        return doc;
+    }
+
+    const int firstBrace = cleanJson.indexOf('{');
+    const int lastBrace = cleanJson.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+        const QString sliced = cleanJson.mid(firstBrace, lastBrace - firstBrace + 1);
+        doc = QJsonDocument::fromJson(sliced.toUtf8(), &parseError);
+        if (parseError.error == QJsonParseError::NoError) {
+            if (repaired) {
+                *repaired = true;
+            }
+            if (sanitized) {
+                *sanitized = sliced;
+            }
+            return doc;
         }
     }
 
@@ -446,15 +679,26 @@ void RTSPAnalysisPage::reconnectProbeSignals()
 
     disconnect(m_probeClient, &ProbeClient::packetDetailReceived, this, nullptr);
     connect(m_probeClient, &ProbeClient::packetDetailReceived, this, [this](uint64_t frameNumber, const QString& json) {
-        QJsonParseError parseError;
-        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8(), &parseError);
-        if (parseError.error == QJsonParseError::NoError && doc.isObject()) {
+        bool repaired = false;
+        QString sanitized;
+        const QJsonDocument doc = parsePacketDetailJson(json, &repaired, &sanitized);
+        if (doc.isObject()) {
             m_tsharkDetailCache[frameNumber] = doc.object();
+        } else if (doc.isArray()) {
+            const QJsonArray array = doc.array();
+            if (!array.isEmpty() && array.first().isObject()) {
+                m_tsharkDetailCache[frameNumber] = array.first().toObject();
+            } else {
+                QJsonObject wrapper;
+                wrapper.insert("packet_detail", array);
+                m_tsharkDetailCache[frameNumber] = wrapper;
+            }
         }
         if (m_probeLogView) {
-            m_probeLogView->append(QString("[DETAIL] Received packet detail for frame %1 (%2 bytes)")
+            m_probeLogView->append(QString("[DETAIL] Received packet detail for frame %1 (%2 bytes)%3")
                 .arg(frameNumber)
-                .arg(json.toUtf8().size()));
+                .arg(json.toUtf8().size())
+                .arg(repaired ? " [repaired]" : ""));
         }
         if (m_lastRequestedDetailFrame == frameNumber) {
             renderDetailTree(frameNumber, json);
@@ -615,39 +859,61 @@ void RTSPAnalysisPage::renderDetailTree(uint64_t frameId, const QString& json)
     m_protocolTree->setHeaderLabels({"Layer / Field", "Value"});
     m_hexView->clear();
 
-    QJsonParseError parseError;
-    const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8(), &parseError);
-    if (parseError.error != QJsonParseError::NoError || (!doc.isObject() && !doc.isArray())) {
+    bool repaired = false;
+    QString sanitized;
+    const QJsonDocument doc = parsePacketDetailJson(json, &repaired, &sanitized);
+    if (doc.isNull() || (!doc.isObject() && !doc.isArray())) {
         auto* root = new QTreeWidgetItem(m_protocolTree);
         root->setText(0, QString("Frame %1 Details").arg(frameId));
         root->setText(1, "Invalid JSON payload");
-        root->setToolTip(1, parseError.errorString());
-        m_hexView->setPlainText(json);
+        root->setToolTip(1, "The probe returned malformed or non-JSON detail data.");
+        m_hexView->setPlainText(sanitized.isEmpty() ? json : sanitized);
         if (m_probeLogView) {
-            m_probeLogView->append(QString("[DETAIL] Failed to parse packet detail for frame %1: %2")
+            m_probeLogView->append(QString("[DETAIL] Failed to parse packet detail for frame %1")
                 .arg(frameId)
-                .arg(parseError.errorString()));
+            );
         }
         return;
     }
 
-    auto* root = new QTreeWidgetItem(m_protocolTree);
-    root->setText(0, QString("Frame %1 Details").arg(frameId));
-    root->setText(1, doc.isObject() ? "object" : "array");
+    const QJsonValue rootValue = doc.isObject() ? QJsonValue(doc.object()) : QJsonValue(doc.array());
+    const QJsonObject layers = extractLayersObject(rootValue);
 
-    if (doc.isObject()) {
-        const QJsonObject object = doc.object();
-        for (auto it = object.begin(); it != object.end(); ++it) {
-            appendJsonTree(root, it.key(), it.value());
+    if (!layers.isEmpty()) {
+        m_protocolTree->setHeaderLabel(
+            QString("Protocol Analysis (Frame %1): %2%3")
+                .arg(frameId)
+                .arg(extractSummaryFromLayers(layers))
+                .arg(repaired ? " [repaired]" : ""));
+
+        for (auto it = layers.begin(); it != layers.end(); ++it) {
+            if (it.key() == "frame_raw" || it.key() == "data_data_data") {
+                continue;
+            }
+            appendProtocolTree(m_protocolTree->invisibleRootItem(), it.key(), it.value());
         }
     } else {
-        const QJsonArray array = doc.array();
-        for (qsizetype i = 0; i < array.size(); ++i) {
-            appendJsonTree(root, QString("[%1]").arg(i), array.at(i));
+        auto* root = new QTreeWidgetItem(m_protocolTree);
+        root->setText(0, QString("Frame %1 Details").arg(frameId));
+        root->setText(1, doc.isObject() ? "object" : "array");
+
+        if (doc.isObject()) {
+            const QJsonObject object = doc.object();
+            for (auto it = object.begin(); it != object.end(); ++it) {
+                appendProtocolTree(root, it.key(), it.value());
+            }
+        } else {
+            const QJsonArray array = doc.array();
+            for (qsizetype i = 0; i < array.size(); ++i) {
+                appendProtocolTree(root, QString("[%1]").arg(i), array.at(i));
+            }
         }
     }
 
-    const QString hexCandidate = findHexCandidate(doc.isObject() ? QJsonValue(doc.object()) : QJsonValue(doc.array()));
+    const QJsonValue hexSearchRoot = !layers.isEmpty()
+        ? QJsonValue(layers)
+        : rootValue;
+    const QString hexCandidate = findHexCandidate(hexSearchRoot);
     if (!hexCandidate.isEmpty()) {
         const QString formatted = formatHexDump(hexCandidate);
         m_hexView->setPlainText(formatted.isEmpty() ? hexCandidate : formatted);

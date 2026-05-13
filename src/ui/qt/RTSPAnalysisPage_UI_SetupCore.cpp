@@ -108,12 +108,13 @@ void RTSPAnalysisPage::setupControlBar()
 {
     m_controlPanel = new QWidget(this);
     m_controlPanel->setObjectName("controlPanel");
-    m_controlPanel->setFixedHeight(150);
+    m_controlPanel->setFixedHeight(196);
     auto* rootLayout = new QVBoxLayout(m_controlPanel);
     rootLayout->setContentsMargins(18, 14, 18, 14);
-    rootLayout->setSpacing(12);
+    rootLayout->setSpacing(10);
 
     auto* sourceRow = new QHBoxLayout();
+    sourceRow->setContentsMargins(0, 0, 0, 0);
     sourceRow->setSpacing(12);
 
     auto* sourcePanel = new QWidget(m_controlPanel);
@@ -132,16 +133,18 @@ void RTSPAnalysisPage::setupControlBar()
     m_urlInput->setMinimumWidth(0);
     m_urlInput->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     sourcePanelLayout->addWidget(m_urlInput, 1);
+    sourcePanel->setMinimumHeight(42);
     sourceRow->addWidget(sourcePanel, 1);
 
     rootLayout->addLayout(sourceRow);
 
-    auto* detailRow = new QHBoxLayout();
-    detailRow->setSpacing(10);
+    auto* actionRow = new QHBoxLayout();
+    actionRow->setContentsMargins(0, 0, 0, 0);
+    actionRow->setSpacing(10);
 
     auto* networkLabel = new QLabel("Capture NIC", m_controlPanel);
     networkLabel->setObjectName("controlCaption");
-    detailRow->addWidget(networkLabel);
+    actionRow->addWidget(networkLabel);
 
     m_interfaceCombo = new QComboBox(m_controlPanel);
     m_interfaceCombo->addItem("AUTO", "AUTO");
@@ -175,9 +178,9 @@ void RTSPAnalysisPage::setupControlBar()
     }
     m_interfaceCombo->setMinimumWidth(220);
     m_interfaceCombo->setMaximumWidth(320);
-    detailRow->addWidget(m_interfaceCombo);
+    actionRow->addWidget(m_interfaceCombo);
 
-    detailRow->addSpacing(8);
+    actionRow->addSpacing(8);
 
     m_playButton = new QPushButton("Start Analysis", m_controlPanel);
     m_playButton->setObjectName("playButton");
@@ -189,18 +192,25 @@ void RTSPAnalysisPage::setupControlBar()
     m_pauseButton->setFixedWidth(100);
     connect(m_playButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPlayClicked);
     connect(m_pauseButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPauseClicked);
-    detailRow->addWidget(m_playButton);
-    detailRow->addWidget(m_pauseButton);
+    actionRow->addWidget(m_playButton);
+    actionRow->addWidget(m_pauseButton);
 
     auto* liveTag = new QLabel("Live Status", m_controlPanel);
     liveTag->setObjectName("controlCaption");
-    detailRow->addSpacing(8);
-    detailRow->addWidget(liveTag);
+    actionRow->addSpacing(8);
+    actionRow->addWidget(liveTag);
 
     m_statusLabel = new QLabel("Idle", m_controlPanel);
     m_statusLabel->setObjectName("statusBadge");
     m_statusLabel->setMinimumWidth(140);
-    detailRow->addWidget(m_statusLabel);
+    actionRow->addWidget(m_statusLabel);
+    actionRow->addStretch();
+
+    rootLayout->addLayout(actionRow);
+
+    auto* metricsRow = new QHBoxLayout();
+    metricsRow->setContentsMargins(0, 0, 0, 0);
+    metricsRow->setSpacing(10);
 
     m_ppsValLabel = new QLabel("0.0", m_controlPanel);
     m_bitrateValLabel = new QLabel("0.0", m_controlPanel);
@@ -220,16 +230,16 @@ void RTSPAnalysisPage::setupControlBar()
 
         pillLayout->addWidget(keyLabel);
         pillLayout->addWidget(valueLabel);
-        detailRow->addWidget(pill);
+        metricsRow->addWidget(pill);
     };
 
     addMetricPill("PPS", m_ppsValLabel);
     addMetricPill("Bitrate", m_bitrateValLabel);
     addMetricPill("Loss", m_lossValLabel);
     addMetricPill("Jitter", m_jitterValLabel);
-    detailRow->addStretch();
+    metricsRow->addStretch();
 
-    rootLayout->addLayout(detailRow);
+    rootLayout->addLayout(metricsRow);
 }
 
 } // namespace nccs

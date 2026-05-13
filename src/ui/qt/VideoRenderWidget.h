@@ -41,6 +41,13 @@ signals:
     void playbackErrorText(const QString& text);
 
 private:
+    void resetMetadataOverlay();
+    void positionMetadataOverlay();
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
+private:
     int m_index;
     QLabel* m_videoContainer;
     QLabel* m_metadataLabel;
