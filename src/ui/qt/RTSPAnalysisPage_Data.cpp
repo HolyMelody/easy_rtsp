@@ -45,10 +45,10 @@ void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
     shadowEntry += "----------------------------------------\n";
     m_signalingShadowLog.append(shadowEntry);
 
-    if (m_enableSignalingCheck && m_enableSignalingCheck->isChecked() && m_signalingTable) {
+    if (m_signalingTable) {
         addSignalingToTable(record);
     }
-    if (m_enablePerformanceCheck && m_enablePerformanceCheck->isChecked()) {
+    if (m_sequenceDiagramWidget) {
         updateSequenceDiagram();
     }
 }
@@ -209,16 +209,12 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
 
 void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
 {
-    if (m_enableGopCheck && !m_enableGopCheck->isChecked()) {
-        return;
-    }
-
     m_gopHistory.append(info);
     if (m_gopHistory.size() > 1000) {
         m_gopHistory.removeFirst();
     }
 
-    if (m_analysisTabs && m_analysisTabs->currentWidget() == m_naluTimelineWidget) {
+    if (m_naluTable) {
         m_naluPendingQueue.append(info);
     }
 }

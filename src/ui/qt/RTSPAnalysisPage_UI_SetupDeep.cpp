@@ -34,23 +34,28 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     toolBar->setStyleSheet(theme::deepToolbarStyle());
     auto* toolLayout = new QHBoxLayout(toolBar);
     toolLayout->setContentsMargins(15, 6, 15, 6);
+    toolLayout->setSpacing(8);
 
     m_freezeBtn = new QPushButton("Freeze Window", toolBar);
     m_freezeBtn->setCheckable(true);
-    m_freezeBtn->setFixedWidth(110);
+    m_freezeBtn->setMinimumWidth(88);
+    m_freezeBtn->setMaximumWidth(120);
     m_freezeBtn->setStyleSheet(theme::deepToggleButtonStyle());
 
     m_autoScrollBtn = new QPushButton("Auto Scroll", toolBar);
     m_autoScrollBtn->setCheckable(true);
     m_autoScrollBtn->setChecked(true);
-    m_autoScrollBtn->setFixedWidth(110);
+    m_autoScrollBtn->setMinimumWidth(88);
+    m_autoScrollBtn->setMaximumWidth(120);
     m_autoScrollBtn->setStyleSheet(m_freezeBtn->styleSheet());
 
-    m_packetCountLabel = new QLabel("Window Packets: 0", toolBar);
+    m_packetCountLabel = new QLabel("Window: 0", toolBar);
     m_packetCountLabel->setStyleSheet(theme::metricLabelStyle("#0078d4"));
+    m_packetCountLabel->setMinimumWidth(92);
 
-    m_totalGlobalCountLabel = new QLabel("Total Packets: 0", toolBar);
+    m_totalGlobalCountLabel = new QLabel("Total: 0", toolBar);
     theme::applyMetricLabelStyle(m_totalGlobalCountLabel, "#2E7D32", "margin-left: 10px;");
+    m_totalGlobalCountLabel->setMinimumWidth(88);
 
     m_batchCountdownLabel = new QLabel("Refresh: -- ms", toolBar);
     m_batchCountdownLabel->setStyleSheet(theme::refreshLabelIdleStyle());

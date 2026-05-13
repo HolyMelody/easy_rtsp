@@ -71,6 +71,29 @@ PacketSummary makeSummaryFromTSharkPacket(const TSharkPacket& packet, uint64_t u
 
 void RTSPAnalysisPage::setupConnections()
 {
+    if (m_analyzer) {
+        connect(m_analyzer, &RTSPAnalyzerThread::signalingRecordCaptured,
+                this, &RTSPAnalysisPage::onSignalingRecordCaptured);
+        connect(m_analyzer, &RTSPAnalyzerThread::sdpParsed,
+                this, &RTSPAnalysisPage::onSdpParsed);
+        connect(m_analyzer, &RTSPAnalyzerThread::rtpStatsUpdated,
+                this, &RTSPAnalysisPage::onRtpStatsUpdated);
+        connect(m_analyzer, &RTSPAnalyzerThread::naluCaptured,
+                this, &RTSPAnalysisPage::onNaluCaptured);
+        connect(m_analyzer, &RTSPAnalyzerThread::gopMetricsUpdated,
+                this, &RTSPAnalysisPage::onGopMetricsUpdated);
+        connect(m_analyzer, &RTSPAnalyzerThread::connectionStatusChanged,
+                this, &RTSPAnalysisPage::onConnectionStatusChanged);
+        connect(m_analyzer, &RTSPAnalyzerThread::errorOccurred,
+                this, &RTSPAnalysisPage::onErrorOccurred);
+        connect(m_analyzer, &RTSPAnalyzerThread::metadataReady,
+                this, &RTSPAnalysisPage::onMetadataReady);
+        connect(m_analyzer, &RTSPAnalyzerThread::anomalyDetected, this,
+                [this](const Anomaly& anomaly) {
+                    onAnomalyDetected(anomaly.category, anomaly.description);
+                });
+    }
+
     if (m_freezeBtn) {
         connect(m_freezeBtn, &QPushButton::toggled, this, [this](bool checked) {
             if (m_expertModel) {
@@ -95,9 +118,9 @@ void RTSPAnalysisPage::setupConnections()
 
             const int currentVisible = static_cast<int>(m_packetManager->count());
             const uint64_t totalGlobal = m_packetManager->currentSequence();
-            m_packetCountLabel->setText(QString("Window Packets: %1").arg(currentVisible));
+            m_packetCountLabel->setText(QString("Window: %1").arg(currentVisible));
             if (m_totalGlobalCountLabel) {
-                m_totalGlobalCountLabel->setText(QString("Total Packets: %1").arg(totalGlobal));
+                m_totalGlobalCountLabel->setText(QString("Total: %1").arg(totalGlobal));
             }
 
             if (m_freezeBtn && m_freezeBtn->isChecked()) {

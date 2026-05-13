@@ -56,12 +56,12 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_enableSdpCheck = new QCheckBox("Show SDP translation", controlGroup);
     m_hideKeepAliveCheck = new QCheckBox("Hide keep-alive packets", controlGroup);
 
-    m_enableSignalingCheck->setChecked(false);
-    m_enablePerformanceCheck->setChecked(false);
-    m_enableExpertCheck->setChecked(false);
-    m_enableGopCheck->setChecked(false);
-    m_enableQosCheck->setChecked(false);
-    m_enableSdpCheck->setChecked(false);
+    m_enableSignalingCheck->setChecked(true);
+    m_enablePerformanceCheck->setChecked(true);
+    m_enableExpertCheck->setChecked(true);
+    m_enableGopCheck->setChecked(true);
+    m_enableQosCheck->setChecked(true);
+    m_enableSdpCheck->setChecked(true);
     m_hideKeepAliveCheck->setChecked(true);
 
     auto* row1 = new QHBoxLayout();

@@ -108,7 +108,8 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
     }
 
     if (m_statusLabel) {
-        m_statusLabel->setText(QString("Connecting to %1").arg(url));
+        m_statusLabel->setText("Connecting...");
+        m_statusLabel->setToolTip(url);
     }
 
     reconnectProbeSignals();
@@ -338,7 +339,9 @@ void RTSPAnalysisPage::reconnectProbeSignals()
         const uint64_t backendFrameId = packet.frameNumber;
         if (m_packetManager) {
             m_packetManager->addPacket(packet);
-            m_uiFrameToBackendFrame[packet.frameNumber] = backendFrameId;
+            const uint64_t uiFrameId = packet.frameNumber;
+            const uint64_t mappedBackendId = backendFrameId > 0 ? backendFrameId : uiFrameId;
+            m_uiFrameToBackendFrame[uiFrameId] = mappedBackendId;
         }
     });
 
