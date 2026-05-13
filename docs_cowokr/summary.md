@@ -13,6 +13,7 @@ Verified runtime target:
 - `D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build\Debug\RTSPAnalyzer.exe`
 
 The repo-local `RTSP-Analyzer\build` is no longer used for validation.
+That duplicate inner build directory has now been removed, leaving the top-level `build` as the only build path in use.
 
 ## 2. Fixed Problems
 
