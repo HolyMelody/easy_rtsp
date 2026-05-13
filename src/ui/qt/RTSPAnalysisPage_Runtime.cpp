@@ -17,6 +17,7 @@
 #include "analysis/ScoresUpdater.h"
 #include "infrastructure/EnvironmentChecker.h"
 #include "ui/qt/PacketDetailPresenter.h"
+#include "ui/qt/UiTheme.h"
 
 namespace nccs {
 
@@ -311,7 +312,7 @@ void RTSPAnalysisPage::updateEnvironmentStatus()
             return;
         }
         label->setText(ok ? okText : badText);
-        label->setStyleSheet(ok ? "color:#107C10;font-weight:600;" : "color:#D13438;font-weight:600;");
+        label->setStyleSheet(ok ? theme::environmentOkStyle() : theme::environmentBadStyle());
     };
 
     setLabel(m_tsharkStatusLabel, status.tsharkAvailable, "Available", "Missing");

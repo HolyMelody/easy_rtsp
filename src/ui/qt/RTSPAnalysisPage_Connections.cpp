@@ -12,6 +12,7 @@
 #include "ModernMessageDialog.h"
 #include "analysis/TabVisibilityUpdater.h"
 #include "ui/qt/PacketDetailPresenter.h"
+#include "ui/qt/UiTheme.h"
 
 namespace nccs {
 
@@ -232,7 +233,7 @@ void RTSPAnalysisPage::onExpertRowChanged(const QModelIndex& current, const QMod
 
     const uint64_t backendFrameId = m_uiFrameToBackendFrame.value(frameId, frameId);
     s_lastSelectedFrameForInfo = frameId;
-    m_packetDetailPresenter->showOrRequestDetail(frameId, backendFrameId);
+    m_packetDetailPresenter->showOrRequestDetail(frameId, backendFrameId, &packet);
 }
 
 void RTSPAnalysisPage::updateProtocolPie()
@@ -357,15 +358,15 @@ void RTSPAnalysisPage::updateRefreshCountdown()
 
     if (!m_isAnalyzing) {
         m_batchCountdownLabel->setText("Refresh: -- ms");
-        m_batchCountdownLabel->setStyleSheet("color: #666; font-weight: normal;");
+        m_batchCountdownLabel->setStyleSheet(theme::refreshLabelIdleStyle());
         return;
     }
 
     m_batchCountdownLabel->setText(QString("Refresh: %1 ms").arg(remaining));
     if (remaining < 50) {
-        m_batchCountdownLabel->setStyleSheet("color: #FF3B30; font-weight: bold;");
+        m_batchCountdownLabel->setStyleSheet(theme::refreshLabelWarningStyle());
     } else {
-        m_batchCountdownLabel->setStyleSheet("color: #007AFF; font-weight: bold;");
+        m_batchCountdownLabel->setStyleSheet(theme::refreshLabelActiveStyle());
     }
 }
 

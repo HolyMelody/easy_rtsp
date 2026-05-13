@@ -18,6 +18,7 @@
 
 #include "ui/qt/ExpertTableModel.h"
 #include "ui/qt/ProtocolPieWidget.h"
+#include "ui/qt/UiTheme.h"
 
 namespace nccs {
 
@@ -30,16 +31,14 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
 
     auto* toolBar = new QWidget(m_deepDiagnosisWidget);
     toolBar->setMinimumHeight(54);
-    toolBar->setStyleSheet("background: #f8f9fa; border-bottom: 1px solid #dee2e6;");
+    toolBar->setStyleSheet(theme::deepToolbarStyle());
     auto* toolLayout = new QHBoxLayout(toolBar);
     toolLayout->setContentsMargins(15, 6, 15, 6);
 
     m_freezeBtn = new QPushButton("Freeze Window", toolBar);
     m_freezeBtn->setCheckable(true);
     m_freezeBtn->setFixedWidth(110);
-    m_freezeBtn->setStyleSheet(
-        "QPushButton { border: 1px solid #ccc; padding: 6px; border-radius: 4px; background: #fff; font-weight: bold; } "
-        "QPushButton:checked { background: #0078d4; color: white; }");
+    m_freezeBtn->setStyleSheet(theme::deepToggleButtonStyle());
 
     m_autoScrollBtn = new QPushButton("Auto Scroll", toolBar);
     m_autoScrollBtn->setCheckable(true);
@@ -48,16 +47,16 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     m_autoScrollBtn->setStyleSheet(m_freezeBtn->styleSheet());
 
     m_packetCountLabel = new QLabel("Window Packets: 0", toolBar);
-    m_packetCountLabel->setStyleSheet("font-weight: bold; color: #0078d4; font-size: 14px;");
+    m_packetCountLabel->setStyleSheet(theme::metricLabelStyle("#0078d4"));
 
     m_totalGlobalCountLabel = new QLabel("Total Packets: 0", toolBar);
-    m_totalGlobalCountLabel->setStyleSheet("font-weight: bold; color: #2E7D32; font-size: 14px; margin-left: 10px;");
+    theme::applyMetricLabelStyle(m_totalGlobalCountLabel, "#2E7D32", "margin-left: 10px;");
 
     m_batchCountdownLabel = new QLabel("Refresh: -- ms", toolBar);
-    m_batchCountdownLabel->setStyleSheet("font-weight: bold; color: #666;");
+    m_batchCountdownLabel->setStyleSheet(theme::refreshLabelIdleStyle());
 
     auto* exportBtn = new QPushButton("Export Markdown", toolBar);
-    exportBtn->setStyleSheet("background: #6c757d; color: white; border: none; padding: 8px 18px; border-radius: 4px; font-weight: bold;");
+    exportBtn->setStyleSheet(theme::deepExportButtonStyle());
     connect(exportBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
 
     toolLayout->addWidget(m_freezeBtn);
@@ -76,7 +75,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     leftLayout->setContentsMargins(0, 0, 0, 0);
 
     auto* filterBar = new QWidget(leftWidget);
-    filterBar->setStyleSheet("background: #f8f9fa; border-bottom: 1px solid #dee2e6;");
+    filterBar->setStyleSheet(theme::deepFilterBarStyle());
     auto* filterLayout = new QHBoxLayout(filterBar);
     filterLayout->setContentsMargins(10, 5, 10, 5);
     filterLayout->addWidget(new QLabel("Filter:", filterBar));
@@ -108,7 +107,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
 
     m_protocolTree = new QTreeWidget(vSplitter);
     m_protocolTree->setHeaderLabel("Protocol Tree");
-    m_protocolTree->setStyleSheet("QTreeWidget { background: white; font-family: 'Consolas'; }");
+    m_protocolTree->setStyleSheet(theme::deepProtocolTreeStyle());
     m_protocolTree->setContextMenuPolicy(Qt::CustomContextMenu);
     m_protocolTree->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_protocolTree->installEventFilter(this);
