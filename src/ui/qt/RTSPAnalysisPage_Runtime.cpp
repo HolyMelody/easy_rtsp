@@ -427,6 +427,7 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
     m_signalingShadowLog.clear();
     m_anomalySnapshots.clear();
     m_tsharkDetailCache.clear();
+    m_uiFrameToBackendFrame.clear();
     m_lastSdpInfo = SDPInfo();
     m_qosSamples.clear();
     m_gopHistory.clear();
@@ -672,8 +673,10 @@ void RTSPAnalysisPage::reconnectProbeSignals()
     connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](PacketSummary packet) {
         m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
         m_useBackendTruth = true;
+        const uint64_t backendFrameId = packet.frameNumber;
         if (m_packetManager) {
             m_packetManager->addPacket(packet);
+            m_uiFrameToBackendFrame[packet.frameNumber] = backendFrameId;
         }
     });
 

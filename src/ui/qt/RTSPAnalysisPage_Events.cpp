@@ -2,6 +2,13 @@
 // Part of RTSPAnalysisPage decomposition (800-line rule compliance)
 #include "RTSPAnalysisPage.h"
 #include <QClipboard>
+#include <QCoreApplication>
+#include <QTimer>
+#include <thread>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace nccs {
 
@@ -77,14 +84,33 @@ void RTSPAnalysisPage::closeEvent(QCloseEvent* event)
     if (m_probeClient && m_probeClient->isConnected()) {
         m_probeClient->sendStopCapture();
     }
+    if (m_probeClient) {
+        m_probeClient->disconnectFromProbe();
+    }
     if (m_analyzer && m_isAnalyzing) {
         m_analyzer->stopAnalysis();
     }
     if (m_videoWidget) {
         m_videoWidget->stop();
     }
+    if (m_probeClient) {
+        disconnect(m_probeClient, nullptr, this, nullptr);
+    }
+    if (m_tshark) {
+        disconnect(m_tshark, nullptr, this, nullptr);
+    }
 
+    event->accept();
     QWidget::closeEvent(event);
+    QCoreApplication::exit(0);
+    QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+
+#ifdef _WIN32
+    std::thread([]() {
+        Sleep(3000);
+        ExitProcess(0);
+    }).detach();
+#endif
 }
 
 void RTSPAnalysisPage::hideEvent(QHideEvent* event)

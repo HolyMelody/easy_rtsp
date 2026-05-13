@@ -117,6 +117,10 @@ RTSPAnalysisPage::~RTSPAnalysisPage()
     if (m_probeClient && m_probeClient->isConnected()) {
         m_probeClient->sendStopCapture();
     }
+    if (m_probeClient) {
+        m_probeClient->disconnectFromProbe();
+        disconnect(m_probeClient, nullptr, this, nullptr);
+    }
 
     if (m_probeReconnectTimer) {
         m_probeReconnectTimer->stop();

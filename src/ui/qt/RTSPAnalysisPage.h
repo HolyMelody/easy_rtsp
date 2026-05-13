@@ -309,6 +309,7 @@ private:
     QSet<QString> m_historicalDeductionKeys;
     QMap<QString, QString> m_historicalDeductionDetails;
     QMap<uint64_t, QJsonObject> m_tsharkDetailCache;
+    QMap<uint64_t, uint64_t> m_uiFrameToBackendFrame;
     QSet<QString> m_discoveredProtocols;
     QString m_signalingShadowLog;
     QVector<QString> m_anomalySnapshots;

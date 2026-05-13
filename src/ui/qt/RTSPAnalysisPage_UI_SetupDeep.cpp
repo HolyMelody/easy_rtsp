@@ -28,32 +28,35 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
-    auto* toolBar = new QWidget(this);
-    toolBar->setFixedHeight(50);
+    auto* toolBar = new QWidget(m_deepDiagnosisWidget);
+    toolBar->setMinimumHeight(54);
     toolBar->setStyleSheet("background: #f8f9fa; border-bottom: 1px solid #dee2e6;");
     auto* toolLayout = new QHBoxLayout(toolBar);
-    toolLayout->setContentsMargins(15, 0, 15, 0);
+    toolLayout->setContentsMargins(15, 6, 15, 6);
 
-    m_freezeBtn = new QPushButton("Freeze Window", this);
+    m_freezeBtn = new QPushButton("Freeze Window", toolBar);
     m_freezeBtn->setCheckable(true);
     m_freezeBtn->setFixedWidth(110);
     m_freezeBtn->setStyleSheet(
         "QPushButton { border: 1px solid #ccc; padding: 6px; border-radius: 4px; background: #fff; font-weight: bold; } "
         "QPushButton:checked { background: #0078d4; color: white; }");
 
-    m_autoScrollBtn = new QPushButton("Auto Scroll", this);
+    m_autoScrollBtn = new QPushButton("Auto Scroll", toolBar);
     m_autoScrollBtn->setCheckable(true);
     m_autoScrollBtn->setChecked(true);
     m_autoScrollBtn->setFixedWidth(110);
     m_autoScrollBtn->setStyleSheet(m_freezeBtn->styleSheet());
 
-    m_packetCountLabel = new QLabel("Window Packets: 0", this);
+    m_packetCountLabel = new QLabel("Window Packets: 0", toolBar);
     m_packetCountLabel->setStyleSheet("font-weight: bold; color: #0078d4; font-size: 14px;");
 
-    m_totalGlobalCountLabel = new QLabel("Total Packets: 0", this);
+    m_totalGlobalCountLabel = new QLabel("Total Packets: 0", toolBar);
     m_totalGlobalCountLabel->setStyleSheet("font-weight: bold; color: #2E7D32; font-size: 14px; margin-left: 10px;");
 
-    auto* exportBtn = new QPushButton("Export Markdown", this);
+    m_batchCountdownLabel = new QLabel("Refresh: -- ms", toolBar);
+    m_batchCountdownLabel->setStyleSheet("font-weight: bold; color: #666;");
+
+    auto* exportBtn = new QPushButton("Export Markdown", toolBar);
     exportBtn->setStyleSheet("background: #6c757d; color: white; border: none; padding: 8px 18px; border-radius: 4px; font-weight: bold;");
     connect(exportBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
 
@@ -61,17 +64,18 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     toolLayout->addWidget(m_autoScrollBtn);
     toolLayout->addWidget(m_packetCountLabel);
     toolLayout->addWidget(m_totalGlobalCountLabel);
+    toolLayout->addWidget(m_batchCountdownLabel);
     toolLayout->addStretch();
     toolLayout->addWidget(exportBtn);
     mainLayout->addWidget(toolBar);
 
-    auto* mainHSplitter = new QSplitter(Qt::Horizontal, this);
+    auto* mainHSplitter = new QSplitter(Qt::Horizontal, m_deepDiagnosisWidget);
 
-    auto* leftWidget = new QWidget(this);
+    auto* leftWidget = new QWidget(mainHSplitter);
     auto* leftLayout = new QVBoxLayout(leftWidget);
     leftLayout->setContentsMargins(0, 0, 0, 0);
 
-    auto* filterBar = new QWidget(this);
+    auto* filterBar = new QWidget(leftWidget);
     filterBar->setStyleSheet("background: #f8f9fa; border-bottom: 1px solid #dee2e6;");
     auto* filterLayout = new QHBoxLayout(filterBar);
     filterLayout->setContentsMargins(10, 5, 10, 5);
@@ -93,16 +97,16 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     filterLayout->addStretch();
     leftLayout->addWidget(filterBar);
 
-    auto* vSplitter = new QSplitter(Qt::Vertical, this);
+    auto* vSplitter = new QSplitter(Qt::Vertical, leftWidget);
 
-    m_packetTableView = new QTableView(this);
+    m_packetTableView = new QTableView(vSplitter);
     m_packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_packetTableView->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_packetTableView->setAlternatingRowColors(true);
     m_packetTableView->installEventFilter(this);
     vSplitter->addWidget(m_packetTableView);
 
-    m_protocolTree = new QTreeWidget(this);
+    m_protocolTree = new QTreeWidget(vSplitter);
     m_protocolTree->setHeaderLabel("Protocol Tree");
     m_protocolTree->setStyleSheet("QTreeWidget { background: white; font-family: 'Consolas'; }");
     m_protocolTree->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -110,7 +114,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     m_protocolTree->installEventFilter(this);
     vSplitter->addWidget(m_protocolTree);
 
-    m_hexView = new QTextEdit(this);
+    m_hexView = new QTextEdit(vSplitter);
     m_hexView->setReadOnly(true);
     m_hexView->setFont(QFont("Consolas", 10));
     m_hexView->setPlaceholderText("HEX payload");
@@ -122,7 +126,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     leftLayout->addWidget(vSplitter);
     mainHSplitter->addWidget(leftWidget);
 
-    auto* rightWidget = new QWidget(this);
+    auto* rightWidget = new QWidget(mainHSplitter);
     rightWidget->setMinimumWidth(240);
     auto* rightLayout = new QVBoxLayout(rightWidget);
     m_protocolPieWidget = new ProtocolPieWidget(rightWidget);
