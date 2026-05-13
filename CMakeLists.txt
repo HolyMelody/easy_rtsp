@@ -60,6 +60,7 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/GopUpdater.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/QoSUpdater.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/ScoresUpdater.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/AssessmentReportBuilder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/StandardsComplianceMatrix.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/TabVisibilityUpdater.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/SDPTranslationHelper.cpp
@@ -77,6 +78,10 @@ set(RTSP_ANALYZER_CORE_SOURCES
 )
 
 add_library(rtsp_analyzer_core STATIC ${RTSP_ANALYZER_CORE_SOURCES})
+
+if(MSVC)
+    target_compile_options(rtsp_analyzer_core PRIVATE /FS)
+endif()
 
 target_include_directories(rtsp_analyzer_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src

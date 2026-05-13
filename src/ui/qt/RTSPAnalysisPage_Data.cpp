@@ -513,12 +513,6 @@ void RTSPAnalysisPage::updateScores()
         return;
     }
 
-    const QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
-    const QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
-    const SDPInfo sdpInfo = m_lastSdpInfo.mediaStreams.isEmpty() ? m_analyzer->getSDPInfo() : m_lastSdpInfo;
-    const ComplianceScore compliance = m_complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies);
-    setDeductions(compliance.deductionDetails);
-
     ScoresContext ctx;
     ctx.analyzer = m_analyzer;
     ctx.complianceScorer = m_complianceScorer;
@@ -533,7 +527,9 @@ void RTSPAnalysisPage::updateScores()
     ctx.qosSamples = &m_qosSamples;
     ctx.gopHistory = &m_gopHistory;
     ctx.lastSdpInfo = &m_lastSdpInfo;
-    nccs::updateScores(ctx);
+    const AssessmentSnapshot snapshot = nccs::buildAssessmentSnapshot(ctx);
+    setDeductions(snapshot.compliance.deductionDetails);
+    nccs::applyAssessmentSnapshot(ctx, snapshot);
 }
 
 void RTSPAnalysisPage::onNaluAutoScrollToggled()

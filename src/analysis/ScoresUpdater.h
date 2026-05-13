@@ -4,6 +4,7 @@
 #include <QTableWidget>
 #include <QLabel>
 #include "analysis/RTSPDataModels.h"
+#include "analysis/StandardsComplianceMatrix.h"
 
 namespace nccs {
 
@@ -11,6 +12,16 @@ class RTSPAnalyzerThread;
 class ComplianceScorer;
 class TransportHealthScorer;
 class CodecScorer;
+
+struct AssessmentSnapshot {
+    ComplianceScore compliance;
+    TransportHealthScore transport;
+    CodecScore codec;
+    QVector<ComplianceMatrixRow> matrixRows;
+    double overallScore = 0.0;
+    QString category = "Critical";
+    QString categoryColor = "#D13438";
+};
 
 struct ScoresContext {
     RTSPAnalyzerThread* analyzer = nullptr;
@@ -28,6 +39,8 @@ struct ScoresContext {
     SDPInfo* lastSdpInfo = nullptr;
 };
 
+AssessmentSnapshot buildAssessmentSnapshot(const ScoresContext& ctx);
+void applyAssessmentSnapshot(const ScoresContext& ctx, const AssessmentSnapshot& snapshot);
 void updateScores(const ScoresContext& ctx);
 
 } // namespace nccs

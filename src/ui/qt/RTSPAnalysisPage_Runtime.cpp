@@ -11,12 +11,30 @@
 #include <QUrl>
 
 #include "ModernMessageDialog.h"
+#include "analysis/AssessmentReportBuilder.h"
 #include "analysis/ReportExporter.h"
 #include "analysis/ReportExporterMd.h"
+#include "analysis/ScoresUpdater.h"
 #include "infrastructure/EnvironmentChecker.h"
 #include "ui/qt/PacketDetailPresenter.h"
 
 namespace nccs {
+
+namespace {
+
+QMap<QString, QString> collectDeductions(const QSet<QString>& keys, const QMap<QString, QString>& details)
+{
+    QMap<QString, QString> result;
+    for (const auto& key : keys) {
+        const QString detail = details.value(key);
+        if (!detail.isEmpty()) {
+            result.insert(key, detail);
+        }
+    }
+    return result;
+}
+
+} // namespace
 
 void RTSPAnalysisPage::onPlayClicked()
 {
@@ -414,19 +432,27 @@ void RTSPAnalysisPage::setupDeductionContextMenu()
 
 void RTSPAnalysisPage::copyDeductionsToClipboard()
 {
-    if (m_historicalDeductionKeys.isEmpty()) {
-        QGuiApplication::clipboard()->setText("No deductions recorded.");
-        return;
+    QMap<QString, QString> deductions = collectDeductions(m_historicalDeductionKeys, m_historicalDeductionDetails);
+    if (deductions.isEmpty()) {
+        ScoresContext ctx;
+        ctx.analyzer = m_analyzer;
+        ctx.complianceScorer = m_complianceScorer;
+        ctx.transportScorer = m_transportScorer;
+        ctx.codecScorer = m_codecScorer;
+        ctx.complianceTable = m_complianceTable;
+        ctx.overallScoreLabel = m_overallScoreLabel;
+        ctx.scoreCategoryLabel = m_scoreCategoryLabel;
+        ctx.transportScoreLabel = m_transportScoreLabel;
+        ctx.codecScoreLabel = m_codecScoreLabel;
+        ctx.complianceScoreLabel = m_complianceScoreLabel;
+        ctx.qosSamples = &m_qosSamples;
+        ctx.gopHistory = &m_gopHistory;
+        ctx.lastSdpInfo = &m_lastSdpInfo;
+        const AssessmentSnapshot snapshot = buildAssessmentSnapshot(ctx);
+        deductions = snapshot.compliance.deductionDetails;
     }
 
-    QStringList allKeys = m_historicalDeductionKeys.values();
-    allKeys.sort();
-
-    QString text = "RTSP Assessment Recommendations\n";
-    for (const QString& key : allKeys) {
-        text += QString("- %1: %2\n").arg(key, m_historicalDeductionDetails.value(key));
-    }
-    QGuiApplication::clipboard()->setText(text);
+    QGuiApplication::clipboard()->setText(buildAssessmentRecommendationText(deductions));
     ModernMessageDialog::showInfo(this, "Copied", "Recommendations copied to the clipboard.");
 }
 
@@ -442,25 +468,32 @@ void RTSPAnalysisPage::exportDashboardMarkdown()
         return;
     }
 
-    QString markdown;
-    markdown += "# RTSP Assessment Report\n\n";
-    markdown += QString("- Generated: %1\n").arg(QDateTime::currentDateTime().toString(Qt::ISODate));
-    markdown += QString("- Target URL: %1\n").arg(m_urlInput ? m_urlInput->text() : QString("unknown"));
-    markdown += QString("- Overall score: %1 (%2)\n\n")
-        .arg(m_overallScoreLabel ? m_overallScoreLabel->text() : QString("n/a"),
-             m_scoreCategoryLabel ? m_scoreCategoryLabel->text() : QString("n/a"));
-
-    if (m_historicalDeductionKeys.isEmpty()) {
-        markdown += "No deductions were recorded.\n";
-    } else {
-        markdown += "## Recommendations\n";
-        QStringList allKeys = m_historicalDeductionKeys.values();
-        allKeys.sort();
-        for (const QString& key : allKeys) {
-            markdown += QString("- **%1**: %2\n").arg(key, m_historicalDeductionDetails.value(key));
-        }
-        markdown += "\n";
+    ScoresContext ctx;
+    ctx.analyzer = m_analyzer;
+    ctx.complianceScorer = m_complianceScorer;
+    ctx.transportScorer = m_transportScorer;
+    ctx.codecScorer = m_codecScorer;
+    ctx.complianceTable = m_complianceTable;
+    ctx.overallScoreLabel = m_overallScoreLabel;
+    ctx.scoreCategoryLabel = m_scoreCategoryLabel;
+    ctx.transportScoreLabel = m_transportScoreLabel;
+    ctx.codecScoreLabel = m_codecScoreLabel;
+    ctx.complianceScoreLabel = m_complianceScoreLabel;
+    ctx.qosSamples = &m_qosSamples;
+    ctx.gopHistory = &m_gopHistory;
+    ctx.lastSdpInfo = &m_lastSdpInfo;
+    const AssessmentSnapshot snapshot = buildAssessmentSnapshot(ctx);
+    QMap<QString, QString> deductions = collectDeductions(m_historicalDeductionKeys, m_historicalDeductionDetails);
+    for (auto it = snapshot.compliance.deductionDetails.begin(); it != snapshot.compliance.deductionDetails.end(); ++it) {
+        deductions[it.key()] = it.value();
     }
+
+    AssessmentReportInput reportInput;
+    reportInput.targetUrl = m_urlInput ? m_urlInput->text() : QString("unknown");
+    reportInput.snapshot = snapshot;
+    reportInput.deductions = deductions;
+    reportInput.generatedAt = QDateTime::currentDateTime();
+    const QString markdown = buildAssessmentReportMarkdown(reportInput);
 
     QFile file(filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {

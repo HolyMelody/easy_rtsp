@@ -11,56 +11,94 @@
 
 namespace nccs {
 
-void updateScores(const ScoresContext& ctx)
+namespace {
+
+void evaluateScoreCategory(double overallScore, QString* category, QString* color)
 {
+    QString resolvedCategory = "Critical";
+    QString resolvedColor = "#D13438";
+    if (overallScore >= 90.0) {
+        resolvedCategory = "Excellent";
+        resolvedColor = "#107C10";
+    } else if (overallScore >= 75.0) {
+        resolvedCategory = "Good";
+        resolvedColor = "#D97706";
+    } else if (overallScore >= 60.0) {
+        resolvedCategory = "Fair";
+        resolvedColor = "#0078D4";
+    }
+
+    if (category) {
+        *category = resolvedCategory;
+    }
+    if (color) {
+        *color = resolvedColor;
+    }
+}
+
+} // namespace
+
+AssessmentSnapshot buildAssessmentSnapshot(const ScoresContext& ctx)
+{
+    AssessmentSnapshot snapshot;
     if (!ctx.analyzer || !ctx.complianceScorer || !ctx.transportScorer || !ctx.codecScorer) {
-        return;
+        evaluateScoreCategory(snapshot.overallScore, &snapshot.category, &snapshot.categoryColor);
+        return snapshot;
     }
 
     const QVector<SignalingRecord> signalingRecords = ctx.analyzer->getSignalingRecords();
     const QVector<Anomaly> anomalies = ctx.analyzer->getAnomalies();
     SDPInfo sdpInfo = ctx.lastSdpInfo ? *ctx.lastSdpInfo : ctx.analyzer->getSDPInfo();
 
-    const ComplianceScore compliance = ctx.complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies);
-    const TransportHealthScore transport = ctx.transportScorer->calculateScore(ctx.qosSamples ? *ctx.qosSamples : QVector<RTPStats>());
-    const CodecScore codec = ctx.codecScorer->calculateScore(
+    snapshot.compliance = ctx.complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies);
+    snapshot.transport = ctx.transportScorer->calculateScore(ctx.qosSamples ? *ctx.qosSamples : QVector<RTPStats>());
+    snapshot.codec = ctx.codecScorer->calculateScore(
         ctx.gopHistory ? *ctx.gopHistory : QVector<NALUInfo>(),
         ctx.analyzer->getGopMetrics(),
         sdpInfo);
 
-    const double overallScore = (compliance.overallScore + transport.overallScore + codec.overallScore) / 3.0;
+    snapshot.overallScore = (snapshot.compliance.overallScore + snapshot.transport.overallScore + snapshot.codec.overallScore) / 3.0;
+    evaluateScoreCategory(snapshot.overallScore, &snapshot.category, &snapshot.categoryColor);
 
-    QString category = "Critical";
-    QString color = "#D13438";
-    if (overallScore >= 90.0) {
-        category = "Excellent";
-        color = "#107C10";
-    } else if (overallScore >= 75.0) {
-        category = "Good";
-        color = "#D97706";
-    } else if (overallScore >= 60.0) {
-        category = "Fair";
-        color = "#0078D4";
+    ComplianceMatrixContext matrixCtx;
+    matrixCtx.signalingRecords = signalingRecords;
+    matrixCtx.anomalies = anomalies;
+    matrixCtx.sdpInfo = sdpInfo;
+    matrixCtx.qosSamples = ctx.qosSamples ? *ctx.qosSamples : QVector<RTPStats>();
+    matrixCtx.gopHistory = ctx.gopHistory ? *ctx.gopHistory : QVector<NALUInfo>();
+    matrixCtx.gopMetrics = ctx.analyzer->getGopMetrics();
+    matrixCtx.compliance = snapshot.compliance;
+    matrixCtx.transport = snapshot.transport;
+    matrixCtx.codec = snapshot.codec;
+    snapshot.matrixRows = buildComplianceMatrix(matrixCtx);
+
+    return snapshot;
+}
+
+void applyAssessmentSnapshot(const ScoresContext& ctx, const AssessmentSnapshot& snapshot)
+{
+    if (!ctx.analyzer || !ctx.complianceScorer || !ctx.transportScorer || !ctx.codecScorer) {
+        return;
     }
 
     if (ctx.overallScoreLabel) {
-        ctx.overallScoreLabel->setText(QString::number(overallScore, 'f', 1));
-        ctx.overallScoreLabel->setStyleSheet(QString("font-size: 64px; font-weight: 900; color: %1;").arg(color));
+        ctx.overallScoreLabel->setText(QString::number(snapshot.overallScore, 'f', 1));
+        ctx.overallScoreLabel->setStyleSheet(QString("font-size: 64px; font-weight: 900; color: %1;").arg(snapshot.categoryColor));
     }
     if (ctx.scoreCategoryLabel) {
-        ctx.scoreCategoryLabel->setText(category);
+        ctx.scoreCategoryLabel->setText(snapshot.category);
         ctx.scoreCategoryLabel->setStyleSheet(QString(
             "font-size: 16px; font-weight: bold; color: %1; "
-            "padding: 5px; background: rgba(0,0,0,0.05); border-radius: 4px;").arg(color));
+            "padding: 5px; background: rgba(0,0,0,0.05); border-radius: 4px;").arg(snapshot.categoryColor));
     }
     if (ctx.transportScoreLabel) {
-        ctx.transportScoreLabel->setText(QString("%1 / 100").arg(transport.overallScore, 0, 'f', 1));
+        ctx.transportScoreLabel->setText(QString("%1 / 100").arg(snapshot.transport.overallScore, 0, 'f', 1));
     }
     if (ctx.codecScoreLabel) {
-        ctx.codecScoreLabel->setText(QString("%1 / 100").arg(codec.overallScore, 0, 'f', 1));
+        ctx.codecScoreLabel->setText(QString("%1 / 100").arg(snapshot.codec.overallScore, 0, 'f', 1));
     }
     if (ctx.complianceScoreLabel) {
-        ctx.complianceScoreLabel->setText(QString("%1 / 100").arg(compliance.overallScore, 0, 'f', 1));
+        ctx.complianceScoreLabel->setText(QString("%1 / 100").arg(snapshot.compliance.overallScore, 0, 'f', 1));
     }
 
     if (!ctx.complianceTable) {
@@ -70,19 +108,7 @@ void updateScores(const ScoresContext& ctx)
     ctx.complianceTable->setRowCount(0);
     ctx.complianceTable->setUpdatesEnabled(false);
 
-    ComplianceMatrixContext matrixCtx;
-    matrixCtx.signalingRecords = signalingRecords;
-    matrixCtx.anomalies = anomalies;
-    matrixCtx.sdpInfo = sdpInfo;
-    matrixCtx.qosSamples = ctx.qosSamples ? *ctx.qosSamples : QVector<RTPStats>();
-    matrixCtx.gopHistory = ctx.gopHistory ? *ctx.gopHistory : QVector<NALUInfo>();
-    matrixCtx.gopMetrics = ctx.analyzer->getGopMetrics();
-    matrixCtx.compliance = compliance;
-    matrixCtx.transport = transport;
-    matrixCtx.codec = codec;
-
-    const QVector<ComplianceMatrixRow> rows = buildComplianceMatrix(matrixCtx);
-    for (const auto& rowData : rows) {
+    for (const auto& rowData : snapshot.matrixRows) {
         const int row = ctx.complianceTable->rowCount();
         ctx.complianceTable->insertRow(row);
 
@@ -136,6 +162,11 @@ void updateScores(const ScoresContext& ctx)
     }
 
     ctx.complianceTable->setUpdatesEnabled(true);
+}
+
+void updateScores(const ScoresContext& ctx)
+{
+    applyAssessmentSnapshot(ctx, buildAssessmentSnapshot(ctx));
 }
 
 } // namespace nccs
