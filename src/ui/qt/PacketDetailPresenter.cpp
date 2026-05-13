@@ -447,6 +447,8 @@ void PacketDetailPresenter::clear()
 {
     m_tsharkDetailCache.clear();
     m_lastRequestedDetailFrame = 0;
+    m_lastRequestedUiFrame = 0;
+    m_lastRequestedBackendFrame = 0;
 }
 
 void PacketDetailPresenter::cacheDetailObject(uint64_t frameNumber, const QJsonObject& detail)
@@ -511,9 +513,17 @@ void PacketDetailPresenter::handleProbePacketDetail(uint64_t frameNumber, const 
             .arg(repaired ? " [repaired]" : ""));
     }
 
-    if (m_lastRequestedDetailFrame == frameNumber && !detailObject.isEmpty()) {
-        renderDetailTree(frameNumber, QJsonDocument(detailObject).toJson(QJsonDocument::Indented));
+    const bool frameMatchesPending =
+        (m_lastRequestedDetailFrame == frameNumber) ||
+        (m_lastRequestedUiFrame == frameNumber) ||
+        (m_lastRequestedBackendFrame == frameNumber);
+
+    if (frameMatchesPending && !detailObject.isEmpty()) {
+        const uint64_t displayFrame = m_lastRequestedUiFrame > 0 ? m_lastRequestedUiFrame : frameNumber;
+        renderDetailTree(displayFrame, QJsonDocument(detailObject).toJson(QJsonDocument::Indented));
         m_lastRequestedDetailFrame = 0;
+        m_lastRequestedUiFrame = 0;
+        m_lastRequestedBackendFrame = 0;
     }
 }
 
@@ -554,15 +564,18 @@ void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t bac
         m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): requesting detail...").arg(uiFrameId));
         m_hexView->setPlaceholderText("Loading packet data from backend...");
     }
-    m_lastRequestedDetailFrame = backendFrameId;
+    const uint64_t requestFrame = backendFrameId > 0 ? backendFrameId : uiFrameId;
+    m_lastRequestedDetailFrame = requestFrame;
+    m_lastRequestedUiFrame = uiFrameId;
+    m_lastRequestedBackendFrame = backendFrameId;
 
     if (m_probeClient && m_probeClient->isConnected()) {
-        m_probeClient->requestPacketDetail(backendFrameId);
-        QTimer::singleShot(1500, this, [this, uiFrameId, backendFrameId, summaryDetail]() {
-            if (!m_protocolTree || m_lastRequestedDetailFrame != backendFrameId) {
+        m_probeClient->requestPacketDetail(requestFrame);
+        QTimer::singleShot(1500, this, [this, uiFrameId, requestFrame, summaryDetail]() {
+            if (!m_protocolTree || m_lastRequestedDetailFrame != requestFrame) {
                 return;
             }
-            if (m_tsharkDetailCache.contains(uiFrameId) || m_tsharkDetailCache.contains(backendFrameId)) {
+            if (m_tsharkDetailCache.contains(uiFrameId) || m_tsharkDetailCache.contains(requestFrame)) {
                 return;
             }
             if (!summaryDetail.isEmpty()) {
@@ -572,6 +585,9 @@ void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t bac
             } else {
                 m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): probe timeout").arg(uiFrameId));
             }
+            m_lastRequestedDetailFrame = 0;
+            m_lastRequestedUiFrame = 0;
+            m_lastRequestedBackendFrame = 0;
         });
     } else {
         if (!summaryDetail.isEmpty()) {

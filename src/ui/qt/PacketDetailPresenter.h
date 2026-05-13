@@ -44,6 +44,8 @@ private:
     ProbeClient* m_probeClient = nullptr;
     QMap<uint64_t, QJsonObject> m_tsharkDetailCache;
     uint64_t m_lastRequestedDetailFrame = 0;
+    uint64_t m_lastRequestedUiFrame = 0;
+    uint64_t m_lastRequestedBackendFrame = 0;
 };
 
 } // namespace nccs

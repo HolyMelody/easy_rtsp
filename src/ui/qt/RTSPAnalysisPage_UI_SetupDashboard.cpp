@@ -65,12 +65,14 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_hideKeepAliveCheck->setChecked(true);
 
     auto* row1 = new QHBoxLayout();
+    row1->setSpacing(8);
     row1->addWidget(m_enableSignalingCheck);
     row1->addWidget(m_enablePerformanceCheck);
     row1->addWidget(m_enableExpertCheck);
     row1->addStretch();
 
     auto* row2 = new QHBoxLayout();
+    row2->setSpacing(8);
     row2->addWidget(m_enableGopCheck);
     row2->addWidget(m_enableQosCheck);
     row2->addWidget(m_enableSdpCheck);

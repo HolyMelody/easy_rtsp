@@ -180,7 +180,9 @@ void RTSPAnalysisPage::setupControlBar()
 
     m_statusLabel = new QLabel("Idle", m_controlPanel);
     m_statusLabel->setObjectName("statusBadge");
-    m_statusLabel->setMinimumWidth(140);
+    m_statusLabel->setMinimumWidth(108);
+    m_statusLabel->setMaximumWidth(210);
+    m_statusLabel->setWordWrap(false);
 
     auto* sourceRow = new QHBoxLayout();
     sourceRow->setContentsMargins(0, 0, 0, 0);
@@ -197,7 +199,7 @@ void RTSPAnalysisPage::setupControlBar()
     actionRow->addWidget(m_pauseButton);
     actionRow->addSpacing(4);
     actionRow->addWidget(liveTag);
-    actionRow->addWidget(m_statusLabel, 1);
+    actionRow->addWidget(m_statusLabel);
 
     rootLayout->addLayout(sourceRow);
     rootLayout->addLayout(actionRow);
