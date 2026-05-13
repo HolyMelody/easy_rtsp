@@ -13,6 +13,7 @@
 #include <thread>
 #include <chrono>
 #include <future>
+#include <atomic>
 
 // Windows includes for D3D (winsock2.h must be before windows.h)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -159,14 +160,19 @@ void RTSPPlayerController::cleanup()
 
 bool RTSPPlayerController::play(const std::string& url, int channelId)
 {
+    std::lock_guard<std::mutex> playStopLock(m_impl->playStopMutex);
+
     std::cout << "\n[RTSP][UI_ENTRY] play(url, id) called! URL: " << url << " ID: " << channelId << std::endl;
     
     // Stop old thread first
     m_impl->shouldStop = true;
     
-    m_impl->currentUrl = url;
-    m_impl->channelId = channelId;
-    m_impl->isPlaying = false;
+    {
+        std::lock_guard<std::mutex> lock(m_impl->mutex);
+        m_impl->currentUrl = url;
+        m_impl->channelId = channelId;
+        m_impl->isPlaying = false;
+    }
     
     // Execute in new thread: wait for old thread to finish, then start new connection
     // This ensures UI thread is never blocked
@@ -197,7 +203,8 @@ bool RTSPPlayerController::stop(int channelId)
     {
         std::lock_guard<std::mutex> lock(m_impl->mutex);
 
-        if (!m_impl->isPlaying) {
+        const bool hasJoinableThread = m_impl->readThread && m_impl->readThread->joinable();
+        if (!m_impl->isPlaying && !hasJoinableThread) {
             std::cout << "[RTSPController] Not currently playing, nothing to stop" << std::endl;
             return true;
         }

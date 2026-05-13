@@ -11,6 +11,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 
+#include "analysis/RTSPDataModels.h"
 #include "infrastructure/network/ProbeClient.h"
 
 namespace nccs {
@@ -302,6 +303,59 @@ QString findHexCandidate(const QJsonValue& value, const QString& currentKey = {}
     return {};
 }
 
+QJsonObject buildSummaryDetailObject(uint64_t uiFrameId, uint64_t backendFrameId, const PacketSummary& packet)
+{
+    QJsonObject frame;
+    frame.insert("frame_frame_number", QString::number(uiFrameId));
+    frame.insert("frame_backend_number", QString::number(backendFrameId));
+    frame.insert("frame_time_relative", packet.timestamp);
+    frame.insert("frame_len", static_cast<int>(packet.length));
+    frame.insert("frame_protocols", packet.protocol);
+    frame.insert("frame_truth_source", static_cast<int>(packet.truthSource));
+
+    QJsonObject endpoint;
+    if (!packet.srcIp.isEmpty()) {
+        endpoint.insert("ip_src", packet.srcIp);
+    }
+    if (!packet.dstIp.isEmpty()) {
+        endpoint.insert("ip_dst", packet.dstIp);
+    }
+
+    QJsonObject status;
+    status.insert("packet_status", static_cast<int>(packet.status));
+    status.insert("health_status", static_cast<int>(packet.healthStatus));
+    status.insert("has_seq_gap", packet.hasSeqGap);
+    status.insert("loss_count", static_cast<int>(packet.lossCount));
+    status.insert("is_keep_alive", packet.isKeepAlive);
+
+    QJsonObject layers;
+    layers.insert("frame", frame);
+    if (!endpoint.isEmpty()) {
+        layers.insert("ip", endpoint);
+    }
+    layers.insert("diagnostic_status", status);
+    if (packet.protocol.contains("RTP", Qt::CaseInsensitive) || packet.rtpSeq != 0) {
+        QJsonObject rtp;
+        rtp.insert("rtp_rtp_seq", static_cast<int>(packet.rtpSeq));
+        rtp.insert("video_frame_no", QString::number(packet.videoFrameNo));
+        rtp.insert("nalu_type", static_cast<int>(packet.naluType));
+        rtp.insert("is_keyframe", packet.isKeyframe);
+        rtp.insert("fu_start", packet.fuStart);
+        rtp.insert("fu_end", packet.fuEnd);
+        rtp.insert("is_complete", packet.isComplete);
+        layers.insert("rtp", rtp);
+    }
+    if (!packet.info.isEmpty()) {
+        QJsonObject info;
+        info.insert("_ws_col_Info", packet.info);
+        layers.insert("summary", info);
+    }
+
+    QJsonObject root;
+    root.insert("layers", layers);
+    return root;
+}
+
 QJsonDocument parsePacketDetailJson(const QString& rawJson, bool* repaired, QString* sanitized)
 {
     QString cleanJson = rawJson;
@@ -468,7 +522,7 @@ bool PacketDetailPresenter::hasCachedDetail(uint64_t frameNumber) const
     return m_tsharkDetailCache.contains(frameNumber);
 }
 
-void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t backendFrameId)
+void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t backendFrameId, const PacketSummary* summary)
 {
     if (!m_protocolTree || !m_hexView || uiFrameId == 0) {
         return;
@@ -476,6 +530,9 @@ void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t bac
 
     m_protocolTree->clear();
     m_hexView->clear();
+    const QJsonObject summaryDetail = summary
+        ? buildSummaryDetailObject(uiFrameId, backendFrameId, *summary)
+        : QJsonObject();
 
     if (m_tsharkDetailCache.contains(uiFrameId)) {
         m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): local capture").arg(uiFrameId));
@@ -489,23 +546,39 @@ void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t bac
         return;
     }
 
-    m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): requesting detail...").arg(uiFrameId));
-    m_hexView->setPlaceholderText("Loading packet data from backend...");
+    if (!summaryDetail.isEmpty()) {
+        renderDetailTree(uiFrameId, QJsonDocument(summaryDetail).toJson(QJsonDocument::Compact));
+        m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): summary fallback; requesting detail...").arg(uiFrameId));
+        m_hexView->setPlainText("Full hexadecimal payload is not available in the summary fallback.");
+    } else {
+        m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): requesting detail...").arg(uiFrameId));
+        m_hexView->setPlaceholderText("Loading packet data from backend...");
+    }
     m_lastRequestedDetailFrame = backendFrameId;
 
     if (m_probeClient && m_probeClient->isConnected()) {
         m_probeClient->requestPacketDetail(backendFrameId);
-        QTimer::singleShot(1500, this, [this, uiFrameId, backendFrameId]() {
+        QTimer::singleShot(1500, this, [this, uiFrameId, backendFrameId, summaryDetail]() {
             if (!m_protocolTree || m_lastRequestedDetailFrame != backendFrameId) {
                 return;
             }
             if (m_tsharkDetailCache.contains(uiFrameId) || m_tsharkDetailCache.contains(backendFrameId)) {
                 return;
             }
-            m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): probe timeout").arg(uiFrameId));
+            if (!summaryDetail.isEmpty()) {
+                renderDetailTree(uiFrameId, QJsonDocument(summaryDetail).toJson(QJsonDocument::Compact));
+                m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): summary fallback; probe timeout").arg(uiFrameId));
+                m_hexView->setPlainText("Full hexadecimal payload is not available in the summary fallback.");
+            } else {
+                m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): probe timeout").arg(uiFrameId));
+            }
         });
     } else {
-        m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): probe disconnected").arg(uiFrameId));
+        if (!summaryDetail.isEmpty()) {
+            m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): summary fallback; probe disconnected").arg(uiFrameId));
+        } else {
+            m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): probe disconnected").arg(uiFrameId));
+        }
     }
 }
 
@@ -585,4 +658,3 @@ void PacketDetailPresenter::renderDetailTree(uint64_t frameId, const QString& js
 }
 
 } // namespace nccs
-

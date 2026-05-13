@@ -42,6 +42,7 @@ class TSharkProcess : public QObject {
 
 public:
     explicit TSharkProcess(QObject* parent = nullptr);
+    ~TSharkProcess() override;
     
     // Set custom tshark path (from EnvironmentChecker)
     void setTSharkPath(const QString& path);

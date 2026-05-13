@@ -52,7 +52,13 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
     }
 
     auto getFirst = [](const QJsonValue& val) -> QString {
-        if (val.isArray()) return val.toArray().first().toVariant().toString();
+        if (val.isArray()) {
+            const QJsonArray array = val.toArray();
+            if (array.isEmpty()) {
+                return {};
+            }
+            return array.first().toVariant().toString();
+        }
         return val.toVariant().toString();
     };
 

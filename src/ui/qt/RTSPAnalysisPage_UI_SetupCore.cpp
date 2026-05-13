@@ -112,6 +112,7 @@ void RTSPAnalysisPage::setupControlBar()
     auto* rootLayout = new QVBoxLayout(m_controlPanel);
     rootLayout->setContentsMargins(18, 14, 18, 14);
     rootLayout->setSpacing(10);
+    rootLayout->setSizeConstraint(QLayout::SetMinimumSize);
 
     auto* sourceLabel = new QLabel("RTSP Source", m_controlPanel);
     sourceLabel->setObjectName("controlCaption");
@@ -126,6 +127,7 @@ void RTSPAnalysisPage::setupControlBar()
 
     auto* networkLabel = new QLabel("Capture NIC", m_controlPanel);
     networkLabel->setObjectName("controlCaption");
+    networkLabel->setMinimumWidth(88);
 
     m_interfaceCombo = new QComboBox(m_controlPanel);
     m_interfaceCombo->addItem("AUTO", "AUTO");
@@ -180,24 +182,25 @@ void RTSPAnalysisPage::setupControlBar()
     m_statusLabel->setObjectName("statusBadge");
     m_statusLabel->setMinimumWidth(140);
 
-    auto* controlsGrid = new QGridLayout();
-    controlsGrid->setContentsMargins(0, 0, 0, 0);
-    controlsGrid->setHorizontalSpacing(12);
-    controlsGrid->setVerticalSpacing(10);
-    controlsGrid->setColumnStretch(1, 1);
-    controlsGrid->setColumnStretch(3, 1);
-    controlsGrid->setColumnStretch(8, 1);
+    auto* sourceRow = new QHBoxLayout();
+    sourceRow->setContentsMargins(0, 0, 0, 0);
+    sourceRow->setSpacing(12);
+    sourceRow->addWidget(sourceLabel);
+    sourceRow->addWidget(m_urlInput, 1);
 
-    controlsGrid->addWidget(sourceLabel, 0, 0);
-    controlsGrid->addWidget(m_urlInput, 0, 1, 1, 8);
-    controlsGrid->addWidget(networkLabel, 1, 0);
-    controlsGrid->addWidget(m_interfaceCombo, 1, 1, 1, 2);
-    controlsGrid->addWidget(m_playButton, 1, 3);
-    controlsGrid->addWidget(m_pauseButton, 1, 4);
-    controlsGrid->addWidget(liveTag, 1, 5);
-    controlsGrid->addWidget(m_statusLabel, 1, 6, 1, 3);
+    auto* actionRow = new QHBoxLayout();
+    actionRow->setContentsMargins(0, 0, 0, 0);
+    actionRow->setSpacing(12);
+    actionRow->addWidget(networkLabel);
+    actionRow->addWidget(m_interfaceCombo, 1);
+    actionRow->addWidget(m_playButton);
+    actionRow->addWidget(m_pauseButton);
+    actionRow->addSpacing(4);
+    actionRow->addWidget(liveTag);
+    actionRow->addWidget(m_statusLabel, 1);
 
-    rootLayout->addLayout(controlsGrid);
+    rootLayout->addLayout(sourceRow);
+    rootLayout->addLayout(actionRow);
 
     auto* metricsRow = new QHBoxLayout();
     metricsRow->setContentsMargins(0, 0, 0, 0);
@@ -232,8 +235,8 @@ void RTSPAnalysisPage::setupControlBar()
 
     rootLayout->addLayout(metricsRow);
     m_controlPanel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-    m_controlPanel->setMinimumHeight(0);
-    m_controlPanel->adjustSize();
+    m_controlPanel->setMinimumHeight(qMax(132, rootLayout->sizeHint().height()));
+    m_controlPanel->updateGeometry();
 }
 
 } // namespace nccs

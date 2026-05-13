@@ -62,6 +62,7 @@ private:
 
     quint32 m_nextBlockSize = 0;
     QProcess* m_probeProcess;
+    bool m_shuttingDown = false;
 };
 
 } // namespace nccs

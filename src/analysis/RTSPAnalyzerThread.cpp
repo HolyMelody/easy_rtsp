@@ -38,19 +38,9 @@ RTSPAnalyzerThread::RTSPAnalyzerThread(QObject* parent)
 
 RTSPAnalyzerThread::~RTSPAnalyzerThread()
 {
-    {
-        QMutexLocker locker(&m_mutex);
-        m_stopRequested = true;
-    }
-    m_waitCondition.wakeAll();
-    
-    // 纭繚绾跨▼瀹夊叏閫€鍑猴紝閬垮厤 QThread: Destroyed while thread is still running
-    if (isRunning()) {
-        quit();
-        if (!wait(2000)) { // 缁?2 绉掓椂闂撮€€鍑?
-            terminate();
-            wait();
-        }
+    stopAnalysis();
+    if (isRunning() && !wait(5000)) {
+        qWarning() << "[RTSPAnalyzerThread] Graceful shutdown timed out.";
     }
 }
 
@@ -63,7 +53,7 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
     qDebug() << "[RTSPAnalyzerThread] startAnalysis requested for:" << url;
 
     // If already starting, ignore to prevent race conditions
-    if (m_starting.load()) {
+    if (m_starting.exchange(true)) {
         qDebug() << "[RTSPAnalyzerThread] Already in starting process, ignoring request.";
         return;
     }
@@ -72,60 +62,59 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
     if (isRunning()) {
         qDebug() << "[RTSPAnalyzerThread] Stopping current analysis before restart...";
         stopAnalysis();
-        wait(2000); // Wait for thread to finish
+        if (!wait(5000)) {
+            qWarning() << "[RTSPAnalyzerThread] Restart aborted because previous run is still active.";
+            m_starting = false;
+            return;
+        }
     }
 
-    // Make startAnalysis asynchronous to avoid blocking UI thread
-    std::thread([this, url]() {
-        if (m_starting.exchange(true)) return;
+    {
+        QMutexLocker locker(&m_mutex);
+        m_session.url = url;
+        m_session.state = RTSPSessionState::Idle;
+        m_sessionStartTimeMs = QDateTime::currentMSecsSinceEpoch();
 
-        {
-            QMutexLocker locker(&m_mutex);
-            m_session.url = url;
-            m_session.state = RTSPSessionState::Idle;
-            m_sessionStartTimeMs = QDateTime::currentMSecsSinceEpoch();
+        m_signalingRecords.clear();
+        m_sdpInfo = SDPInfo();
+        m_rtpStats = RTPStats();
+        m_anomalies.clear();
+        m_reassemblyBuffer.clear();
+        m_lastRTCPNTPSeconds = 0;
+        m_lastRTCPNTPFraction = 0;
+        m_hasReceivedRTCP = false;
+        m_logBuffer.clear();
+        m_waitingForSdpBody = false;
+        m_inRtspMessage = false;
+        m_currentRtspMessage.clear();
+        m_cseqTimestamps.clear();
 
-            m_signalingRecords.clear();
-            m_sdpInfo = SDPInfo();
-            m_rtpStats = RTPStats();
-            m_anomalies.clear();
-            m_reassemblyBuffer.clear();
-            m_lastRTCPNTPSeconds = 0;
-            m_lastRTCPNTPFraction = 0;
-            m_hasReceivedRTCP = false;
-            m_logBuffer.clear();
-            m_waitingForSdpBody = false;
-            m_inRtspMessage = false;
-            m_currentRtspMessage.clear();
-            m_cseqTimestamps.clear();
+        m_hasSeenSps = false;
+        m_hasSeenPps = false;
+        m_hasSeenVps = false;
+        m_lastValidPts = -1;
+        m_ffmpegDecodeError.store(false);
 
-            m_hasSeenSps = false;
-            m_hasSeenPps = false;
-            m_hasSeenVps = false;
-            m_lastValidPts = -1;
-            m_ffmpegDecodeError.store(false);
+        // Reset former static locals on each session.
+        m_lastTimingPts = -1;
+        m_ptsJitterAvgInterval = 0.0;
+        m_ptsJitterM2 = 0.0;
+        m_ptsJitterCount = 0;
+        m_lastArrivalTime = 0;
+        m_avgArrivalInterval = 33.3;
+        m_arrivalIntervalValid = false;
+        m_arrivalFrameCount = 0;
+        m_lastLostPackets = 0;
 
-            // [FIX] Reset former static locals on new session
-            m_lastTimingPts = -1;
-            m_ptsJitterAvgInterval = 0.0;
-            m_ptsJitterM2 = 0.0;
-            m_ptsJitterCount = 0;
-            m_lastArrivalTime = 0;
-            m_avgArrivalInterval = 33.3;
-            m_arrivalIntervalValid = false;
-            m_arrivalFrameCount = 0;
-            m_lastLostPackets = 0;
+        setupFFmpegLogCallback();
 
-            setupFFmpegLogCallback();
+        m_running = true;
+        m_stopRequested = false;
+    }
 
-            m_running = true;
-            m_stopRequested = false;
-        }
-        
-        m_starting = false;
-        start(); // Start the QThread
-        qDebug() << "[RTSPAnalyzerThread] Thread started for analysis.";
-    }).detach();
+    m_starting = false;
+    start();
+    qDebug() << "[RTSPAnalyzerThread] Thread started for analysis.";
 }
 
 void RTSPAnalyzerThread::stopAnalysis()
@@ -133,6 +122,7 @@ void RTSPAnalyzerThread::stopAnalysis()
     QMutexLocker locker(&m_mutex);
     m_stopRequested = true;
     m_starting = false;
+    requestInterruption();
     m_waitCondition.wakeAll();
     av_log_set_callback(nullptr);
     g_ffmpegLogOwner.store(nullptr);

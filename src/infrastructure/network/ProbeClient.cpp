@@ -81,7 +81,9 @@ ProbeClient::ProbeClient(QObject* parent)
     m_reconnectTimer->setInterval(3000); // 3s retry
     m_reconnectTimer->setSingleShot(true);
     connect(m_reconnectTimer, &QTimer::timeout, this, [this]() {
-        if (m_socket->state() == QAbstractSocket::UnconnectedState && !m_host.isEmpty()) {
+        if (!m_shuttingDown &&
+            m_socket->state() == QAbstractSocket::UnconnectedState &&
+            !m_host.isEmpty()) {
             connectToProbe(m_host, m_port);
         }
     });
@@ -94,6 +96,7 @@ ProbeClient::~ProbeClient()
 
 void ProbeClient::connectToProbe(const QString& host, quint16 port)
 {
+    m_shuttingDown = false;
     m_host = host;
     m_port = port;
     auto st = m_socket->state();
@@ -217,10 +220,22 @@ void ProbeClient::sendSubscribeDiagnosis()
 
 void ProbeClient::disconnectFromProbe()
 {
-    m_socket->disconnectFromHost();
     m_heartbeatTimer->stop();
     m_reconnectTimer->stop();
+    m_shuttingDown = true;
     m_nextBlockSize = 0;
+
+    if (m_socket->state() != QAbstractSocket::UnconnectedState) {
+        m_socket->abort();
+    }
+
+    if (m_probeProcess->state() != QProcess::NotRunning) {
+        m_probeProcess->terminate();
+        if (!m_probeProcess->waitForFinished(1500)) {
+            m_probeProcess->kill();
+            m_probeProcess->waitForFinished(1500);
+        }
+    }
 }
 
 bool ProbeClient::isConnected() const
@@ -314,6 +329,11 @@ void ProbeClient::requestPacketDetail(uint64_t frameNumber)
 
 void ProbeClient::onConnected()
 {
+    if (m_shuttingDown) {
+        m_socket->abort();
+        return;
+    }
+
     emit connectionStatusChanged(true);
     emit logMessage("Successfully connected to external probe.", "INFO");
     m_heartbeatTimer->start();
@@ -323,10 +343,16 @@ void ProbeClient::onConnected()
 void ProbeClient::onDisconnected()
 {
     emit connectionStatusChanged(false);
-    emit logMessage("Disconnected from probe. Retrying...", "WARN");
     m_heartbeatTimer->stop();
-    m_reconnectTimer->start();
     m_nextBlockSize = 0;
+
+    if (m_shuttingDown) {
+        emit logMessage("Probe connection closed.", "INFO");
+        return;
+    }
+
+    emit logMessage("Disconnected from probe. Retrying...", "WARN");
+    m_reconnectTimer->start();
 }
 
 void ProbeClient::onReadyRead()
@@ -516,7 +542,9 @@ void ProbeClient::onError(QAbstractSocket::SocketError socketError)
 {
     Q_UNUSED(socketError);
     emit logMessage(QString("Socket error: %1").arg(m_socket->errorString()), "ERROR");
-    m_reconnectTimer->start();
+    if (!m_shuttingDown) {
+        m_reconnectTimer->start();
+    }
 }
 
 void ProbeClient::onProbeProcessError(QProcess::ProcessError error)
@@ -535,6 +563,11 @@ void ProbeClient::onProbeProcessError(QProcess::ProcessError error)
 
 void ProbeClient::onProbeProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
+    if (m_shuttingDown) {
+        emit logMessage(QString("Backend Probe Process exited during shutdown with code %1").arg(exitCode), "INFO");
+        return;
+    }
+
     if (exitStatus == QProcess::CrashExit) {
         emit logMessage(QString("Backend Probe Process CRASHED with code %1").arg(exitCode), "ERROR");
     } else {

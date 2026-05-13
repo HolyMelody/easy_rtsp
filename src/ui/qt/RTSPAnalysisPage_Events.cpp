@@ -3,12 +3,9 @@
 #include "RTSPAnalysisPage.h"
 #include <QClipboard>
 #include <QCoreApplication>
+#include <QDebug>
+#include <QLayout>
 #include <QTimer>
-#include <thread>
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 namespace nccs {
 
@@ -78,6 +75,12 @@ void RTSPAnalysisPage::closeEvent(QCloseEvent* event)
     if (m_probeReconnectTimer) {
         m_probeReconnectTimer->stop();
     }
+    if (m_analyzer) {
+        m_analyzer->stopAnalysis();
+        if (m_analyzer->isRunning() && !m_analyzer->wait(5000)) {
+            qWarning() << "[RTSPAnalysisPage] Analyzer did not stop before close timeout.";
+        }
+    }
     if (m_tshark && m_tshark->isRunning()) {
         m_tshark->stopCapture();
     }
@@ -86,9 +89,6 @@ void RTSPAnalysisPage::closeEvent(QCloseEvent* event)
     }
     if (m_probeClient) {
         m_probeClient->disconnectFromProbe();
-    }
-    if (m_analyzer && m_isAnalyzing) {
-        m_analyzer->stopAnalysis();
     }
     if (m_videoWidget) {
         m_videoWidget->stop();
@@ -99,18 +99,11 @@ void RTSPAnalysisPage::closeEvent(QCloseEvent* event)
     if (m_tshark) {
         disconnect(m_tshark, nullptr, this, nullptr);
     }
+    m_isAnalyzing = false;
 
     event->accept();
     QWidget::closeEvent(event);
-    QCoreApplication::exit(0);
     QTimer::singleShot(0, qApp, &QCoreApplication::quit);
-
-#ifdef _WIN32
-    std::thread([]() {
-        Sleep(3000);
-        ExitProcess(0);
-    }).detach();
-#endif
 }
 
 void RTSPAnalysisPage::hideEvent(QHideEvent* event)
@@ -127,6 +120,34 @@ void RTSPAnalysisPage::showEvent(QShowEvent* event)
         exitSilentMode();
     }
     QWidget::showEvent(event);
+
+    auto stabilizeControlPanel = [this]() {
+        if (!m_controlPanel) {
+            return;
+        }
+
+        m_controlPanel->ensurePolished();
+        if (auto* panelLayout = m_controlPanel->layout()) {
+            panelLayout->invalidate();
+            panelLayout->activate();
+        }
+
+        const int targetHeight = qMax(m_controlPanel->minimumSizeHint().height(),
+                                      m_controlPanel->sizeHint().height());
+        if (targetHeight > 0) {
+            m_controlPanel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+            m_controlPanel->setMinimumHeight(targetHeight);
+        }
+
+        m_controlPanel->updateGeometry();
+        if (layout()) {
+            layout()->activate();
+        }
+    };
+
+    stabilizeControlPanel();
+    QTimer::singleShot(0, this, stabilizeControlPanel);
+    QTimer::singleShot(50, this, stabilizeControlPanel);
 }
 
 void RTSPAnalysisPage::enterSilentMode()

@@ -113,9 +113,7 @@ RTSPAnalysisPage::~RTSPAnalysisPage()
     if (m_analyzer) {
         m_analyzer->stopAnalysis();
         if (!m_analyzer->wait(5000)) {
-            qDebug() << "[RTSPAnalysisPage] Analyzer thread wait timeout, terminating...";
-            m_analyzer->terminate();
-            m_analyzer->wait(2000);
+            qWarning() << "[RTSPAnalysisPage] Analyzer thread wait timeout during shutdown.";
         }
     }
 

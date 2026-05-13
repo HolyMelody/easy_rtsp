@@ -10,6 +10,7 @@ class QTextEdit;
 namespace nccs {
 
 class ProbeClient;
+struct PacketSummary;
 
 class PacketDetailPresenter : public QObject
 {
@@ -26,7 +27,7 @@ public:
     void cacheFromLocalCaptureBackendId(uint64_t backendFrameNumber, const QJsonObject& detail);
     void handleProbePacketDetail(uint64_t frameNumber, const QString& json);
 
-    void showOrRequestDetail(uint64_t uiFrameId, uint64_t backendFrameId);
+    void showOrRequestDetail(uint64_t uiFrameId, uint64_t backendFrameId, const PacketSummary* summary = nullptr);
     bool hasCachedDetail(uint64_t frameNumber) const;
 
 private:
@@ -46,4 +47,3 @@ private:
 };
 
 } // namespace nccs
-

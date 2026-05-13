@@ -56,6 +56,17 @@ TSharkProcess::TSharkProcess(QObject* parent)
     // 娉ㄦ剰锛歮_batchTimer 涓嶅湪鏋勯€犲嚱鏁颁腑鍚姩锛屾敼涓?startLiveCapture() 涓惎鍔?
 }
 
+TSharkProcess::~TSharkProcess()
+{
+    stopCapture();
+    m_workerThread.quit();
+    if (!m_workerThread.wait(3000)) {
+        qWarning() << "[TSharkProcess] Worker thread did not stop in time; forcing shutdown.";
+        m_workerThread.terminate();
+        m_workerThread.wait(1000);
+    }
+}
+
 void TSharkProcess::setBatchInterval(int ms)
 {
     m_batchTimer.setInterval(ms);
@@ -279,14 +290,11 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     // ACTUALLY: We will use a more robust way: use -w and -P (print packets even when writing to file)
     // -V (verbose) or -T (format) with -P
     if (!savePath.isEmpty()) {
-        // TShark -w AND -T json cannot coexist easily in one process stdout stream.
-        // We will use -w for saving, but we MUST ensure it doesn't break the JSON output.
         arguments << "-w" << savePath;
-        arguments << "-P" << "-V" << "-T" << "json"; 
+        arguments << "-P" << "-l" << "-T" << "ek" << "-x";
     } else {
-        // For live JSON, we use -l (line-buffered) and Full JSON format for deep analysis.
-        // -x added to include hex raw data for the Hex View.
-        arguments << "-l" << "-T" << "json" << "-x"; 
+        // EK produces one packet JSON object per line. The live parser consumes line-delimited JSON.
+        arguments << "-l" << "-T" << "ek" << "-x";
     }
     
     // Force dissection of RTSP and RTP even on non-standard ports
