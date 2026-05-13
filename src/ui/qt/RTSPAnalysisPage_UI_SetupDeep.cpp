@@ -30,7 +30,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     mainLayout->setSpacing(0);
 
     auto* toolBar = new QWidget(m_deepDiagnosisWidget);
-    toolBar->setMinimumHeight(54);
+    toolBar->setMinimumHeight(48);
     toolBar->setStyleSheet(theme::deepToolbarStyle());
     auto* toolLayout = new QHBoxLayout(toolBar);
     toolLayout->setContentsMargins(15, 6, 15, 6);

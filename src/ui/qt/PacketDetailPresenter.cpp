@@ -558,8 +558,8 @@ void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t bac
 
     if (!summaryDetail.isEmpty()) {
         renderDetailTree(uiFrameId, QJsonDocument(summaryDetail).toJson(QJsonDocument::Compact));
-        m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): summary fallback; requesting detail...").arg(uiFrameId));
-        m_hexView->setPlainText("Full hexadecimal payload is not available in the summary fallback.");
+        m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): summary preview; requesting detail...").arg(uiFrameId));
+        m_hexView->setPlainText("Hex payload unavailable in summary preview.");
     } else {
         m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): requesting detail...").arg(uiFrameId));
         m_hexView->setPlaceholderText("Loading packet data from backend...");
@@ -580,8 +580,8 @@ void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t bac
             }
             if (!summaryDetail.isEmpty()) {
                 renderDetailTree(uiFrameId, QJsonDocument(summaryDetail).toJson(QJsonDocument::Compact));
-                m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): summary fallback; probe timeout").arg(uiFrameId));
-                m_hexView->setPlainText("Full hexadecimal payload is not available in the summary fallback.");
+                m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): summary preview; probe timeout").arg(uiFrameId));
+                m_hexView->setPlainText("Hex payload unavailable in summary preview.");
             } else {
                 m_protocolTree->setHeaderLabel(QString("Protocol Analysis (Frame %1): probe timeout").arg(uiFrameId));
             }

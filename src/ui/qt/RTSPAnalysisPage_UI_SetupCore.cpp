@@ -116,7 +116,7 @@ void RTSPAnalysisPage::setupControlBar()
 
     auto* sourceLabel = new QLabel("RTSP Source", m_controlPanel);
     sourceLabel->setObjectName("controlCaption");
-    sourceLabel->setMinimumWidth(88);
+    sourceLabel->setMinimumWidth(76);
 
     m_urlInput = new QLineEdit(m_controlPanel);
     m_urlInput->setPlaceholderText("rtsp://example.com/stream");
@@ -127,7 +127,7 @@ void RTSPAnalysisPage::setupControlBar()
 
     auto* networkLabel = new QLabel("Capture NIC", m_controlPanel);
     networkLabel->setObjectName("controlCaption");
-    networkLabel->setMinimumWidth(88);
+    networkLabel->setMinimumWidth(76);
 
     m_interfaceCombo = new QComboBox(m_controlPanel);
     m_interfaceCombo->addItem("AUTO", "AUTO");
@@ -159,19 +159,19 @@ void RTSPAnalysisPage::setupControlBar()
             : QString("%1 (%2)").arg(displayName, ipString);
         m_interfaceCombo->addItem(label, iface.name());
     }
-    m_interfaceCombo->setMinimumWidth(220);
+    m_interfaceCombo->setMinimumWidth(180);
     m_interfaceCombo->setMinimumHeight(40);
-    m_interfaceCombo->setMaximumWidth(420);
+    m_interfaceCombo->setMaximumWidth(360);
     m_interfaceCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
     m_playButton = new QPushButton("Start Analysis", m_controlPanel);
     m_playButton->setObjectName("playButton");
     m_playButton->setMinimumHeight(40);
-    m_playButton->setMinimumWidth(152);
+    m_playButton->setMinimumWidth(132);
     m_pauseButton = new QPushButton("Stop", m_controlPanel);
     m_pauseButton->setObjectName("pauseButton");
     m_pauseButton->setMinimumHeight(40);
-    m_pauseButton->setMinimumWidth(100);
+    m_pauseButton->setMinimumWidth(88);
     connect(m_playButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPlayClicked);
     connect(m_pauseButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPauseClicked);
 
@@ -183,6 +183,7 @@ void RTSPAnalysisPage::setupControlBar()
     m_statusLabel->setMinimumWidth(108);
     m_statusLabel->setMaximumWidth(210);
     m_statusLabel->setWordWrap(false);
+    m_statusLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
 
     auto* sourceRow = new QHBoxLayout();
     sourceRow->setContentsMargins(0, 0, 0, 0);
@@ -237,7 +238,7 @@ void RTSPAnalysisPage::setupControlBar()
 
     rootLayout->addLayout(metricsRow);
     m_controlPanel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-    m_controlPanel->setMinimumHeight(qMax(132, rootLayout->sizeHint().height()));
+    m_controlPanel->setMinimumHeight(qMax(148, rootLayout->sizeHint().height()));
     m_controlPanel->updateGeometry();
 }
 
