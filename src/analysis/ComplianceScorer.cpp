@@ -4,6 +4,26 @@
 
 namespace nccs {
 
+namespace {
+
+QString headerValue(const QMap<QString, QString>& headers, const QString& name)
+{
+    const QString lowered = name.toLower();
+    for (auto it = headers.begin(); it != headers.end(); ++it) {
+        if (it.key().toLower() == lowered) {
+            return it.value();
+        }
+    }
+    return {};
+}
+
+bool hasHeader(const QMap<QString, QString>& headers, const QString& name)
+{
+    return !headerValue(headers, name).isEmpty();
+}
+
+} // namespace
+
 ComplianceScorer::ComplianceScorer() = default;
 
 ComplianceScore ComplianceScorer::calculateScore(
@@ -45,6 +65,8 @@ double ComplianceScorer::evaluateRFCCompliance(const QVector<SignalingRecord>& r
     bool hasPlay = false;
     bool hasTeardown = false;
     bool hasSessionId = false;
+    bool hasTransportHeader = false;
+    bool hasDescribeSdp = false;
     bool hasCSeq = true;
     bool validStatusCodes = true;
 
@@ -57,10 +79,14 @@ double ComplianceScorer::evaluateRFCCompliance(const QVector<SignalingRecord>& r
         if (record.method == "TEARDOWN") hasTeardown = true;
 
         // Check for Session header
-        if (record.headers.contains("Session")) hasSessionId = true;
+        if (hasHeader(record.headers, "Session")) hasSessionId = true;
+        if (record.method == "SETUP" && hasHeader(record.headers, "Transport")) hasTransportHeader = true;
+        if (headerValue(record.headers, "Content-Type").contains("application/sdp", Qt::CaseInsensitive) || !record.rawBody.isEmpty()) {
+            hasDescribeSdp = true;
+        }
 
         // Check for CSeq header
-        if (!record.headers.contains("CSeq")) hasCSeq = false;
+        if (!hasHeader(record.headers, "CSeq")) hasCSeq = false;
 
         // Check status codes
         if (record.statusCode != 0) {
@@ -74,35 +100,43 @@ double ComplianceScorer::evaluateRFCCompliance(const QVector<SignalingRecord>& r
     // Deductions
     if (!hasOptions) {
         score -= 10.0;
-        addDeduction(cs, "RFC鍚堣", "缂哄皯OPTIONS鏂规硶 (RFC 2326 10.1)", 10.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC Compliance", "Missing OPTIONS method (RFC 2326 10.1)", 10.0, ConfidenceLevel::LevelA);
     }
     if (!hasDescribe) {
         score -= 15.0;
-        addDeduction(cs, "RFC鍚堣", "缂哄皯DESCRIBE鏂规硶 (RFC 2326 10.2)", 15.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC Compliance", "Missing DESCRIBE method (RFC 2326 10.2)", 15.0, ConfidenceLevel::LevelA);
     }
     if (!hasSetup) {
         score -= 20.0;
-        addDeduction(cs, "RFC鍚堣", "缂哄皯SETUP鏂规硶 (RFC 2326 10.4)", 20.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC Compliance", "Missing SETUP method (RFC 2326 10.4)", 20.0, ConfidenceLevel::LevelA);
     }
     if (!hasPlay) {
         score -= 15.0;
-        addDeduction(cs, "RFC鍚堣", "缂哄皯PLAY鏂规硶 (RFC 2326 10.5)", 15.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC Compliance", "Missing PLAY method (RFC 2326 10.5)", 15.0, ConfidenceLevel::LevelA);
+    }
+    if (!hasTransportHeader) {
+        score -= 10.0;
+        addDeduction(cs, "RFC Compliance", "Missing Transport header on SETUP (RFC 2326 12.39)", 10.0, ConfidenceLevel::LevelA);
+    }
+    if (hasDescribe && !hasDescribeSdp) {
+        score -= 10.0;
+        addDeduction(cs, "RFC Compliance", "DESCRIBE did not yield SDP evidence (RFC 2326 10.2)", 10.0, ConfidenceLevel::LevelB);
     }
     if (!hasTeardown) {
         score -= 5.0; // Optional but good practice
-        addDeduction(cs, "RFC鍚堣", "缂哄皯TEARDOWN鏂规硶(寤鸿瀹炵幇)", 5.0, ConfidenceLevel::LevelB);
+        addDeduction(cs, "RFC Compliance", "Missing TEARDOWN method (recommended)", 5.0, ConfidenceLevel::LevelB);
     }
     if (!hasSessionId) {
         score -= 20.0;
-        addDeduction(cs, "RFC鍚堣", "缂哄皯Session澶?杩濆弽RFC 2326 12.37)", 20.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC Compliance", "Missing Session header (RFC 2326 12.37)", 20.0, ConfidenceLevel::LevelA);
     }
     if (!hasCSeq) {
         score -= 25.0;
-        addDeduction(cs, "RFC鍚堣", "缂哄皯CSeq澶?杩濆弽RFC 2326 12.17)", 25.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC Compliance", "Missing CSeq header (RFC 2326 12.17)", 25.0, ConfidenceLevel::LevelA);
     }
     if (!validStatusCodes) {
         score -= 20.0;
-        addDeduction(cs, "RFC鍚堣", "鏃犳晥鐘舵€佺爜(搴斾负1xx-5xx)", 20.0, ConfidenceLevel::LevelA);
+        addDeduction(cs, "RFC Compliance", "Invalid RTSP status code (must be 1xx-5xx)", 20.0, ConfidenceLevel::LevelA);
     }
 
     return std::max(0.0, score);
@@ -134,23 +168,50 @@ double ComplianceScorer::evaluateSDPStandard(const SDPInfo& sdpInfo, ComplianceS
     }
 
     // Deductions
-    if (!hasVersion) { score -= 20.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯v=鐗堟湰琛?(RFC 4566 5.1)", 20.0, ConfidenceLevel::LevelA); }
-    if (!hasOrigin) { score -= 15.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯o=鍙戣捣鑰呰 (RFC 4566 5.2)", 15.0, ConfidenceLevel::LevelA); }
-    if (!hasSessionName) { score -= 10.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯s=浼氳瘽鍚嶈 (RFC 4566 5.3)", 10.0, ConfidenceLevel::LevelA); }
-    if (!hasConnection) { score -= 15.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯c=杩炴帴淇℃伅琛?(RFC 4566 5.7)", 15.0, ConfidenceLevel::LevelA); }
-    if (!hasTiming) { score -= 15.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯t=鏃堕棿琛?(RFC 4566 5.9)", 15.0, ConfidenceLevel::LevelA); }
-    if (!hasMedia) { score -= 25.0; addDeduction(cs, "SDP鏍囧噯", "缂哄皯m=濯掍綋鎻忚堪琛?(RFC 4566 5.14)", 25.0, ConfidenceLevel::LevelA); }
+    if (!hasVersion) { score -= 20.0; addDeduction(cs, "SDP Standard", "Missing v= line (RFC 4566 5.1)", 20.0, ConfidenceLevel::LevelA); }
+    if (!hasOrigin) { score -= 15.0; addDeduction(cs, "SDP Standard", "Missing o= line (RFC 4566 5.2)", 15.0, ConfidenceLevel::LevelA); }
+    if (!hasSessionName) { score -= 10.0; addDeduction(cs, "SDP Standard", "Missing s= line (RFC 4566 5.3)", 10.0, ConfidenceLevel::LevelA); }
+    if (!hasConnection) { score -= 15.0; addDeduction(cs, "SDP Standard", "Missing c= line (RFC 4566 5.7)", 15.0, ConfidenceLevel::LevelA); }
+    if (!hasTiming) { score -= 15.0; addDeduction(cs, "SDP Standard", "Missing t= line (RFC 4566 5.9)", 15.0, ConfidenceLevel::LevelA); }
+    if (!hasMedia) { score -= 25.0; addDeduction(cs, "SDP Standard", "Missing m= media description (RFC 4566 5.14)", 25.0, ConfidenceLevel::LevelA); }
 
     // Check media streams
     if (!sdpInfo.mediaStreams.isEmpty()) {
         for (const auto& media : sdpInfo.mediaStreams) {
             if (media.payloadType == 0) {
                 score -= 10.0;
-                addDeduction(cs, "SDP鏍囧噯", "鏃犳晥杞借嵎绫诲瀷(PT=0淇濈暀缁橮CMU)", 10.0, ConfidenceLevel::LevelA);
+                addDeduction(cs, "SDP Standard", "Invalid payload type (PT=0 reserved for PCMU)", 10.0, ConfidenceLevel::LevelA);
             }
             if (media.clockRate == 0) {
                 score -= 10.0;
-                addDeduction(cs, "SDP鏍囧噯", "缂哄皯鏃堕挓棰戠巼(rtpmap涓嶅畬鏁?", 10.0, ConfidenceLevel::LevelA);
+                addDeduction(cs, "SDP Standard", "Missing clock rate in rtpmap", 10.0, ConfidenceLevel::LevelA);
+            }
+            if (media.controlUrl.isEmpty()) {
+                score -= 10.0;
+                addDeduction(cs, "SDP Standard", QString("Missing a=control for %1 media").arg(media.mediaType), 10.0, ConfidenceLevel::LevelA);
+            }
+            if (!media.transport.startsWith("RTP/AVP", Qt::CaseInsensitive) &&
+                !media.transport.startsWith("RTP/SAVP", Qt::CaseInsensitive) &&
+                !media.transport.startsWith("RTP/AVPF", Qt::CaseInsensitive) &&
+                !media.transport.startsWith("RTP/SAVPF", Qt::CaseInsensitive)) {
+                score -= 10.0;
+                addDeduction(cs, "SDP Standard", QString("Unexpected RTP transport profile for %1 media").arg(media.mediaType), 10.0, ConfidenceLevel::LevelB);
+            }
+            if (media.mediaType.compare("video", Qt::CaseInsensitive) == 0 && media.clockRate != 90000) {
+                score -= 10.0;
+                addDeduction(cs, "SDP Standard", QString("Video media clock rate is not 90000 for codec %1").arg(media.codec), 10.0, ConfidenceLevel::LevelA);
+            }
+            if (media.codec.compare("H264", Qt::CaseInsensitive) == 0 && media.spropParameterSets.isEmpty()) {
+                score -= 10.0;
+                addDeduction(cs, "SDP Standard", "H.264 SDP missing sprop-parameter-sets", 10.0, ConfidenceLevel::LevelB);
+            }
+            if ((media.codec.compare("H265", Qt::CaseInsensitive) == 0 ||
+                 media.codec.compare("HEVC", Qt::CaseInsensitive) == 0) &&
+                (!media.attributes.contains("sprop-vps") ||
+                 !media.attributes.contains("sprop-sps") ||
+                 !media.attributes.contains("sprop-pps"))) {
+                score -= 10.0;
+                addDeduction(cs, "SDP Standard", "H.265 SDP missing sprop-vps/sprop-sps/sprop-pps", 10.0, ConfidenceLevel::LevelB);
             }
         }
     }
@@ -172,7 +233,7 @@ double ComplianceScorer::evaluateAnomalies(const QVector<Anomaly>& anomalies, Co
         
         if (deduct > 0) {
             score -= deduct;
-            addDeduction(cs, "鍗忚寮傚父", QString("%1: %2").arg(anomaly.id, anomaly.description), deduct, ConfidenceLevel::LevelA);
+            addDeduction(cs, "Protocol Anomaly", QString("%1: %2").arg(anomaly.id, anomaly.description), deduct, ConfidenceLevel::LevelA);
         }
     }
     

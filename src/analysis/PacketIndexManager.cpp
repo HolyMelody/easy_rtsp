@@ -163,6 +163,12 @@ uint64_t PacketIndexManager::getNextSequence()
     return ++m_globalSequence;
 }
 
+uint64_t PacketIndexManager::currentSequence() const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_globalSequence;
+}
+
 void PacketIndexManager::resetSequence(uint64_t startValue)
 {
     std::lock_guard<std::mutex> lock(m_mutex);

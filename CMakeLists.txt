@@ -46,13 +46,33 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utility/time/TimeUtils.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/application/controllers/RTSPPlayerController.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_Data.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_Runtime.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/VideoRenderWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/NativeFlowWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ProtocolPieWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ExpertTableModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ModernMessageDialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/SequenceDiagramWidget.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/GopBarWidget.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/JitterWaterLevelWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/qcustomplot/qcustomplot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/GopUpdater.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/QoSUpdater.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/ScoresUpdater.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/StandardsComplianceMatrix.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/TabVisibilityUpdater.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/SDPTranslationHelper.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/ReportExporter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_UI.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_UI_SetupCore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_UI_SetupDeep.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_UI_SetupDashboard.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_UI_SetupSDPTranslation.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_UI_SetupSequenceDiagram.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_UI_SetupViews.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_Events.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_Connections.cpp
 )
 
 add_library(rtsp_analyzer_core STATIC ${RTSP_ANALYZER_CORE_SOURCES})

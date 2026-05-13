@@ -1,4 +1,4 @@
-#include "ReportExporterJson.h"
+﻿#include "ReportExporterJson.h"
 #include <QJsonDocument>
 #include <QFile>
 #include <QTextStream>

@@ -1,0 +1,217 @@
+#include "RTSPAnalysisPage.h"
+
+#include <QCheckBox>
+#include <QClipboard>
+#include <QFrame>
+#include <QGroupBox>
+#include <QGuiApplication>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSplitter>
+#include <QTextEdit>
+#include <QVBoxLayout>
+
+#include "ui/qt/SequenceDiagramWidget.h"
+
+namespace nccs {
+
+void RTSPAnalysisPage::setupDashboardPage()
+{
+    auto* contentWidget = new QWidget(this);
+    auto* layout = new QVBoxLayout(contentWidget);
+    layout->setContentsMargins(20, 20, 20, 20);
+    layout->setSpacing(20);
+
+    auto* envGroup = new QGroupBox("Environment", contentWidget);
+    auto* envLayout = new QGridLayout(envGroup);
+    envLayout->setContentsMargins(15, 20, 15, 15);
+    envLayout->setSpacing(12);
+
+    envLayout->addWidget(new QLabel("TShark", envGroup), 0, 0);
+    envLayout->addWidget(new QLabel("Npcap", envGroup), 1, 0);
+
+    m_tsharkStatusLabel = new QLabel("Unknown", envGroup);
+    m_npcapStatusLabel = new QLabel("Unknown", envGroup);
+    envLayout->addWidget(m_tsharkStatusLabel, 0, 1);
+    envLayout->addWidget(m_npcapStatusLabel, 1, 1);
+
+    auto* refreshEnvBtn = new QPushButton("Refresh Environment", envGroup);
+    refreshEnvBtn->setFixedWidth(220);
+    connect(refreshEnvBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onRefreshEnvironment);
+    envLayout->addWidget(refreshEnvBtn, 2, 0, 1, 2);
+    layout->addWidget(envGroup);
+
+    auto* controlGroup = new QGroupBox("Engine Controls", contentWidget);
+    auto* controlLayout = new QVBoxLayout(controlGroup);
+    controlLayout->setContentsMargins(15, 20, 15, 15);
+
+    m_enableSignalingCheck = new QCheckBox("Show signaling records", controlGroup);
+    m_enablePerformanceCheck = new QCheckBox("Show sequence diagram", controlGroup);
+    m_enableExpertCheck = new QCheckBox("Show deep diagnosis", controlGroup);
+    m_enableGopCheck = new QCheckBox("Show GOP analysis", controlGroup);
+    m_enableQosCheck = new QCheckBox("Show QoS charts", controlGroup);
+    m_enableSdpCheck = new QCheckBox("Show SDP translation", controlGroup);
+    m_hideKeepAliveCheck = new QCheckBox("Hide keep-alive packets", controlGroup);
+
+    m_enableSignalingCheck->setChecked(false);
+    m_enablePerformanceCheck->setChecked(false);
+    m_enableExpertCheck->setChecked(false);
+    m_enableGopCheck->setChecked(false);
+    m_enableQosCheck->setChecked(false);
+    m_enableSdpCheck->setChecked(false);
+    m_hideKeepAliveCheck->setChecked(true);
+
+    auto* row1 = new QHBoxLayout();
+    row1->addWidget(m_enableSignalingCheck);
+    row1->addWidget(m_enablePerformanceCheck);
+    row1->addWidget(m_enableExpertCheck);
+    row1->addStretch();
+
+    auto* row2 = new QHBoxLayout();
+    row2->addWidget(m_enableGopCheck);
+    row2->addWidget(m_enableQosCheck);
+    row2->addWidget(m_enableSdpCheck);
+    row2->addStretch();
+    row2->addWidget(m_hideKeepAliveCheck);
+
+    controlLayout->addLayout(row1);
+    controlLayout->addLayout(row2);
+
+    auto* presetRow = new QHBoxLayout();
+    auto* fullModeBtn = new QPushButton("Enable Full Diagnostics", controlGroup);
+    auto* liteModeBtn = new QPushButton("Disable Optional Views", controlGroup);
+    presetRow->addWidget(fullModeBtn);
+    presetRow->addWidget(liteModeBtn);
+    presetRow->addStretch();
+    controlLayout->addLayout(presetRow);
+    layout->addWidget(controlGroup);
+
+    connect(m_hideKeepAliveCheck, &QCheckBox::toggled, this, [this](bool checked) {
+        if (m_expertModel) {
+            m_expertModel->setHideKeepAlive(checked);
+        }
+        if (m_packetManager) {
+            m_packetManager->setHideKeepAlive(checked);
+        }
+        if (auto* seq = m_sequenceDiagramWidget
+                ? qobject_cast<SequenceDiagramWidget*>(m_sequenceDiagramWidget)
+                : nullptr) {
+            seq->onHideKeepAliveToggled(checked);
+        } else if (m_sequenceDiagramWidget) {
+            if (auto* child = m_sequenceDiagramWidget->findChild<SequenceDiagramWidget*>()) {
+                child->onHideKeepAliveToggled(checked);
+            }
+        }
+    });
+
+    connect(fullModeBtn, &QPushButton::clicked, this, [this]() {
+        m_enableSignalingCheck->setChecked(true);
+        m_enablePerformanceCheck->setChecked(true);
+        m_enableExpertCheck->setChecked(true);
+        m_enableGopCheck->setChecked(true);
+        m_enableQosCheck->setChecked(true);
+        m_enableSdpCheck->setChecked(true);
+    });
+
+    connect(liteModeBtn, &QPushButton::clicked, this, [this]() {
+        m_enableSignalingCheck->setChecked(false);
+        m_enablePerformanceCheck->setChecked(false);
+        m_enableExpertCheck->setChecked(false);
+        m_enableGopCheck->setChecked(false);
+        m_enableQosCheck->setChecked(false);
+        m_enableSdpCheck->setChecked(false);
+    });
+
+    auto onCheckToggled = [this](bool) {
+        updateTabVisibility();
+        if (m_tshark) {
+            m_tshark->setBatchInterval(m_enableExpertCheck && m_enableExpertCheck->isChecked()
+                ? m_targetBatchInterval
+                : 0);
+        }
+    };
+    connect(m_enableSignalingCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enablePerformanceCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableExpertCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableGopCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableQosCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableSdpCheck, &QCheckBox::toggled, this, onCheckToggled);
+
+    auto* probeGroup = new QGroupBox("Probe Linkage", contentWidget);
+    auto* probeLayout = new QVBoxLayout(probeGroup);
+    probeLayout->setContentsMargins(15, 20, 15, 15);
+
+    auto* probeHeader = new QWidget(probeGroup);
+    auto* probeHeaderLayout = new QHBoxLayout(probeHeader);
+    probeHeaderLayout->setContentsMargins(0, 0, 0, 0);
+
+    m_probeConnectionStatus = new QLabel("Probe: disconnected", probeHeader);
+    m_probeSummaryLabel = new QLabel("Backend summary: waiting for data", probeHeader);
+
+    m_probeLinkageToggle = new QPushButton("Enable Probe Linkage", probeHeader);
+    m_probeLinkageToggle->setCheckable(true);
+    m_probeLinkageToggle->setChecked(true);
+    m_probeLinkageToggle->setFixedWidth(180);
+    connect(m_probeLinkageToggle, &QPushButton::toggled, this, &RTSPAnalysisPage::onToggleProbeLinkage);
+
+    probeHeaderLayout->addWidget(m_probeConnectionStatus);
+    probeHeaderLayout->addSpacing(12);
+    probeHeaderLayout->addWidget(m_probeSummaryLabel, 1);
+    probeHeaderLayout->addWidget(m_probeLinkageToggle);
+    probeLayout->addWidget(probeHeader);
+
+    m_probeLogView = new QTextEdit(probeGroup);
+    m_probeLogView->setReadOnly(true);
+    m_probeLogView->setPlaceholderText("Frontend / probe interaction log");
+    m_probeLogView->setStyleSheet("background:#111;color:#8afc8a;font-family:Consolas,monospace;");
+
+    m_backendLogView = new QTextEdit(probeGroup);
+    m_backendLogView->setReadOnly(true);
+    m_backendLogView->setPlaceholderText("Backend stdout / stderr");
+    m_backendLogView->setStyleSheet("background:#111;color:#ffd27f;font-family:Consolas,monospace;");
+
+    m_logSplitter = new QSplitter(Qt::Horizontal, probeGroup);
+    m_logSplitter->addWidget(m_probeLogView);
+    m_logSplitter->addWidget(m_backendLogView);
+    m_logSplitter->setStretchFactor(0, 1);
+    m_logSplitter->setStretchFactor(1, 1);
+    m_logSplitter->setMinimumHeight(220);
+
+    auto* logToolbar = new QHBoxLayout();
+    logToolbar->addWidget(new QLabel("Runtime logs", probeGroup));
+    logToolbar->addStretch();
+
+    auto* copyLogBtn = new QPushButton("Copy Logs", probeGroup);
+    auto* clearLogBtn = new QPushButton("Clear Logs", probeGroup);
+    connect(copyLogBtn, &QPushButton::clicked, this, [this]() {
+        QString allLog = QStringLiteral("--- FRONTEND LOG ---\n%1\n\n--- BACKEND LOG ---\n%2")
+            .arg(m_probeLogView ? m_probeLogView->toPlainText() : QString(),
+                 m_backendLogView ? m_backendLogView->toPlainText() : QString());
+        QGuiApplication::clipboard()->setText(allLog);
+    });
+    connect(clearLogBtn, &QPushButton::clicked, this, [this]() {
+        if (m_probeLogView) {
+            m_probeLogView->clear();
+        }
+        if (m_backendLogView) {
+            m_backendLogView->clear();
+        }
+    });
+    logToolbar->addWidget(copyLogBtn);
+    logToolbar->addWidget(clearLogBtn);
+
+    probeLayout->addLayout(logToolbar);
+    probeLayout->addWidget(m_logSplitter, 1);
+    layout->addWidget(probeGroup);
+
+    auto* scrollArea = new QScrollArea(this);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setWidget(contentWidget);
+    m_dashboardWidget = scrollArea;
+}
+
+} // namespace nccs

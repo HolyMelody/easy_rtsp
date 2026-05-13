@@ -1,4 +1,4 @@
-#ifndef RTSP_SESSION_CONTEXT_H
+﻿#ifndef RTSP_SESSION_CONTEXT_H
 #define RTSP_SESSION_CONTEXT_H
 
 #include <QString>

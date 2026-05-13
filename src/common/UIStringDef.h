@@ -1,4 +1,4 @@
-#ifndef UI_STRING_DEF_H
+﻿#ifndef UI_STRING_DEF_H
 #define UI_STRING_DEF_H
 
 #include <QString>

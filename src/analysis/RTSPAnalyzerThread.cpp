@@ -167,7 +167,7 @@ void RTSPAnalyzerThread::updateSDPInfo(const SDPInfo& sdpInfo) {
 void RTSPAnalyzerThread::run()
 {
     emit analysisStarted();
-    emit connectionStatusChanged("姝ｅ湪鍒嗘瀽...");
+    emit connectionStatusChanged("Analyzing...");
     setSessionState(RTSPSessionState::Active);
 
     qint64 lastQoSTime = QDateTime::currentMSecsSinceEpoch();

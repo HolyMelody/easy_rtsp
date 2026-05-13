@@ -38,6 +38,7 @@ public:
     
     // Counter for global sequence mapping (褰掍竴鍖栧簭鍙?
     uint64_t getNextSequence();
+    uint64_t currentSequence() const;
     void resetSequence(uint64_t startValue = 0);
     void setForceOverwriteSequence(bool enable);
 
