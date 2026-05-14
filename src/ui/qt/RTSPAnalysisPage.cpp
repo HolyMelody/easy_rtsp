@@ -2,6 +2,7 @@
 
 #include <QDebug>
 #include <QIcon>
+#include <QTimer>
 
 #include "ui/qt/PacketDetailPresenter.h"
 
@@ -62,9 +63,6 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
         m_packetTableView->setSortingEnabled(false);
     }
 
-    setupConnections();
-    initializeLogTailer();
-
     if (m_probeLinkageToggle) {
         m_shouldBeConnected = m_probeLinkageToggle->isChecked();
         m_probeLinkageToggle->setText(m_shouldBeConnected ? "Probe Linkage: ON" : "Probe Linkage: OFF");
@@ -72,12 +70,6 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 
     connect(m_uiRefreshTimer, &QTimer::timeout, this, &RTSPAnalysisPage::updateRefreshCountdown);
     m_uiRefreshTimer->start();
-
-    updateEnvironmentStatus();
-    reconnectProbeSignals();
-    if (m_probeClient) {
-        m_probeClient->connectToProbe("127.0.0.1", 9999);
-    }
 
     if (m_analysisTabs) {
         if (m_analysisTabs->count() > 0) {
@@ -89,7 +81,33 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     }
 
     qDebug() << "[RTSPAnalysisPage] Initialized with" << (m_analysisTabs ? m_analysisTabs->count() : 0) << "tabs";
-    loadPersistentSettings();
+    QTimer::singleShot(1000, this, [this]() {
+        qDebug() << "[RTSPAnalysisPage] Deferred startup: wire signals";
+        setupConnections();
+    });
+    QTimer::singleShot(1500, this, [this]() {
+        qDebug() << "[RTSPAnalysisPage] Deferred startup: log tailer";
+        initializeLogTailer();
+    });
+    QTimer::singleShot(2000, this, [this]() {
+        qDebug() << "[RTSPAnalysisPage] Deferred startup: environment";
+        updateEnvironmentStatus();
+    });
+    QTimer::singleShot(2500, this, [this]() {
+        qDebug() << "[RTSPAnalysisPage] Deferred startup: probe signals";
+        reconnectProbeSignals();
+    });
+    QTimer::singleShot(3000, this, [this]() {
+        qDebug() << "[RTSPAnalysisPage] Deferred startup: persistent settings";
+        loadPersistentSettings();
+    });
+    QTimer::singleShot(3500, this, [this]() {
+        qDebug() << "[RTSPAnalysisPage] Deferred startup: probe connect";
+        if (m_probeClient) {
+            m_probeClient->connectToProbe("127.0.0.1", 9999);
+        }
+        qDebug() << "[RTSPAnalysisPage] Deferred startup scheduled work complete";
+    });
 }
 
 RTSPAnalysisPage::~RTSPAnalysisPage()
