@@ -9,6 +9,7 @@
 #include <QSplitter>
 #include <QVBoxLayout>
 #include <QGridLayout>
+#include <QDebug>
 
 #include "ui/qt/VideoRenderWidget.h"
 
@@ -93,6 +94,22 @@ void RTSPAnalysisPage::setupAnalysisArea()
 
     m_analysisTabs->clear();
     updateTabVisibility();
+
+    // Startup safety net: never allow an empty tab container.
+    if (m_analysisTabs->count() == 0) {
+        qWarning() << "[RTSPAnalysisPage] Tab registry produced 0 visible tabs, applying fallback.";
+        for (const auto& info : m_tabRegistry) {
+            if (!info.widget) {
+                qWarning() << "[RTSPAnalysisPage] Skip null tab widget for" << info.name;
+                continue;
+            }
+            const bool shouldAdd = info.isStatic || (info.controller && info.controller->isChecked());
+            if (!shouldAdd) {
+                continue;
+            }
+            m_analysisTabs->addTab(info.widget, info.name);
+        }
+    }
 
     connect(m_analysisTabs, &QTabWidget::currentChanged, this, [this](int index) {
         if (!m_analysisTabs || !m_packetTableView || !m_expertModel) {

@@ -8,6 +8,8 @@
 #include <QDateTime>
 #include <QMutex>
 #include <QCommandLineParser>
+#include <QScreen>
+#include <QTimer>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -147,7 +149,35 @@ int main(int argc, char* argv[])
     RTSPAnalysisPage analysisPage;
     analysisPage.setWindowTitle("RTSP Protocol Analyzer");
     analysisPage.resize(1800, 1100);
+    analysisPage.setWindowFlag(Qt::Window, true);
     analysisPage.show();
+    analysisPage.showNormal();
+    analysisPage.raise();
+    analysisPage.activateWindow();
+
+    QTimer::singleShot(0, [&analysisPage]() {
+        QScreen* screen = analysisPage.screen();
+        if (!screen) {
+            screen = QGuiApplication::primaryScreen();
+        }
+        if (screen) {
+            const QRect avail = screen->availableGeometry();
+            QRect g = analysisPage.frameGeometry();
+            if (!avail.intersects(g)) {
+                const int w = qMin(g.width(), avail.width() - 40);
+                const int h = qMin(g.height(), avail.height() - 40);
+                analysisPage.resize(qMax(900, w), qMax(640, h));
+                const QPoint center = avail.center() - QPoint(analysisPage.width() / 2, analysisPage.height() / 2);
+                analysisPage.move(center);
+            }
+        }
+        analysisPage.showNormal();
+        analysisPage.raise();
+        analysisPage.activateWindow();
+        qDebug() << "[Main] Window visible:" << analysisPage.isVisible()
+                 << "winId:" << analysisPage.winId()
+                 << "geometry:" << analysisPage.frameGeometry();
+    });
 
     if (parser.isSet(urlOption)) {
         analysisPage.startWithUrl(parser.value(urlOption));
