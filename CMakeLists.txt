@@ -38,6 +38,7 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/TSharkProcess.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/TSharkParserWorker.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/ProbeClient.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/settings/AiProviderSettingsStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/MemoryMonitor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/CPUMonitor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/resource/HandleMonitor.cpp
