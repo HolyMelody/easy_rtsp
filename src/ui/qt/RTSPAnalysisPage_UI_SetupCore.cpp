@@ -12,6 +12,7 @@
 #include <QDebug>
 
 #include "ui/qt/VideoRenderWidget.h"
+#include "ui/qt/UiTheme.h"
 
 namespace nccs {
 
@@ -68,6 +69,7 @@ void RTSPAnalysisPage::setupVideoArea()
 void RTSPAnalysisPage::setupAnalysisArea()
 {
     m_analysisTabs = new QTabWidget(this);
+    m_analysisTabs->setStyleSheet(nccs::theme::modernTabWidgetStyle());
     connect(m_analysisTabs, &QTabWidget::currentChanged, this, &RTSPAnalysisPage::onNaluTabChanged);
 
     setupDashboardPage();
@@ -150,6 +152,7 @@ void RTSPAnalysisPage::setupControlBar()
 
     m_rtspHistoryCombo = new QComboBox(m_controlPanel);
     m_rtspHistoryCombo->setMinimumWidth(180);
+    m_rtspHistoryCombo->setMaximumWidth(360);
     m_rtspHistoryCombo->setMinimumHeight(40);
     m_rtspHistoryCombo->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     connect(m_rtspHistoryCombo, &QComboBox::currentIndexChanged, this, &RTSPAnalysisPage::onRtspHistorySelected);
@@ -195,7 +198,7 @@ void RTSPAnalysisPage::setupControlBar()
     }
     m_interfaceCombo->setMinimumWidth(160);
     m_interfaceCombo->setMinimumHeight(40);
-    m_interfaceCombo->setMaximumWidth(300);
+    m_interfaceCombo->setMaximumWidth(320);
     m_interfaceCombo->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
     m_playButton = new QPushButton("Start Analysis", m_controlPanel);
@@ -223,34 +226,34 @@ void RTSPAnalysisPage::setupControlBar()
 
     m_statusLabel = new QLabel("Idle", m_controlPanel);
     m_statusLabel->setObjectName("statusBadge");
-    m_statusLabel->setMinimumWidth(108);
-    m_statusLabel->setMaximumWidth(210);
+    m_statusLabel->setMinimumWidth(150);
+    m_statusLabel->setMaximumWidth(320);
     m_statusLabel->setWordWrap(false);
     m_statusLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
 
-    auto* controlsGrid = new QGridLayout();
-    controlsGrid->setContentsMargins(0, 0, 0, 0);
-    controlsGrid->setHorizontalSpacing(12);
-    controlsGrid->setVerticalSpacing(8);
-    controlsGrid->addWidget(sourceLabel, 0, 0);
-    controlsGrid->addWidget(m_urlInput, 0, 1, 1, 6);
-    controlsGrid->addWidget(historyLabel, 1, 0);
-    controlsGrid->addWidget(m_rtspHistoryCombo, 1, 1, 1, 3);
-    controlsGrid->addWidget(m_rtspHistoryClearBtn, 1, 4);
-    controlsGrid->addWidget(networkLabel, 2, 0);
-    controlsGrid->addWidget(m_interfaceCombo, 2, 1, 1, 2);
-    controlsGrid->addWidget(m_playButton, 2, 3);
-    controlsGrid->addWidget(m_pauseButton, 2, 4);
-    controlsGrid->addWidget(liveTag, 2, 5);
-    controlsGrid->addWidget(m_statusLabel, 2, 6);
-    controlsGrid->addWidget(m_aiImmersiveChatBtn, 2, 7);
-    controlsGrid->setColumnStretch(1, 1);
-    controlsGrid->setColumnStretch(2, 1);
-    controlsGrid->setColumnMinimumWidth(3, 124);
-    controlsGrid->setColumnMinimumWidth(4, 80);
-    controlsGrid->setColumnMinimumWidth(7, 112);
+    auto* mainRow = new QHBoxLayout();
+    mainRow->setContentsMargins(0, 0, 0, 0);
+    mainRow->setSpacing(12);
+    mainRow->addWidget(sourceLabel);
+    mainRow->addWidget(m_urlInput, 1);
+    mainRow->addWidget(m_playButton);
+    mainRow->addWidget(m_pauseButton);
+    rootLayout->addLayout(mainRow);
 
-    rootLayout->addLayout(controlsGrid);
+    auto* settingsRow = new QHBoxLayout();
+    settingsRow->setContentsMargins(0, 0, 0, 0);
+    settingsRow->setSpacing(12);
+    settingsRow->addWidget(historyLabel);
+    settingsRow->addWidget(m_rtspHistoryCombo, 0);
+    settingsRow->addWidget(m_rtspHistoryClearBtn);
+    settingsRow->addSpacing(20);
+    settingsRow->addWidget(networkLabel);
+    settingsRow->addWidget(m_interfaceCombo, 0);
+    settingsRow->addWidget(m_aiImmersiveChatBtn);
+    settingsRow->addStretch();
+    settingsRow->addWidget(liveTag);
+    settingsRow->addWidget(m_statusLabel);
+    rootLayout->addLayout(settingsRow);
 
     auto* metricsRow = new QHBoxLayout();
     metricsRow->setContentsMargins(0, 0, 0, 0);
@@ -264,21 +267,31 @@ void RTSPAnalysisPage::setupControlBar()
 
     auto addMetricPill = [&](const QString& labelText, QLabel* valueLabel) {
         auto* pill = new QFrame(m_controlPanel);
+        pill->setStyleSheet(nccs::theme::metricPillStyle());
         pill->setObjectName("metricPill");
+        pill->setMinimumWidth(132);
+        pill->setMaximumWidth(168);
         auto* pillLayout = new QHBoxLayout(pill);
-        pillLayout->setContentsMargins(10, 6, 10, 6);
-        pillLayout->setSpacing(6);
+        pillLayout->setContentsMargins(12, 6, 12, 6);
+        pillLayout->setSpacing(8);
 
         auto* keyLabel = new QLabel(labelText, pill);
         keyLabel->setObjectName("metricKey");
+        keyLabel->setMinimumWidth(48);
         valueLabel->setObjectName("metricValue");
+        valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        valueLabel->setMinimumWidth(52);
 
         pillLayout->addWidget(keyLabel);
-        pillLayout->addWidget(valueLabel);
+        pillLayout->addStretch();
+        pillLayout->addWidget(valueLabel, 0, Qt::AlignRight);
         metricsRow->addWidget(pill);
     };
 
     addMetricPill("Runtime", m_sessionRuntimeLabel);
+    addMetricPill("Loss", m_lossValLabel);
+    addMetricPill("Bitrate", m_bitrateValLabel);
+    addMetricPill("Jitter", m_jitterValLabel);
     metricsRow->addStretch();
 
     rootLayout->addLayout(metricsRow);

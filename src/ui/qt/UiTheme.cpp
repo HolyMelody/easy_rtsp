@@ -73,5 +73,31 @@ void applyMetricLabelStyle(QLabel* label, const QString& colorHex, const QString
     label->setStyleSheet(style);
 }
 
+QString modernTabWidgetStyle()
+{
+    return "QTabWidget::pane { border: none; background: transparent; } "
+           "QTabBar::tab { background: transparent; padding: 8px 20px; color: #6B7280; font-weight: 500; border-bottom: 2px solid transparent; } "
+           "QTabBar::tab:selected { color: #111827; font-weight: 700; border-bottom: 2px solid #0F6CBD; } "
+           "QTabBar::tab:hover { color: #111827; }";
+}
+
+QString modernTableStyle()
+{
+    return "QTableWidget { background-color: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 8px; gridline-color: transparent; } "
+           "QHeaderView::section { background-color: #F9FAFB; border: none; border-bottom: 1px solid #E5E7EB; padding: 10px; font-weight: 600; color: #6B7280; } "
+           "QTableWidget::item { padding: 8px; border-bottom: 1px solid #F3F4F6; } "
+           "QTableWidget::item:selected { background-color: #EFF6FF; color: #111827; }";
+}
+
+QString modernCardStyle()
+{
+    return "background-color: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 8px;";
+}
+
+QString metricPillStyle()
+{
+    return "background-color: #F3F4F6; border: none; border-radius: 12px;";
+}
+
 } // namespace nccs::theme
 

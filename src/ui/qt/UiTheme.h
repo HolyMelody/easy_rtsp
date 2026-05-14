@@ -20,6 +20,11 @@ QString refreshLabelActiveStyle();
 QString environmentOkStyle();
 QString environmentBadStyle();
 
+QString modernTabWidgetStyle();
+QString modernTableStyle();
+QString modernCardStyle();
+QString metricPillStyle();
+
 void applyMetricLabelStyle(QLabel* label, const QString& colorHex, const QString& extra = QString());
 
 } // namespace nccs::theme
