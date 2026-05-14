@@ -12,13 +12,104 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QTreeWidgetItem>
 #include <QTimer>
+
+#include <climits>
 
 #include "infrastructure/EnvironmentChecker.h"
 #include "infrastructure/settings/AiProviderSettingsStore.h"
 #include "ui/qt/PacketDetailPresenter.h"
 
 namespace nccs {
+
+namespace {
+
+QString naluTypeLabel(const NALUInfo& info)
+{
+    if (!info.typeName.isEmpty()) {
+        return info.typeName;
+    }
+    switch (info.type) {
+    case NALUType::SPS: return "SPS";
+    case NALUType::PPS: return "PPS";
+    case NALUType::VPS: return "VPS";
+    case NALUType::IDR: return "IDR";
+    case NALUType::Slice: return "Slice";
+    case NALUType::P_Slice: return "P_Slice";
+    case NALUType::B_Slice: return "B_Slice";
+    case NALUType::SEI: return "SEI";
+    case NALUType::Other: return "Other";
+    case NALUType::Unknown:
+    default:
+        return "Unknown";
+    }
+}
+
+QString packetHealthLabel(PacketSummary::Health health)
+{
+    switch (health) {
+    case PacketSummary::HEALTHY: return "healthy";
+    case PacketSummary::DAMAGED: return "damaged";
+    case PacketSummary::CRITICAL: return "critical";
+    default: return "unknown";
+    }
+}
+
+QString truthSourceLabel(PacketSummary::TruthSource source)
+{
+    switch (source) {
+    case PacketSummary::SHADOW: return "shadow";
+    case PacketSummary::TSHARK: return "tshark";
+    case PacketSummary::PROBE: return "probe";
+    case PacketSummary::NONE:
+    default:
+        return "none";
+    }
+}
+
+QJsonObject qosSampleToJson(const RTPStats& stats)
+{
+    const double rtpLossRate = stats.totalPackets > 0
+        ? stats.lostPackets * 100.0 / double(stats.totalPackets)
+        : 0.0;
+    const double appLossRate = stats.appTotalFramesExpected > 0
+        ? stats.appLostFrames * 100.0 / double(stats.appTotalFramesExpected)
+        : 0.0;
+
+    QJsonObject obj;
+    obj["total_packets"] = QString::number(stats.totalPackets);
+    obj["lost_packets"] = QString::number(stats.lostPackets);
+    obj["rtp_loss_rate_pct"] = rtpLossRate;
+    obj["app_lost_frames"] = QString::number(stats.appLostFrames);
+    obj["app_expected_frames"] = QString::number(stats.appTotalFramesExpected);
+    obj["app_loss_rate_pct"] = appLossRate;
+    obj["jitter_ms"] = stats.jitterMs;
+    obj["bitrate_kbps"] = stats.bitrateKbps;
+    obj["rtt_ms"] = stats.rttMs;
+    obj["demuxed_packets"] = QString::number(stats.demuxedPackets);
+    obj["decoded_frames"] = QString::number(stats.decodedFrames);
+    obj["demux_lost_packets"] = QString::number(stats.demuxLostPackets);
+    obj["corrupt_packets"] = QString::number(stats.corruptPackets);
+    obj["last_rtp_timestamp"] = QString::number(stats.lastRTPTimestamp);
+    obj["last_video_pts"] = QString::number(stats.lastVideoPTS);
+    obj["last_audio_pts"] = QString::number(stats.lastAudioPTS);
+    obj["av_sync_offset_ms"] = stats.avSyncOffsetMs;
+    return obj;
+}
+
+void collectTreeLines(QTreeWidgetItem* item, int depth, QStringList& lines, int maxLines)
+{
+    if (!item || lines.size() >= maxLines) {
+        return;
+    }
+    lines << QString(depth * 2, ' ') + item->text(0);
+    for (int i = 0; i < item->childCount() && lines.size() < maxLines; ++i) {
+        collectTreeLines(item->child(i), depth + 1, lines, maxLines);
+    }
+}
+
+} // namespace
 
 void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& selectedIface)
 {
@@ -655,12 +746,22 @@ QString RTSPAnalysisPage::redactRtspUrl(const QString& url) const
 
 QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) const
 {
+    constexpr int kMaxRecentQosSamples = 8;
+    constexpr int kQosWindow = 20;
+    constexpr int kMaxRecentNalus = 40;
+    constexpr int kMaxRecentPackets = 30;
+    constexpr int kPacketScanWindow = 200;
+    constexpr int kMaxPacketIssues = 12;
+    constexpr int kMaxProtocolTreeLines = 80;
+
     QJsonObject root;
-    root["schema_version"] = "ai_context.v1";
+    root["schema_version"] = "ai_context.v2";
     root["generated_at"] = QDateTime::currentDateTime().toString(Qt::ISODate);
     root["limitations"] = QJsonArray{
         "audio metadata only; no audio decode/playback pipeline",
-        "online model invocation disabled by default"
+        "online model invocation disabled by default",
+        "bounded summary only; raw packet payloads, full captures, and full video frames are not included",
+        "packet and NALU evidence is capped to recent windows to protect UI responsiveness and model context size"
     };
 
     QJsonObject summary;
@@ -669,7 +770,281 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     summary["status"] = m_statusLabel ? m_statusLabel->text() : "unknown";
     summary["qos_sample_count"] = m_qosSamples.size();
     summary["gop_sample_count"] = m_gopHistory.size();
+    summary["packet_window_count"] = m_packetManager ? static_cast<int>(qMin<size_t>(m_packetManager->count(), kPacketScanWindow)) : 0;
     root["session_summary"] = summary;
+
+    QJsonObject scoreSummary;
+    scoreSummary["overall"] = m_overallScoreLabel ? m_overallScoreLabel->text() : QString();
+    scoreSummary["category"] = m_scoreCategoryLabel ? m_scoreCategoryLabel->text() : QString();
+    scoreSummary["compliance"] = m_complianceScoreLabel ? m_complianceScoreLabel->text() : QString();
+    scoreSummary["transport"] = m_transportScoreLabel ? m_transportScoreLabel->text() : QString();
+    scoreSummary["transport_confidence"] = m_transportConfidenceLabel ? m_transportConfidenceLabel->text() : QString();
+    scoreSummary["codec"] = m_codecScoreLabel ? m_codecScoreLabel->text() : QString();
+    root["score_summary"] = scoreSummary;
+
+    QJsonObject qosSummary;
+    QJsonArray qosSamples;
+    if (!m_qosSamples.isEmpty()) {
+        const int recentStart = qMax(0, m_qosSamples.size() - kMaxRecentQosSamples);
+        for (int i = recentStart; i < m_qosSamples.size(); ++i) {
+            qosSamples.append(qosSampleToJson(m_qosSamples.at(i)));
+        }
+
+        const int windowStart = qMax(0, m_qosSamples.size() - kQosWindow);
+        double sumLoss = 0.0;
+        double sumJitter = 0.0;
+        double sumBitrate = 0.0;
+        double maxLoss = 0.0;
+        double maxJitter = 0.0;
+        double minBitrate = -1.0;
+        int count = 0;
+        for (int i = windowStart; i < m_qosSamples.size(); ++i) {
+            const auto& stats = m_qosSamples.at(i);
+            const double loss = stats.totalPackets > 0 ? stats.lostPackets * 100.0 / double(stats.totalPackets) : 0.0;
+            sumLoss += loss;
+            sumJitter += stats.jitterMs;
+            sumBitrate += stats.bitrateKbps;
+            maxLoss = qMax(maxLoss, loss);
+            maxJitter = qMax(maxJitter, stats.jitterMs);
+            minBitrate = minBitrate < 0.0 ? stats.bitrateKbps : qMin(minBitrate, stats.bitrateKbps);
+            ++count;
+        }
+        if (count > 0) {
+            qosSummary["window_size"] = count;
+            qosSummary["avg_loss_rate_pct"] = sumLoss / count;
+            qosSummary["max_loss_rate_pct"] = maxLoss;
+            qosSummary["avg_jitter_ms"] = sumJitter / count;
+            qosSummary["max_jitter_ms"] = maxJitter;
+            qosSummary["avg_bitrate_kbps"] = sumBitrate / count;
+            qosSummary["min_bitrate_kbps"] = minBitrate;
+        }
+        qosSummary["latest"] = qosSampleToJson(m_qosSamples.last());
+    }
+    qosSummary["recent_samples"] = qosSamples;
+    root["qos_network_summary"] = qosSummary;
+
+    QJsonObject sdpSummary;
+    sdpSummary["version"] = m_lastSdpInfo.version;
+    sdpSummary["session_name"] = m_lastSdpInfo.sessionName;
+    sdpSummary["connection_addr"] = m_lastSdpInfo.connectionAddr;
+    sdpSummary["has_warnings"] = m_lastSdpInfo.hasWarnings;
+    sdpSummary["warnings"] = QJsonArray::fromStringList(m_lastSdpInfo.warnings.mid(0, 12));
+    QJsonArray mediaStreams;
+    for (const auto& media : m_lastSdpInfo.mediaStreams) {
+        QJsonObject mediaObj;
+        mediaObj["media_type"] = media.mediaType;
+        mediaObj["transport"] = media.transport;
+        mediaObj["payload_type"] = media.payloadType;
+        mediaObj["codec"] = media.codec;
+        mediaObj["clock_rate"] = media.clockRate;
+        mediaObj["profile_level_id"] = media.profileLevelId;
+        mediaObj["control_url"] = media.controlUrl;
+        mediaObj["has_sprop_parameter_sets"] = !media.spropParameterSets.isEmpty();
+        QJsonObject attrs;
+        int attrCount = 0;
+        for (auto it = media.attributes.constBegin(); it != media.attributes.constEnd() && attrCount < 16; ++it, ++attrCount) {
+            attrs[it.key()] = it.value().left(600);
+        }
+        mediaObj["attributes"] = attrs;
+        mediaStreams.append(mediaObj);
+    }
+    sdpSummary["media_streams"] = mediaStreams;
+    sdpSummary["raw_sdp_excerpt"] = m_lastSdpInfo.rawLines.join("\n").left(4000);
+    root["sdp_summary"] = sdpSummary;
+
+    int idrCount = 0;
+    int pCount = 0;
+    int bCount = 0;
+    int spsCount = 0;
+    int ppsCount = 0;
+    int vpsCount = 0;
+    int seiCount = 0;
+    int invalidCount = 0;
+    qint64 lastIdr = 0;
+    qint64 maxIdrGap = 0;
+    qint64 sumIdrGap = 0;
+    int idrGapCount = 0;
+    QJsonArray recentNalus;
+    const int naluStart = qMax(0, m_gopHistory.size() - kMaxRecentNalus);
+    for (int i = 0; i < m_gopHistory.size(); ++i) {
+        const auto& info = m_gopHistory.at(i);
+        switch (info.type) {
+        case NALUType::IDR:
+            ++idrCount;
+            if (lastIdr > 0 && info.timestampMs > lastIdr) {
+                const qint64 gap = info.timestampMs - lastIdr;
+                maxIdrGap = qMax(maxIdrGap, gap);
+                sumIdrGap += gap;
+                ++idrGapCount;
+            }
+            lastIdr = info.timestampMs;
+            break;
+        case NALUType::P_Slice:
+        case NALUType::Slice:
+            ++pCount;
+            break;
+        case NALUType::B_Slice:
+            ++bCount;
+            break;
+        case NALUType::SPS:
+            ++spsCount;
+            break;
+        case NALUType::PPS:
+            ++ppsCount;
+            break;
+        case NALUType::VPS:
+            ++vpsCount;
+            break;
+        case NALUType::SEI:
+            ++seiCount;
+            break;
+        default:
+            break;
+        }
+        if (!info.complianceValid) {
+            ++invalidCount;
+        }
+        if (i >= naluStart) {
+            QJsonObject nalu;
+            nalu["pts_ms"] = QString::number(info.timestampMs);
+            nalu["type"] = naluTypeLabel(info);
+            nalu["size_bytes"] = info.size;
+            nalu["video_frame_no"] = QString::number(info.videoFrameNo);
+            nalu["keyframe"] = info.isKeyFrame;
+            nalu["compliance_valid"] = info.complianceValid;
+            if (!info.complianceValid) {
+                nalu["compliance_error"] = info.complianceError.left(300);
+            }
+            recentNalus.append(nalu);
+        }
+    }
+
+    QJsonObject gopSummary;
+    gopSummary["total_cached_nalus"] = m_gopHistory.size();
+    gopSummary["idr_count"] = idrCount;
+    gopSummary["p_slice_count"] = pCount;
+    gopSummary["b_slice_count"] = bCount;
+    gopSummary["sps_count"] = spsCount;
+    gopSummary["pps_count"] = ppsCount;
+    gopSummary["vps_count"] = vpsCount;
+    gopSummary["sei_count"] = seiCount;
+    gopSummary["invalid_nalu_count"] = invalidCount;
+    gopSummary["avg_idr_interval_ms"] = idrGapCount > 0 ? sumIdrGap / double(idrGapCount) : 0.0;
+    gopSummary["max_idr_interval_ms"] = QString::number(maxIdrGap);
+    gopSummary["recent_nalu_sequence"] = recentNalus;
+    QJsonArray gopEvidence;
+    if (idrCount == 0 && !m_gopHistory.isEmpty()) {
+        gopEvidence.append("No IDR NALU observed in the bounded GOP/NALU cache.");
+    }
+    if (maxIdrGap > 5000) {
+        gopEvidence.append(QString("Max observed IDR interval exceeds 5000 ms: %1 ms.").arg(maxIdrGap));
+    }
+    if (invalidCount > 0) {
+        gopEvidence.append(QString("NALU compliance failures observed: %1.").arg(invalidCount));
+    }
+    gopSummary["diagnostic_evidence"] = gopEvidence;
+    root["gop_video_diagnostics"] = gopSummary;
+
+    QJsonObject packetLayer;
+    if (m_packetManager) {
+        const size_t totalPackets = m_packetManager->count();
+        const size_t scanCount = qMin<size_t>(totalPackets, kPacketScanWindow);
+        const size_t scanStart = totalPackets > scanCount ? totalPackets - scanCount : 0;
+        QMap<QString, int> protocolCounts;
+        QMap<QString, int> truthCounts;
+        int seqGapPackets = 0;
+        int damagedPackets = 0;
+        int criticalPackets = 0;
+        QJsonArray packetIssues;
+        QJsonArray recentPackets;
+
+        for (size_t i = scanStart; i < totalPackets; ++i) {
+            const PacketSummary packet = m_packetManager->getAt(i);
+            const QString protocol = packet.protocol.isEmpty() ? "Unknown" : packet.protocol;
+            protocolCounts[protocol] += 1;
+            truthCounts[truthSourceLabel(packet.truthSource)] += 1;
+            if (packet.hasSeqGap) {
+                ++seqGapPackets;
+            }
+            if (packet.healthStatus == PacketSummary::DAMAGED) {
+                ++damagedPackets;
+            } else if (packet.healthStatus == PacketSummary::CRITICAL) {
+                ++criticalPackets;
+            }
+            if ((packet.hasSeqGap || packet.healthStatus != PacketSummary::HEALTHY) && packetIssues.size() < kMaxPacketIssues) {
+                QJsonObject issue;
+                issue["frame_number"] = QString::number(packet.frameNumber);
+                issue["timestamp_sec"] = packet.timestamp;
+                issue["protocol"] = protocol;
+                issue["rtp_seq"] = packet.rtpSeq;
+                issue["loss_count"] = packet.lossCount;
+                issue["health"] = packetHealthLabel(packet.healthStatus);
+                issue["truth_source"] = truthSourceLabel(packet.truthSource);
+                issue["info"] = packet.info.left(500);
+                packetIssues.append(issue);
+            }
+            if (totalPackets - i <= kMaxRecentPackets) {
+                QJsonObject recent;
+                recent["frame_number"] = QString::number(packet.frameNumber);
+                recent["timestamp_sec"] = packet.timestamp;
+                recent["src"] = includeSensitive ? packet.srcIp : QString("[redacted]");
+                recent["dst"] = includeSensitive ? packet.dstIp : QString("[redacted]");
+                recent["protocol"] = protocol;
+                recent["length"] = static_cast<int>(packet.length);
+                recent["rtp_seq"] = packet.rtpSeq;
+                recent["video_frame_no"] = QString::number(packet.videoFrameNo);
+                recent["nalu_type"] = packet.naluType;
+                recent["keyframe"] = packet.isKeyframe;
+                recent["fu_start"] = packet.fuStart;
+                recent["fu_end"] = packet.fuEnd;
+                recent["complete"] = packet.isComplete;
+                recent["health"] = packetHealthLabel(packet.healthStatus);
+                recent["info"] = packet.info.left(500);
+                recentPackets.append(recent);
+            }
+        }
+
+        QJsonObject protocolDistribution;
+        for (auto it = protocolCounts.constBegin(); it != protocolCounts.constEnd(); ++it) {
+            protocolDistribution[it.key()] = it.value();
+        }
+        QJsonObject truthDistribution;
+        for (auto it = truthCounts.constBegin(); it != truthCounts.constEnd(); ++it) {
+            truthDistribution[it.key()] = it.value();
+        }
+        packetLayer["total_cached_packets"] = static_cast<int>(qMin<size_t>(totalPackets, INT_MAX));
+        packetLayer["scan_window"] = static_cast<int>(scanCount);
+        packetLayer["protocol_distribution"] = protocolDistribution;
+        packetLayer["truth_source_distribution"] = truthDistribution;
+        packetLayer["seq_gap_packets"] = seqGapPackets;
+        packetLayer["damaged_packets"] = damagedPackets;
+        packetLayer["critical_packets"] = criticalPackets;
+        packetLayer["key_issues"] = packetIssues;
+        packetLayer["recent_packets"] = recentPackets;
+    }
+    root["packet_protocol_layer_summary"] = packetLayer;
+
+    QJsonObject deepSummary;
+    QStringList discoveredProtocols;
+    for (const QString& protocol : m_discoveredProtocols) {
+        discoveredProtocols << protocol;
+    }
+    discoveredProtocols.sort();
+    deepSummary["discovered_protocols"] = QJsonArray::fromStringList(discoveredProtocols);
+    if (m_protocolTree && m_protocolTree->topLevelItemCount() > 0) {
+        QStringList lines;
+        for (int i = 0; i < m_protocolTree->topLevelItemCount() && lines.size() < kMaxProtocolTreeLines; ++i) {
+            collectTreeLines(m_protocolTree->topLevelItem(i), 0, lines, kMaxProtocolTreeLines);
+        }
+        deepSummary["selected_protocol_tree_excerpt"] = lines.join("\n");
+    }
+    if (m_packetCountLabel) {
+        deepSummary["packet_window_label"] = m_packetCountLabel->text();
+    }
+    if (m_totalGlobalCountLabel) {
+        deepSummary["total_global_label"] = m_totalGlobalCountLabel->text();
+    }
+    root["deep_analysis_summary"] = deepSummary;
 
     QJsonArray anomalies;
     const int maxAnomalies = qMin(20, m_anomalySnapshots.size());
