@@ -7,6 +7,7 @@
 #include <QGroupBox>
 #include <QHeaderView>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QMenu>
 #include <QPalette>
 #include <QPushButton>
@@ -20,6 +21,51 @@
 #include "ui/qt/ColorHintDelegate.h"
 
 namespace nccs {
+
+namespace {
+
+QFrame* createMetricCard(QWidget* parent,
+                         const QString& title,
+                         QLabel*& valueLabel,
+                         const QString& accentColor,
+                         const QString& subtitle)
+{
+    auto* card = new QFrame(parent);
+    card->setObjectName("MetricCard");
+
+    auto* layout = new QVBoxLayout(card);
+    layout->setContentsMargins(16, 14, 16, 14);
+    layout->setSpacing(8);
+
+    auto* titleLabel = new QLabel(title, card);
+    titleLabel->setObjectName("MetricTitle");
+    auto* valueWrapper = new QWidget(card);
+    auto* valueLayout = new QVBoxLayout(valueWrapper);
+    valueLayout->setContentsMargins(0, 0, 0, 0);
+    valueLayout->setSpacing(4);
+
+    valueLabel = new QLabel("100.0", valueWrapper);
+    valueLabel->setObjectName("MetricValue");
+    valueLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+    auto* subtitleLabel = new QLabel(subtitle, valueWrapper);
+    subtitleLabel->setObjectName("MetricSubtitle");
+
+    valueLayout->addWidget(valueLabel);
+    valueLayout->addWidget(subtitleLabel);
+
+    layout->addWidget(titleLabel);
+    layout->addWidget(valueWrapper, 1);
+    card->setStyleSheet(QString(
+        "QFrame#MetricCard{background:#FFFFFF;border:1px solid #E5E7EB;border-left:4px solid %1;border-radius:10px;}"
+        "QLabel#MetricTitle{color:#6B7280;font-size:12px;font-weight:700;letter-spacing:0.2px;}"
+        "QLabel#MetricValue{color:#111827;font-size:30px;font-weight:900;}"
+        "QLabel#MetricSubtitle{color:#9CA3AF;font-size:12px;}"
+    ).arg(accentColor));
+    return card;
+}
+
+} // namespace
 
 void RTSPAnalysisPage::setupSignalingView()
 {
@@ -107,81 +153,133 @@ void RTSPAnalysisPage::setupQoSCharts()
 void RTSPAnalysisPage::setupScoreDashboard()
 {
     m_scoreDashboardWidget = new QWidget(this);
+    m_scoreDashboardWidget->setStyleSheet(
+        "QFrame#MatrixCard,QFrame#RemediationCard,QFrame#ActionCard{background:#FFFFFF;border:1px solid #E5E7EB;border-radius:10px;}"
+        "QLabel#SectionTitle{color:#111827;font-size:14px;font-weight:700;}"
+        "QLabel#SectionHint{color:#6B7280;font-size:12px;}"
+        "QLabel#ScoreChip{background:#EFF6FF;color:#0F6CBD;border:1px solid #BFDBFE;border-radius:12px;padding:4px 10px;font-size:12px;font-weight:700;}"
+        "QListWidget#RemediationList,QTableWidget#ModernTable{background:#FFFFFF;border:1px solid #E5E7EB;border-radius:8px;selection-background-color:#E8F2FF;selection-color:#111827;}"
+        "QListWidget#RemediationList{padding:4px;}"
+        "QListWidget#RemediationList::item{padding:8px 10px;border-radius:6px;}"
+        "QListWidget#RemediationList::item:selected{background:#E8F2FF;}"
+        "QTableWidget#ModernTable::item{padding:6px 8px;}"
+        "QHeaderView::section{background:#F8FAFC;color:#475569;padding:8px 10px;border:none;border-bottom:1px solid #E5E7EB;font-weight:700;}"
+        "QPushButton{min-height:34px;border-radius:8px;padding:7px 12px;}"
+        "QPushButton#aiPrimaryButton,QPushButton{font-weight:600;}"
+    );
     auto* mainLayout = new QVBoxLayout(m_scoreDashboardWidget);
-    mainLayout->setContentsMargins(20, 20, 20, 20);
+    mainLayout->setContentsMargins(18, 18, 18, 18);
     mainLayout->setSpacing(16);
 
-    auto* topLayout = new QHBoxLayout();
+    auto* titleRow = new QHBoxLayout();
+    auto* sectionTitle = new QLabel("Assessment Dashboard", m_scoreDashboardWidget);
+    sectionTitle->setObjectName("SectionTitle");
+    auto* sectionHint = new QLabel("Live scoring, compliance matrix, and remediation notes", m_scoreDashboardWidget);
+    sectionHint->setObjectName("SectionHint");
+    titleRow->addWidget(sectionTitle);
+    titleRow->addSpacing(12);
+    titleRow->addWidget(sectionHint, 1);
+    mainLayout->addLayout(titleRow);
 
-    auto* summaryCard = new QFrame(m_scoreDashboardWidget);
-    summaryCard->setObjectName("ScoreCard");
-    summaryCard->setMinimumSize(240, 180);
-    auto* summaryLayout = new QVBoxLayout(summaryCard);
+    auto* metricRow = new QHBoxLayout();
+    metricRow->setSpacing(12);
 
-    auto* scoreTitle = new QLabel("Overall Score", summaryCard);
-    scoreTitle->setAlignment(Qt::AlignCenter);
-    m_overallScoreLabel = new QLabel("100.0", summaryCard);
-    m_overallScoreLabel->setAlignment(Qt::AlignCenter);
-    m_scoreCategoryLabel = new QLabel("Excellent", summaryCard);
+    auto* overallCard = createMetricCard(m_scoreDashboardWidget, "Overall Score", m_overallScoreLabel, "#0F6CBD", "Combined health");
+    m_scoreCategoryLabel = new QLabel("Excellent", overallCard);
+    m_scoreCategoryLabel->setObjectName("ScoreChip");
     m_scoreCategoryLabel->setAlignment(Qt::AlignCenter);
+    overallCard->layout()->addWidget(m_scoreCategoryLabel);
+    metricRow->addWidget(overallCard, 1);
 
-    summaryLayout->addWidget(scoreTitle);
-    summaryLayout->addWidget(m_overallScoreLabel);
-    summaryLayout->addWidget(m_scoreCategoryLabel);
-    topLayout->addWidget(summaryCard, 1);
+    metricRow->addWidget(createMetricCard(m_scoreDashboardWidget, "Signaling", m_complianceScoreLabel, "#107C10", "RTSP / SDP / session"));
+    metricRow->addWidget(createMetricCard(m_scoreDashboardWidget, "Transport", m_transportScoreLabel, "#D97706", "QoS / loss / jitter"));
+    metricRow->addWidget(createMetricCard(m_scoreDashboardWidget, "Codec", m_codecScoreLabel, "#7C3AED", "GOP / NALU / stability"));
 
-    auto* detailCard = new QGroupBox("Dimension Summary", m_scoreDashboardWidget);
-    auto* detailLayout = new QVBoxLayout(detailCard);
+    mainLayout->addLayout(metricRow);
 
-    auto addRow = [&](const QString& name, QLabel*& target) {
-        auto* row = new QHBoxLayout();
-        row->addWidget(new QLabel(name, detailCard));
-        row->addStretch();
-        target = new QLabel("0 / 100", detailCard);
-        row->addWidget(target);
-        detailLayout->addLayout(row);
-    };
+    auto* matrixCard = new QFrame(m_scoreDashboardWidget);
+    matrixCard->setObjectName("MatrixCard");
+    auto* matrixLayout = new QVBoxLayout(matrixCard);
+    matrixLayout->setContentsMargins(0, 0, 0, 0);
+    matrixLayout->setSpacing(10);
 
-    addRow("Signaling", m_complianceScoreLabel);
-    addRow("Transport", m_transportScoreLabel);
-    addRow("Codec", m_codecScoreLabel);
-    topLayout->addWidget(detailCard, 1);
+    auto* matrixHeader = new QHBoxLayout();
+    auto* matrixTitle = new QLabel("Compliance Matrix", matrixCard);
+    matrixTitle->setObjectName("SectionTitle");
+    auto* matrixHint = new QLabel("PASS / FAIL rows are color coded for quick scanning", matrixCard);
+    matrixHint->setObjectName("SectionHint");
+    matrixHeader->addWidget(matrixTitle);
+    matrixHeader->addSpacing(12);
+    matrixHeader->addWidget(matrixHint, 1);
+    matrixLayout->addLayout(matrixHeader);
 
-    mainLayout->addLayout(topLayout);
-
-    auto* matrixGroup = new QGroupBox("Compliance Matrix", m_scoreDashboardWidget);
-    auto* matrixLayout = new QVBoxLayout(matrixGroup);
-    m_complianceTable = new QTableWidget(matrixGroup);
+    m_complianceTable = new QTableWidget(matrixCard);
     m_complianceTable->setColumnCount(6);
     m_complianceTable->setHorizontalHeaderLabels(
         {"Status", "Dimension", "Checkpoint", "Standard", "Evidence", "Score"});
+    m_complianceTable->setObjectName("ModernTable");
+    m_complianceTable->setShowGrid(false);
+    m_complianceTable->setAlternatingRowColors(true);
+    m_complianceTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_complianceTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_complianceTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_complianceTable->verticalHeader()->setVisible(false);
     m_complianceTable->horizontalHeader()->setStretchLastSection(true);
-    matrixLayout->addWidget(m_complianceTable);
-    mainLayout->addWidget(matrixGroup, 1);
+    m_complianceTable->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_complianceTable->setWordWrap(true);
+    m_complianceTable->setMaximumHeight(540);
+    matrixLayout->addWidget(m_complianceTable, 1);
+    mainLayout->addWidget(matrixCard, 1);
 
-    auto* bottomLayout = new QHBoxLayout();
+    auto* bottomRow = new QHBoxLayout();
+    bottomRow->setSpacing(12);
 
-    auto* deductionGroup = new QGroupBox("Expert Remediation", m_scoreDashboardWidget);
-    auto* deductionLayout = new QVBoxLayout(deductionGroup);
-    m_deductionList = new QListWidget(deductionGroup);
+    auto* deductionCard = new QFrame(m_scoreDashboardWidget);
+    deductionCard->setObjectName("RemediationCard");
+    auto* deductionLayout = new QVBoxLayout(deductionCard);
+    deductionLayout->setContentsMargins(16, 14, 16, 14);
+    deductionLayout->setSpacing(10);
+    auto* deductionHeader = new QHBoxLayout();
+    auto* deductionTitle = new QLabel("Expert Remediation", deductionCard);
+    deductionTitle->setObjectName("SectionTitle");
+    auto* deductionHint = new QLabel("Prioritized actions for the current session", deductionCard);
+    deductionHint->setObjectName("SectionHint");
+    deductionHeader->addWidget(deductionTitle);
+    deductionHeader->addSpacing(12);
+    deductionHeader->addWidget(deductionHint, 1);
+    deductionLayout->addLayout(deductionHeader);
+
+    m_deductionList = new QListWidget(deductionCard);
     m_deductionList->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_deductionList, &QListWidget::customContextMenuRequested, this, [this](const QPoint&) {
         setupDeductionContextMenu();
     });
-    deductionLayout->addWidget(m_deductionList);
-    bottomLayout->addWidget(deductionGroup, 1);
+    m_deductionList->setObjectName("RemediationList");
+    deductionLayout->addWidget(m_deductionList, 1);
+    bottomRow->addWidget(deductionCard, 2);
 
-    auto* actionLayout = new QVBoxLayout();
-    auto* exportBtn = new QPushButton("Export Assessment Report", m_scoreDashboardWidget);
-    auto* copyBtn = new QPushButton("Copy Recommendations", m_scoreDashboardWidget);
+    auto* actionCard = new QFrame(m_scoreDashboardWidget);
+    actionCard->setObjectName("ActionCard");
+    auto* actionLayout = new QVBoxLayout(actionCard);
+    actionLayout->setContentsMargins(16, 14, 16, 14);
+    actionLayout->setSpacing(10);
+    auto* actionTitle = new QLabel("Actions", actionCard);
+    actionTitle->setObjectName("SectionTitle");
+    auto* actionHint = new QLabel("Export the full report or copy the current recommendations", actionCard);
+    actionHint->setObjectName("SectionHint");
+    actionLayout->addWidget(actionTitle);
+    actionLayout->addWidget(actionHint);
+
+    auto* exportBtn = new QPushButton("Export Assessment Report", actionCard);
+    auto* copyBtn = new QPushButton("Copy Recommendations", actionCard);
     connect(exportBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::exportDashboardMarkdown);
     connect(copyBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::copyDeductionsToClipboard);
     actionLayout->addWidget(exportBtn);
     actionLayout->addWidget(copyBtn);
     actionLayout->addStretch();
-    bottomLayout->addLayout(actionLayout);
+    bottomRow->addWidget(actionCard, 1);
 
-    mainLayout->addLayout(bottomLayout);
+    mainLayout->addLayout(bottomRow);
 }
 
 void RTSPAnalysisPage::setupNaluTimelineArea()
@@ -309,12 +407,12 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     auto* contextLayout = new QVBoxLayout(contextCard);
     contextLayout->setContentsMargins(14, 14, 14, 14);
     contextLayout->setSpacing(10);
-    auto* contextTitle = new QLabel("Evidence Snapshot", contextCard);
+    auto* contextTitle = new QLabel("AI Context", contextCard);
     contextTitle->setObjectName("aiCardTitle");
     m_aiContextPreview = new QTextEdit(contextCard);
     m_aiContextPreview->setObjectName("AiEvidence");
     m_aiContextPreview->setReadOnly(true);
-    m_aiContextPreview->setPlaceholderText("Context preview is generated on demand.");
+    m_aiContextPreview->setPlaceholderText("AI Context preview is generated on demand.");
     contextLayout->addWidget(contextTitle);
     contextLayout->addWidget(m_aiContextPreview, 1);
     sidebarLayout->addWidget(contextCard, 2);
@@ -340,8 +438,12 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
 
     m_aiBaseUrlInput = new QLineEdit(configCard);
     m_aiBaseUrlInput->setPlaceholderText("https://api.example.com/v1");
-    m_aiModelInput = new QLineEdit(configCard);
-    m_aiModelInput->setPlaceholderText("model");
+    m_aiModelCombo = new QComboBox(configCard);
+    m_aiModelCombo->setEditable(true);
+    m_aiModelCombo->setInsertPolicy(QComboBox::NoInsert);
+    m_aiModelCombo->setPlaceholderText("model");
+    m_aiRefreshModelsBtn = new QPushButton("Refresh", configCard);
+    m_aiRefreshModelsBtn->setToolTip("Fetch models from the provider /v1/models endpoint.");
     m_aiApiKeyInput = new QLineEdit(configCard);
     m_aiApiKeyInput->setEchoMode(QLineEdit::Password);
     m_aiApiKeyInput->setPlaceholderText("API key");
@@ -355,7 +457,8 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     configLayout->addWidget(new QLabel("Base URL", configCard), 1, 0);
     configLayout->addWidget(m_aiBaseUrlInput, 1, 1, 1, 3);
     configLayout->addWidget(new QLabel("Model", configCard), 2, 0);
-    configLayout->addWidget(m_aiModelInput, 2, 1, 1, 3);
+    configLayout->addWidget(m_aiModelCombo, 2, 1, 1, 2);
+    configLayout->addWidget(m_aiRefreshModelsBtn, 2, 3);
     configLayout->addWidget(new QLabel("API Key", configCard), 3, 0);
     configLayout->addWidget(m_aiApiKeyInput, 3, 1, 1, 3);
     configLayout->addWidget(new QLabel("Timeout", configCard), 4, 0);
@@ -370,6 +473,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     connect(m_aiSaveConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiSaveConfig);
     connect(m_aiDeleteConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiDeleteConfig);
     connect(m_aiTestConnectionBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiTestConnection);
+    connect(m_aiRefreshModelsBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiRefreshModels);
     configActions->addWidget(m_aiSaveConfigBtn);
     configActions->addWidget(m_aiDeleteConfigBtn);
     configActions->addWidget(m_aiTestConnectionBtn);

@@ -110,6 +110,7 @@ private slots:
     void onAiDeleteConfig();
     void onAiProviderSelectionChanged(int index);
     void onAiTestConnection();
+    void onAiRefreshModels();
     void onAiRunAnalysis();
     void onAiExportContext();
     void onAiCopyContext();
@@ -186,6 +187,14 @@ private:
     void saveAiProviderConfigs();
     void rebuildAiProviderSelector();
     QJsonObject buildAiContextSnapshot(bool includeSensitive) const;
+    QString buildAiContextPreviewText(const QJsonObject& context) const;
+    void markAiContextDirty();
+    void appendAiContextEvent(const QString& type,
+                              const QString& source,
+                              const QString& summary,
+                              const QString& severity = "info",
+                              const QJsonObject& evidence = QJsonObject());
+    void refreshAiContextPreview(bool force = false);
     QString redactRtspUrl(const QString& url) const;
     void loadAiChatHistory();
     void saveAiChatHistory() const;
@@ -263,6 +272,7 @@ private:
     QPushButton* m_aiSaveConfigBtn = nullptr;
     QPushButton* m_aiDeleteConfigBtn = nullptr;
     QPushButton* m_aiTestConnectionBtn = nullptr;
+    QPushButton* m_aiRefreshModelsBtn = nullptr;
     QPushButton* m_aiExportContextBtn = nullptr;
     QPushButton* m_aiCopyContextBtn = nullptr;
     QPushButton* m_aiExportChatBtn = nullptr;
@@ -274,6 +284,7 @@ private:
     QLabel* m_bitrateValLabel = nullptr;
     QLabel* m_lossValLabel = nullptr;
     QLabel* m_jitterValLabel = nullptr;
+    QLabel* m_sessionRuntimeLabel = nullptr;
     QLabel* m_tsharkStatusLabel = nullptr;
     QLabel* m_npcapStatusLabel = nullptr;
     QLabel* m_gopHealthLabel = nullptr;
@@ -320,8 +331,8 @@ private:
     QWidget* m_aiAnalysisWidget = nullptr;
     QComboBox* m_rtspHistoryCombo = nullptr;
     QComboBox* m_aiProviderCombo = nullptr;
+    QComboBox* m_aiModelCombo = nullptr;
     QLineEdit* m_aiBaseUrlInput = nullptr;
-    QLineEdit* m_aiModelInput = nullptr;
     QLineEdit* m_aiApiKeyInput = nullptr;
     QLineEdit* m_aiTimeoutInput = nullptr;
     QLineEdit* m_aiTemperatureInput = nullptr;
@@ -359,11 +370,15 @@ private:
     QMap<uint64_t, uint64_t> m_uiFrameToBackendFrame;
     QSet<QString> m_discoveredProtocols;
     QString m_signalingShadowLog;
+    QString m_activeSessionUrl;
     QVector<QString> m_anomalySnapshots;
     PacketDetailPresenter* m_packetDetailPresenter = nullptr;
     QStringList m_rtspHistory;
     QVariantList m_aiProviderConfigs;
     QVariantList m_aiChatMessages;
+    QVariantList m_aiContextEvents;
+    QMap<QString, qint64> m_lastAiContextEventByTypeMs;
+    bool m_aiContextDirty = true;
     int m_activeAiProviderIndex = -1;
 
     // GOP Metrics

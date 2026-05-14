@@ -160,6 +160,9 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
         return;
     }
 
+    m_activeSessionUrl = url.trimmed();
+    m_sessionStartTimeMs = QDateTime::currentMSecsSinceEpoch();
+
     if (m_signalingTable) {
         m_signalingTable->setRowCount(0);
     }
@@ -206,6 +209,15 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
         m_statusLabel->setText("Connecting...");
         m_statusLabel->setToolTip(url);
     }
+    if (m_sessionRuntimeLabel) {
+        m_sessionRuntimeLabel->setText("00:00");
+        m_sessionRuntimeLabel->setToolTip(QString("Running: %1\nStarted: %2")
+            .arg(redactRtspUrl(m_activeSessionUrl),
+                 QDateTime::fromMSecsSinceEpoch(m_sessionStartTimeMs).toString(Qt::ISODate)));
+    }
+    appendAiContextEvent("session_started", "session",
+                         QString("Started RTSP session: %1").arg(redactRtspUrl(m_activeSessionUrl)),
+                         "info");
 
     reconnectProbeSignals();
     m_analyzer->startAnalysis(url);
@@ -269,7 +281,25 @@ void RTSPAnalysisPage::onPauseClicked()
     if (m_statusLabel) {
         m_statusLabel->setText("Stopped");
     }
+    if (m_sessionRuntimeLabel && m_sessionStartTimeMs > 0) {
+        const qint64 elapsedMs = qMax<qint64>(0, QDateTime::currentMSecsSinceEpoch() - m_sessionStartTimeMs);
+        const qint64 totalSeconds = elapsedMs / 1000;
+        const qint64 hours = totalSeconds / 3600;
+        const qint64 minutes = (totalSeconds % 3600) / 60;
+        const qint64 seconds = totalSeconds % 60;
+        const QString text = hours > 0
+            ? QString("%1:%2:%3").arg(hours).arg(minutes, 2, 10, QLatin1Char('0')).arg(seconds, 2, 10, QLatin1Char('0'))
+            : QString("%1:%2").arg(minutes, 2, 10, QLatin1Char('0')).arg(seconds, 2, 10, QLatin1Char('0'));
+        m_sessionRuntimeLabel->setText(text);
+        m_sessionRuntimeLabel->setToolTip(QString("Stopped: %1\nDuration: %2\nRTSP: %3")
+            .arg(QDateTime::currentDateTime().toString(Qt::ISODate),
+                 text,
+                 redactRtspUrl(m_activeSessionUrl)));
+    }
     m_isAnalyzing = false;
+    appendAiContextEvent("session_stopped", "session",
+                         QString("Stopped RTSP session: %1").arg(redactRtspUrl(m_activeSessionUrl)),
+                         "info");
 }
 
 void RTSPAnalysisPage::loadPersistentSettings()
@@ -277,8 +307,7 @@ void RTSPAnalysisPage::loadPersistentSettings()
     loadRtspHistory();
     loadAiProviderConfigs();
     if (m_aiContextPreview) {
-        const QJsonDocument doc(buildAiContextSnapshot(false));
-        m_aiContextPreview->setPlainText(QString::fromUtf8(doc.toJson(QJsonDocument::Indented)));
+        refreshAiContextPreview(true);
     }
 }
 
@@ -447,7 +476,7 @@ void RTSPAnalysisPage::rebuildAiProviderSelector()
     } else {
         m_activeAiProviderIndex = -1;
         if (m_aiBaseUrlInput) m_aiBaseUrlInput->clear();
-        if (m_aiModelInput) m_aiModelInput->clear();
+        if (m_aiModelCombo) m_aiModelCombo->clear();
         if (m_aiApiKeyInput) m_aiApiKeyInput->clear();
         if (m_aiTimeoutInput) m_aiTimeoutInput->setText("15000");
         if (m_aiTemperatureInput) m_aiTemperatureInput->setText("0.2");
@@ -465,7 +494,17 @@ void RTSPAnalysisPage::onAiProviderSelectionChanged(int index)
     }
     const QVariantMap cfg = m_aiProviderConfigs.at(index).toMap();
     if (m_aiBaseUrlInput) m_aiBaseUrlInput->setText(cfg.value("base_url").toString());
-    if (m_aiModelInput) m_aiModelInput->setText(cfg.value("model").toString());
+    if (m_aiModelCombo) {
+        QSignalBlocker blocker(m_aiModelCombo);
+        m_aiModelCombo->clear();
+        const QStringList models = cfg.value("models").toStringList();
+        m_aiModelCombo->addItems(models);
+        const QString model = cfg.value("model").toString();
+        if (!model.isEmpty() && m_aiModelCombo->findText(model) < 0) {
+            m_aiModelCombo->insertItem(0, model);
+        }
+        m_aiModelCombo->setCurrentText(model);
+    }
     if (m_aiApiKeyInput) m_aiApiKeyInput->setText(cfg.value("api_key").toString());
     if (m_aiTimeoutInput) m_aiTimeoutInput->setText(QString::number(cfg.value("timeout_ms").toInt()));
     if (m_aiTemperatureInput) m_aiTemperatureInput->setText(cfg.value("temperature").toString());
@@ -484,7 +523,17 @@ void RTSPAnalysisPage::onAiSaveConfig()
     QVariantMap cfg;
     cfg["provider"] = provider;
     cfg["base_url"] = m_aiBaseUrlInput ? m_aiBaseUrlInput->text().trimmed() : QString();
-    cfg["model"] = m_aiModelInput ? m_aiModelInput->text().trimmed() : QString();
+    cfg["model"] = m_aiModelCombo ? m_aiModelCombo->currentText().trimmed() : QString();
+    QStringList models;
+    if (m_aiModelCombo) {
+        for (int i = 0; i < m_aiModelCombo->count(); ++i) {
+            const QString item = m_aiModelCombo->itemText(i).trimmed();
+            if (!item.isEmpty() && !models.contains(item)) {
+                models << item;
+            }
+        }
+    }
+    cfg["models"] = models;
     cfg["api_key"] = m_aiApiKeyInput ? m_aiApiKeyInput->text() : QString();
     cfg["timeout_ms"] = m_aiTimeoutInput ? m_aiTimeoutInput->text().toInt() : 15000;
     cfg["temperature"] = m_aiTemperatureInput ? m_aiTemperatureInput->text().trimmed() : QString();
@@ -515,11 +564,120 @@ void RTSPAnalysisPage::onAiDeleteConfig()
     rebuildAiProviderSelector();
 }
 
+void RTSPAnalysisPage::onAiRefreshModels()
+{
+    const QString baseUrlText = m_aiBaseUrlInput ? m_aiBaseUrlInput->text().trimmed() : QString();
+    const QString apiKey = m_aiApiKeyInput ? m_aiApiKeyInput->text().trimmed() : QString();
+    const int timeoutMs = m_aiTimeoutInput ? qMax(1000, m_aiTimeoutInput->text().toInt()) : 15000;
+
+    QUrl baseUrl(baseUrlText);
+    if (!baseUrl.isValid() || baseUrl.scheme().isEmpty() || baseUrl.host().isEmpty()) {
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText("Model refresh failed: invalid Base URL");
+        }
+        return;
+    }
+
+    QString path = baseUrl.path();
+    if (path.endsWith('/')) {
+        path.chop(1);
+    }
+    if (!path.endsWith("/v1")) {
+        path += "/v1";
+    }
+    baseUrl.setPath(path + "/models");
+    baseUrl.setQuery(QString());
+    baseUrl.setFragment(QString());
+
+    QNetworkRequest request(baseUrl);
+    request.setHeader(QNetworkRequest::UserAgentHeader, "RTSPAnalyzer-AI-Models/1.0");
+    if (!apiKey.isEmpty()) {
+        request.setRawHeader("Authorization", QString("Bearer %1").arg(apiKey).toUtf8());
+    }
+
+    if (m_aiRefreshModelsBtn) {
+        m_aiRefreshModelsBtn->setEnabled(false);
+        m_aiRefreshModelsBtn->setText("Loading...");
+    }
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText("Refreshing model list...");
+    }
+
+    auto* manager = new QNetworkAccessManager(this);
+    auto* elapsed = new QElapsedTimer();
+    elapsed->start();
+    QNetworkReply* reply = manager->get(request);
+
+    auto* timeout = new QTimer(reply);
+    timeout->setSingleShot(true);
+    connect(timeout, &QTimer::timeout, reply, [reply]() {
+        reply->abort();
+    });
+    timeout->start(timeoutMs);
+
+    connect(reply, &QNetworkReply::finished, this, [=]() {
+        const qint64 ms = elapsed->elapsed();
+        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QString reason = reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
+        const QString errorText = reply->error() == QNetworkReply::NoError ? QString() : reply->errorString();
+        const QByteArray payload = reply->readAll();
+
+        QStringList models;
+        if (reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300) {
+            const QJsonDocument doc = QJsonDocument::fromJson(payload);
+            const QJsonArray data = doc.object().value("data").toArray();
+            for (const QJsonValue& value : data) {
+                const QString id = value.toObject().value("id").toString().trimmed();
+                if (!id.isEmpty() && !models.contains(id)) {
+                    models << id;
+                }
+            }
+            models.sort(Qt::CaseInsensitive);
+        }
+
+        if (!models.isEmpty() && m_aiModelCombo) {
+            const QString current = m_aiModelCombo->currentText().trimmed();
+            QSignalBlocker blocker(m_aiModelCombo);
+            m_aiModelCombo->clear();
+            m_aiModelCombo->addItems(models);
+            if (!current.isEmpty()) {
+                if (m_aiModelCombo->findText(current) < 0) {
+                    m_aiModelCombo->insertItem(0, current);
+                }
+                m_aiModelCombo->setCurrentText(current);
+            } else {
+                m_aiModelCombo->setCurrentIndex(0);
+            }
+            if (m_aiStatusLabel) {
+                m_aiStatusLabel->setText(QString("Models refreshed: %1 available in %2 ms").arg(models.size()).arg(ms));
+            }
+        } else {
+            const QString summary = httpStatus > 0
+                ? QString("Model refresh failed: HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms)
+                : QString("Model refresh failed: %1 in %2 ms").arg(errorText).arg(ms);
+            if (m_aiStatusLabel) {
+                m_aiStatusLabel->setText(summary);
+            }
+            appendAiChatMessage("system",
+                                QString("%1\nEndpoint: %2").arg(summary, reply->url().toString(QUrl::RemoveUserInfo)),
+                                false);
+        }
+
+        if (m_aiRefreshModelsBtn) {
+            m_aiRefreshModelsBtn->setEnabled(true);
+            m_aiRefreshModelsBtn->setText("Refresh");
+        }
+        delete elapsed;
+        reply->deleteLater();
+        manager->deleteLater();
+    });
+}
+
 void RTSPAnalysisPage::onAiTestConnection()
 {
     const QString baseUrlText = m_aiBaseUrlInput ? m_aiBaseUrlInput->text().trimmed() : QString();
     const QString apiKey = m_aiApiKeyInput ? m_aiApiKeyInput->text() : QString();
-    const QString model = m_aiModelInput ? m_aiModelInput->text().trimmed() : QString();
+    const QString model = m_aiModelCombo ? m_aiModelCombo->currentText().trimmed() : QString();
     const int timeoutMs = m_aiTimeoutInput ? qMax(1000, m_aiTimeoutInput->text().toInt()) : 15000;
 
     QUrl baseUrl(baseUrlText);
@@ -597,7 +755,7 @@ void RTSPAnalysisPage::onAiTestConnection()
         timeout->start(timeoutMs);
     };
 
-    auto runChatFallback = [=]() {
+    auto runChatPing = [=](const QString& modelsStatus) {
         QNetworkRequest request = makeRequest(chatUrl);
         request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
 
@@ -628,11 +786,16 @@ void RTSPAnalysisPage::onAiTestConnection()
                     : QString("AI connection failed: %1 in %2 ms").arg(errorText).arg(ms));
 
             QString detail = summary;
-            detail += QString("\nModels endpoint was unavailable; fallback used chat completions.");
+            if (!modelsStatus.isEmpty()) {
+                detail += QString("\nModels endpoint: %1").arg(modelsStatus);
+            }
             detail += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
             detail += QString("\nModel: %1").arg(model);
             if (!errorText.isEmpty()) {
                 detail += QString("\nNetwork error: %1").arg(errorText);
+            }
+            if (!ok && modelsStatus.startsWith("OK")) {
+                detail += "\nModels endpoint OK, chat endpoint failed. The API key/model may not be valid for chat completions.";
             }
             finishTest(summary, detail);
             delete elapsed;
@@ -661,30 +824,23 @@ void RTSPAnalysisPage::onAiTestConnection()
         const QString errorText = reply->error() == QNetworkReply::NoError ? QString() : reply->errorString();
 
         if (reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300) {
-            const QString summary = QString("AI connection OK: models HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
-            QString detail = summary;
-            detail += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
-            finishTest(summary, detail);
-        } else if (httpStatus == 404 || httpStatus == 405) {
+            const QString modelsStatus = QString("OK HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
             reply->deleteLater();
             delete elapsed;
-            runChatFallback();
+            runChatPing(modelsStatus);
             return;
         } else {
-            const QString summary = httpStatus > 0
-                ? QString("AI connection failed: models HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms)
-                : QString("AI connection failed: %1 in %2 ms").arg(errorText).arg(ms);
-            QString detail = summary;
-            detail += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
-            detail += "\nHint: For OpenAI-compatible providers, Base URL should usually be the host or /v1 prefix.";
+            QString modelsStatus = httpStatus > 0
+                ? QString("failed HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms)
+                : QString("failed %1 in %2 ms").arg(errorText).arg(ms);
             if (!errorText.isEmpty()) {
-                detail += QString("\nNetwork error: %1").arg(errorText);
+                modelsStatus += QString(" (%1)").arg(errorText);
             }
-            finishTest(summary, detail);
+            reply->deleteLater();
+            delete elapsed;
+            runChatPing(modelsStatus);
+            return;
         }
-
-        delete elapsed;
-        reply->deleteLater();
     });
 }
 
@@ -692,7 +848,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
 {
     const QString baseUrlText = m_aiBaseUrlInput ? m_aiBaseUrlInput->text().trimmed() : QString();
     const QString apiKey = m_aiApiKeyInput ? m_aiApiKeyInput->text().trimmed() : QString();
-    const QString model = m_aiModelInput ? m_aiModelInput->text().trimmed() : QString();
+    const QString model = m_aiModelCombo ? m_aiModelCombo->currentText().trimmed() : QString();
     const QString question = m_aiQuestionInput ? m_aiQuestionInput->toPlainText().trimmed() : QString();
     const int configuredTimeoutMs = m_aiTimeoutInput ? m_aiTimeoutInput->text().toInt() : 15000;
     const int timeoutMs = qMax(60000, configuredTimeoutMs);
@@ -702,6 +858,9 @@ void RTSPAnalysisPage::onAiRunAnalysis()
         : question;
 
     appendAiChatMessage("user", displayQuestion);
+    appendAiContextEvent("ai_request_sent", "ai",
+                         QString("AI analysis requested with model %1").arg(model),
+                         "info");
     if (m_aiQuestionInput) {
         m_aiQuestionInput->clear();
     }
@@ -735,7 +894,8 @@ void RTSPAnalysisPage::onAiRunAnalysis()
 
     const QJsonDocument contextDoc(buildAiContextSnapshot(false));
     if (m_aiContextPreview) {
-        m_aiContextPreview->setPlainText(QString::fromUtf8(contextDoc.toJson(QJsonDocument::Indented)));
+        m_aiContextPreview->setPlainText(buildAiContextPreviewText(contextDoc.object()));
+        m_aiContextDirty = false;
     }
 
     QJsonObject systemMessage;
@@ -806,6 +966,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                 resultText = QString::fromUtf8(payload).left(8000);
             }
             summary = QString("AI analysis complete: HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
+            appendAiContextEvent("ai_response_received", "ai", summary, "info");
         } else {
             if (*timedOut) {
                 summary = QString("AI analysis timed out after %1 ms").arg(timeoutMs);
@@ -825,6 +986,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
             if (!payload.isEmpty()) {
                 resultText += QString("\nResponse: %1").arg(QString::fromUtf8(payload).left(4000));
             }
+            appendAiContextEvent("ai_request_failed", "ai", summary, "error");
         }
 
         if (m_aiStatusLabel) {
@@ -883,7 +1045,18 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
 
     QJsonObject summary;
     const QString url = m_urlInput ? m_urlInput->text().trimmed() : QString();
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    const qint64 elapsedMs = (m_sessionStartTimeMs > 0 && m_isAnalyzing)
+        ? qMax<qint64>(0, nowMs - m_sessionStartTimeMs)
+        : 0;
     summary["target_url"] = includeSensitive ? url : redactRtspUrl(url);
+    summary["active_url"] = includeSensitive ? m_activeSessionUrl : redactRtspUrl(m_activeSessionUrl);
+    summary["is_running"] = m_isAnalyzing;
+    summary["started_at"] = m_sessionStartTimeMs > 0
+        ? QDateTime::fromMSecsSinceEpoch(m_sessionStartTimeMs).toString(Qt::ISODate)
+        : QString();
+    summary["elapsed_ms"] = QString::number(elapsedMs);
+    summary["elapsed_seconds"] = elapsedMs / 1000.0;
     summary["status"] = m_statusLabel ? m_statusLabel->text() : "unknown";
     summary["qos_sample_count"] = m_qosSamples.size();
     summary["gop_sample_count"] = m_gopHistory.size();
@@ -1172,14 +1345,149 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
         {"anomalies", anomalies},
         {"signaling_shadow_excerpt", m_signalingShadowLog.left(4000)}
     };
+
+    QJsonArray recentEvents;
+    QJsonArray recentWarnings;
+    QJsonObject eventCounts;
+    const int eventStart = qMax(0, m_aiContextEvents.size() - 20);
+    for (int i = 0; i < m_aiContextEvents.size(); ++i) {
+        const QVariantMap event = m_aiContextEvents.at(i).toMap();
+        const QString type = event.value("event_type").toString();
+        eventCounts[type] = eventCounts.value(type).toInt() + 1;
+        if (i >= eventStart) {
+            recentEvents.append(QJsonObject::fromVariantMap(event));
+        }
+        const QString severity = event.value("severity").toString();
+        if ((severity == "warning" || severity == "error") && recentWarnings.size() < 10) {
+            recentWarnings.prepend(QJsonObject::fromVariantMap(event));
+        }
+    }
+    root["event_timeline"] = QJsonObject{
+        {"total_events", m_aiContextEvents.size()},
+        {"recent_events", recentEvents},
+        {"recent_warnings", recentWarnings},
+        {"event_counts", eventCounts}
+    };
     return root;
+}
+
+QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) const
+{
+    const QJsonObject session = context.value("session_summary").toObject();
+    const QJsonObject qos = context.value("qos_network_summary").toObject();
+    const QJsonObject sdp = context.value("sdp_summary").toObject();
+    const QJsonObject gop = context.value("gop_video_diagnostics").toObject();
+    const QJsonObject packets = context.value("packet_protocol_layer_summary").toObject();
+    const QJsonObject timeline = context.value("event_timeline").toObject();
+
+    QStringList lines;
+    lines << "AI Context";
+    lines << "";
+    lines << "Session";
+    lines << QString("RTSP: %1").arg(session.value("active_url").toString().isEmpty()
+        ? session.value("target_url").toString()
+        : session.value("active_url").toString());
+    lines << QString("Status: %1").arg(session.value("status").toString("unknown"));
+    lines << QString("Started: %1").arg(session.value("started_at").toString().isEmpty()
+        ? QString("not started")
+        : session.value("started_at").toString());
+    lines << QString("Runtime: %1 seconds").arg(QString::number(session.value("elapsed_seconds").toDouble(), 'f', 1));
+    lines << "";
+    lines << "Data Sources";
+    lines << QString("QoS: %1 samples").arg(session.value("qos_sample_count").toInt());
+    lines << QString("GOP/NALU: %1 cached records").arg(gop.value("total_cached_nalus").toInt());
+    lines << QString("SDP: %1").arg(sdp.value("media_streams").toArray().isEmpty() ? "not available" : "available");
+    lines << QString("Packets: recent %1 scanned / %2 included")
+        .arg(packets.value("scan_window").toInt())
+        .arg(packets.value("recent_packets").toArray().size());
+    lines << QString("Events: %1 recorded").arg(timeline.value("total_events").toInt());
+    lines << "Audio: metadata only";
+    lines << "";
+    lines << "Key Evidence";
+    if (qos.contains("latest")) {
+        const QJsonObject latest = qos.value("latest").toObject();
+        lines << QString("- Loss: %1%, jitter: %2 ms, bitrate: %3 kbps")
+            .arg(QString::number(latest.value("rtp_loss_rate_pct").toDouble(), 'f', 2))
+            .arg(QString::number(latest.value("jitter_ms").toDouble(), 'f', 1))
+            .arg(QString::number(latest.value("bitrate_kbps").toDouble(), 'f', 0));
+    }
+    lines << QString("- Max IDR interval: %1 ms").arg(gop.value("max_idr_interval_ms").toString("0"));
+    lines << QString("- Packet issues: %1 critical, %2 damaged, %3 sequence gaps")
+        .arg(packets.value("critical_packets").toInt())
+        .arg(packets.value("damaged_packets").toInt())
+        .arg(packets.value("seq_gap_packets").toInt());
+    const QJsonArray warnings = timeline.value("recent_warnings").toArray();
+    for (int i = 0; i < warnings.size() && i < 3; ++i) {
+        const QJsonObject event = warnings.at(i).toObject();
+        lines << QString("- %1: %2")
+            .arg(event.value("event_type").toString(),
+                 event.value("summary").toString());
+    }
+    lines << "";
+    lines << "Limitations";
+    const QJsonArray limitations = context.value("limitations").toArray();
+    for (const QJsonValue& limitation : limitations) {
+        lines << QString("- %1").arg(limitation.toString());
+    }
+    return lines.join('\n');
+}
+
+void RTSPAnalysisPage::markAiContextDirty()
+{
+    m_aiContextDirty = true;
+}
+
+void RTSPAnalysisPage::appendAiContextEvent(const QString& type,
+                                            const QString& source,
+                                            const QString& summary,
+                                            const QString& severity,
+                                            const QJsonObject& evidence)
+{
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    const qint64 lastMs = m_lastAiContextEventByTypeMs.value(type, 0);
+    if (lastMs > 0 && nowMs - lastMs < 10000 && severity == "info") {
+        markAiContextDirty();
+        return;
+    }
+    m_lastAiContextEventByTypeMs[type] = nowMs;
+
+    QVariantMap event;
+    event["time"] = QDateTime::fromMSecsSinceEpoch(nowMs).toString(Qt::ISODate);
+    event["elapsed_ms"] = m_sessionStartTimeMs > 0 ? nowMs - m_sessionStartTimeMs : 0;
+    event["event_type"] = type;
+    event["source"] = source;
+    event["summary"] = summary.left(500);
+    event["severity"] = severity;
+    event["evidence"] = evidence.toVariantMap();
+    m_aiContextEvents.append(event);
+    while (m_aiContextEvents.size() > 200) {
+        m_aiContextEvents.removeFirst();
+    }
+    markAiContextDirty();
+}
+
+void RTSPAnalysisPage::refreshAiContextPreview(bool force)
+{
+    if (!m_aiContextPreview) {
+        return;
+    }
+    if (!force && !m_aiContextDirty) {
+        return;
+    }
+    if (!force && m_analysisTabs && m_analysisTabs->currentWidget() != m_aiAnalysisWidget) {
+        return;
+    }
+    const QJsonObject context = buildAiContextSnapshot(false);
+    m_aiContextPreview->setPlainText(buildAiContextPreviewText(context));
+    m_aiContextDirty = false;
 }
 
 void RTSPAnalysisPage::onAiCopyContext()
 {
     const QJsonDocument doc(buildAiContextSnapshot(false));
     if (m_aiContextPreview) {
-        m_aiContextPreview->setPlainText(QString::fromUtf8(doc.toJson(QJsonDocument::Indented)));
+        m_aiContextPreview->setPlainText(buildAiContextPreviewText(doc.object()));
+        m_aiContextDirty = false;
     }
     QGuiApplication::clipboard()->setText(QString::fromUtf8(doc.toJson(QJsonDocument::Indented)));
 }

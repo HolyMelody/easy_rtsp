@@ -251,6 +251,7 @@ void RTSPAnalysisPage::setupControlBar()
     m_bitrateValLabel = new QLabel("0.0", m_controlPanel);
     m_lossValLabel = new QLabel("0.0", m_controlPanel);
     m_jitterValLabel = new QLabel("0.0", m_controlPanel);
+    m_sessionRuntimeLabel = new QLabel("--:--", m_controlPanel);
 
     auto addMetricPill = [&](const QString& labelText, QLabel* valueLabel) {
         auto* pill = new QFrame(m_controlPanel);
@@ -272,6 +273,7 @@ void RTSPAnalysisPage::setupControlBar()
     addMetricPill("Bitrate", m_bitrateValLabel);
     addMetricPill("Loss", m_lossValLabel);
     addMetricPill("Jitter", m_jitterValLabel);
+    addMetricPill("Runtime", m_sessionRuntimeLabel);
     metricsRow->addStretch();
 
     rootLayout->addLayout(metricsRow);

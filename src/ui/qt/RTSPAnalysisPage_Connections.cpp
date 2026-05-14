@@ -388,6 +388,28 @@ int RTSPAnalysisPage::getTabIndexByPriority(int priority)
 
 void RTSPAnalysisPage::updateRefreshCountdown()
 {
+    if (m_sessionRuntimeLabel) {
+        if (m_isAnalyzing && m_sessionStartTimeMs > 0) {
+            const qint64 elapsedMs = qMax<qint64>(0, QDateTime::currentMSecsSinceEpoch() - m_sessionStartTimeMs);
+            const qint64 totalSeconds = elapsedMs / 1000;
+            const qint64 hours = totalSeconds / 3600;
+            const qint64 minutes = (totalSeconds % 3600) / 60;
+            const qint64 seconds = totalSeconds % 60;
+            const QString text = hours > 0
+                ? QString("%1:%2:%3").arg(hours).arg(minutes, 2, 10, QLatin1Char('0')).arg(seconds, 2, 10, QLatin1Char('0'))
+                : QString("%1:%2").arg(minutes, 2, 10, QLatin1Char('0')).arg(seconds, 2, 10, QLatin1Char('0'));
+            m_sessionRuntimeLabel->setText(text);
+            m_sessionRuntimeLabel->setToolTip(QString("Running: %1\nStarted: %2")
+                .arg(redactRtspUrl(m_activeSessionUrl),
+                     QDateTime::fromMSecsSinceEpoch(m_sessionStartTimeMs).toString(Qt::ISODate)));
+        } else if (m_sessionStartTimeMs <= 0) {
+            m_sessionRuntimeLabel->setText("--:--");
+            m_sessionRuntimeLabel->setToolTip("No active RTSP session.");
+        }
+    }
+
+    refreshAiContextPreview(false);
+
     if (!m_batchCountdownLabel) {
         return;
     }

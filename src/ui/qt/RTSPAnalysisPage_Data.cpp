@@ -106,6 +106,9 @@ void RTSPAnalysisPage::onAnomalyDetected(const QString& type, const QString& des
     if (m_anomalySnapshots.size() > 20) {
         m_anomalySnapshots.removeFirst();
     }
+    appendAiContextEvent("anomaly_detected", "analyzer",
+                         QString("%1 - %2").arg(type, description),
+                         "warning");
     if (m_statusLabel) {
         m_statusLabel->setText(QString("Warning: %1 - %2").arg(type, description));
     }
@@ -175,6 +178,9 @@ void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
 
     m_lastSdpInfo = merged;
     updateSDPTranslation(merged);
+    appendAiContextEvent("sdp_parsed", "sdp",
+                         QString("SDP parsed with %1 media stream(s)").arg(merged.mediaStreams.size()),
+                         merged.hasWarnings ? "warning" : "info");
 }
 
 void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
@@ -205,6 +211,7 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
     if (m_qosSamples.size() > 120) {
         m_qosSamples.removeFirst();
     }
+    markAiContextDirty();
 }
 
 void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
@@ -217,6 +224,7 @@ void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
     if (m_naluTable) {
         m_naluPendingQueue.append(info);
     }
+    markAiContextDirty();
 }
 
 void RTSPAnalysisPage::onGopMetricsUpdated(const GOPMetrics& metrics)
@@ -270,6 +278,7 @@ void RTSPAnalysisPage::onConnectionStatusChanged(const QString& status)
     if (m_statusLabel) {
         m_statusLabel->setText(status);
     }
+    appendAiContextEvent("connection_status_changed", "session", status, "info");
 }
 
 void RTSPAnalysisPage::onErrorOccurred(const QString& error)
