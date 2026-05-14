@@ -64,9 +64,11 @@ void RTSPAnalysisPage::setDeductions(const QMap<QString, QString>& activeDeducti
         m_historicalDeductionDetails[it.key()] = it.value();
     }
 
+    m_deductionList->setUpdatesEnabled(false);
     m_deductionList->clear();
     if (m_historicalDeductionKeys.isEmpty()) {
         m_deductionList->addItem("No active deductions.");
+        m_deductionList->setUpdatesEnabled(true);
         return;
     }
 
@@ -74,7 +76,10 @@ void RTSPAnalysisPage::setDeductions(const QMap<QString, QString>& activeDeducti
     allKeys.sort();
     for (const QString& key : allKeys) {
         const bool active = activeDeductions.contains(key);
-        QString text = QString("%1: %2").arg(key, m_historicalDeductionDetails.value(key));
+        const QString& detail = m_historicalDeductionDetails[key];
+        QString text;
+        text.reserve(key.size() + detail.size() + 16);
+        text = key + ": " + detail;
         if (!active) {
             text += " (history)";
         }
@@ -86,6 +91,7 @@ void RTSPAnalysisPage::setDeductions(const QMap<QString, QString>& activeDeducti
             item->setFont(font);
         }
     }
+    m_deductionList->setUpdatesEnabled(true);
 }
 
 void RTSPAnalysisPage::copyDeductionsToClipboard()
