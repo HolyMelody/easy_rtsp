@@ -1,5 +1,6 @@
 ﻿#include "TSharkProcess.h"
 #include "TSharkBatchDispatcher.h"
+#include "TSharkCommandBuilder.h"
 #include "TSharkParserWorker.h"
 #include <QDebug>
 #include <QFileInfo>
@@ -89,19 +90,7 @@ bool TSharkProcess::analyzePcap(const QString& filePath, const QString& filter)
     m_isLiveCapture = false;
     m_outputBuffer.clear();
 
-    QStringList arguments;
-    arguments << "-r" << filePath;
-    if (!filter.isEmpty()) {
-        arguments << "-Y" << filter;
-    }
-    arguments << "-T" << "json";
-    // Limit fields to improve performance
-    arguments << "-e" << "frame.number"
-              << "-e" << "frame.time_relative"
-              << "-e" << "frame.protocols"
-              << "-e" << "ip.src"
-              << "-e" << "ip.dst"
-              << "-e" << "_ws.col.Info";
+    const QStringList arguments = TSharkCommandBuilder::offlineAnalysisArgs(filePath, filter);
 
     qDebug() << "[TShark] Starting offline analysis:" << arguments.join(" ");
     m_process->start(m_tsharkPath, arguments);
@@ -278,44 +267,7 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     m_outputBuffer.clear();
     m_liveLineBuffer.clear();
 
-    QStringList arguments;
-    QString iface = interfaceName.trimmed();
-    if (iface.isEmpty()) {
-        iface = "1";
-    }
-    arguments << "-i" << iface;
-    if (m_tsharkBufferSize > 0) {
-        arguments << "-B" << QString::number(m_tsharkBufferSize);
-    }
-    if (!filter.isEmpty()) {
-        arguments << "-f" << filter;
-    }
-    
-    // Phase 3: Add dual output if savePath is provided
-    // Note: TShark cannot easily save to file AND output JSON to stdout in one command 
-    // without using pipes which are platform dependent. 
-    // We'll use the -w option for the main process if savePath is provided, 
-    // but then we lose stdout. 
-    // To solve this, we can use TShark's "dumpcap" style for saving and a second process for analysis,
-    // OR more simply for this tool, we'll continue using EK output and use -w if we only want pcap.
-    // ACTUALLY: We will use a more robust way: use -w and -P (print packets even when writing to file)
-    // -V (verbose) or -T (format) with -P
-    // IMPORTANT:
-    // Use -T ek for live streaming. EK format outputs one JSON object PER LINE.
-    // This is the MOST RELIABLE way to parse live tshark data.
-    // -x added to include hex raw data for the Hex View.
-    arguments << "-l" << "-T" << "ek" << "-x"; 
-    
-    // Force dissection of RTSP and RTP even on non-standard ports
-    // Using -o to enable heuristic RTP and -d for explicit port mapping
-    arguments << "-o" << "rtp.heuristic_rtp:TRUE";
-    
-    // Dynamic 'Decode As' based on common RTSP ports
-    arguments << "-d" << "tcp.port==554,rtsp"
-              << "-d" << "tcp.port==8554,rtsp";
-              
-    // Broad UDP port range for RTP discovery
-    arguments << "-d" << "udp.port==1000-65535,rtp";
+    const QStringList arguments = TSharkCommandBuilder::liveCaptureArgs(interfaceName, filter, m_tsharkBufferSize);
 
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
     m_process->start(m_tsharkPath, arguments);
@@ -332,10 +284,7 @@ QString TSharkProcess::getPacketDetail(int frameNumber) {
     }
 
     QProcess proc;
-    QStringList args;
-    args << "-r" << m_lastPcapPath 
-         << "-Y" << QString("frame.number == %1").arg(frameNumber)
-         << "-T" << "json" << "-V"; // Verbose JSON
+    const QStringList args = TSharkCommandBuilder::packetDetailArgs(m_lastPcapPath, frameNumber);
 
     proc.start(m_tsharkPath, args);
     if (!proc.waitForStarted() || !proc.waitForFinished(5000)) {
