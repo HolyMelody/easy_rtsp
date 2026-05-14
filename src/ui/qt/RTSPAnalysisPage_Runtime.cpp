@@ -26,6 +26,7 @@ void RTSPAnalysisPage::onPlayClicked()
     m_shouldBeConnected = !m_probeLinkageToggle || m_probeLinkageToggle->isChecked();
 
     const QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString() : QString("AUTO");
+    addRtspHistoryEntry(url);
     proceedWithPlay(url, iface);
 }
 
