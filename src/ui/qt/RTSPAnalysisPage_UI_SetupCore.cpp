@@ -85,11 +85,11 @@ void RTSPAnalysisPage::setupAnalysisArea()
         {m_scoreDashboardWidget, "Assessment", 2, nullptr, true},
         {m_naluTimelineWidget, "GOP Analysis", 3, m_enableGopCheck, false},
         {m_deepDiagnosisWidget, "Deep Diagnosis", 4, m_enableExpertCheck, false},
-        {m_sequenceDiagramWidget, "Sequence Diagram", 5, m_enablePerformanceCheck, false},
-        {m_signalingViewWidget, "Signaling", 6, m_enableSignalingCheck, false},
-        {m_qosChartsWidget, "QoS", 7, m_enableQosCheck, false},
-        {m_sdpTranslationWidget, "SDP Translation", 8, m_enableSdpCheck, false},
-        {m_aiAnalysisWidget, "AI Analysis", 9, nullptr, true},
+        {m_aiAnalysisWidget, "AI Analysis", 5, m_enableAiCheck, false},
+        {m_sequenceDiagramWidget, "Sequence Diagram", 6, m_enablePerformanceCheck, false},
+        {m_signalingViewWidget, "Signaling", 7, m_enableSignalingCheck, false},
+        {m_qosChartsWidget, "QoS", 8, m_enableQosCheck, false},
+        {m_sdpTranslationWidget, "SDP Translation", 9, m_enableSdpCheck, false},
     };
 
     m_analysisTabs->clear();
@@ -136,6 +136,10 @@ void RTSPAnalysisPage::setupControlBar()
     auto* sourceLabel = new QLabel("RTSP Source", m_controlPanel);
     sourceLabel->setObjectName("controlCaption");
     sourceLabel->setMinimumWidth(92);
+
+    auto* historyLabel = new QLabel("Recent", m_controlPanel);
+    historyLabel->setObjectName("controlCaption");
+    historyLabel->setMinimumWidth(92);
 
     m_urlInput = new QLineEdit(m_controlPanel);
     m_urlInput->setPlaceholderText("rtsp://example.com/stream");
@@ -217,33 +221,27 @@ void RTSPAnalysisPage::setupControlBar()
     m_statusLabel->setWordWrap(false);
     m_statusLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
 
-    auto* sourceRow = new QHBoxLayout();
-    sourceRow->setContentsMargins(0, 0, 0, 0);
-    sourceRow->setSpacing(12);
-    sourceRow->addWidget(sourceLabel);
-    sourceRow->addWidget(m_urlInput, 1);
-    sourceRow->addWidget(m_rtspHistoryCombo, 0);
-    sourceRow->addWidget(m_rtspHistoryClearBtn, 0);
+    auto* controlsGrid = new QGridLayout();
+    controlsGrid->setContentsMargins(0, 0, 0, 0);
+    controlsGrid->setHorizontalSpacing(12);
+    controlsGrid->setVerticalSpacing(8);
+    controlsGrid->addWidget(sourceLabel, 0, 0);
+    controlsGrid->addWidget(m_urlInput, 0, 1, 1, 6);
+    controlsGrid->addWidget(historyLabel, 1, 0);
+    controlsGrid->addWidget(m_rtspHistoryCombo, 1, 1, 1, 3);
+    controlsGrid->addWidget(m_rtspHistoryClearBtn, 1, 4);
+    controlsGrid->addWidget(networkLabel, 2, 0);
+    controlsGrid->addWidget(m_interfaceCombo, 2, 1, 1, 2);
+    controlsGrid->addWidget(m_playButton, 2, 3);
+    controlsGrid->addWidget(m_pauseButton, 2, 4);
+    controlsGrid->addWidget(liveTag, 2, 5);
+    controlsGrid->addWidget(m_statusLabel, 2, 6);
+    controlsGrid->setColumnStretch(1, 1);
+    controlsGrid->setColumnStretch(2, 1);
+    controlsGrid->setColumnMinimumWidth(3, 124);
+    controlsGrid->setColumnMinimumWidth(4, 80);
 
-    auto* networkRow = new QHBoxLayout();
-    networkRow->setContentsMargins(0, 0, 0, 0);
-    networkRow->setSpacing(8);
-    networkRow->addWidget(networkLabel);
-    networkRow->addWidget(m_interfaceCombo, 0);
-    networkRow->addStretch();
-
-    auto* actionRow = new QHBoxLayout();
-    actionRow->setContentsMargins(0, 0, 0, 0);
-    actionRow->setSpacing(8);
-    actionRow->addWidget(m_playButton);
-    actionRow->addWidget(m_pauseButton);
-    actionRow->addStretch();
-    actionRow->addWidget(liveTag);
-    actionRow->addWidget(m_statusLabel);
-
-    rootLayout->addLayout(sourceRow);
-    rootLayout->addLayout(networkRow);
-    rootLayout->addLayout(actionRow);
+    rootLayout->addLayout(controlsGrid);
 
     auto* metricsRow = new QHBoxLayout();
     metricsRow->setContentsMargins(0, 0, 0, 0);
@@ -278,7 +276,7 @@ void RTSPAnalysisPage::setupControlBar()
 
     rootLayout->addLayout(metricsRow);
     m_controlPanel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-    m_controlPanel->setMinimumHeight(qMax(148, rootLayout->sizeHint().height()));
+    m_controlPanel->setMinimumHeight(qMax(190, rootLayout->sizeHint().height()));
     m_controlPanel->updateGeometry();
 }
 

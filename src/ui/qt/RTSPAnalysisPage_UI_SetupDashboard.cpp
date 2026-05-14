@@ -47,6 +47,7 @@ void RTSPAnalysisPage::setupDashboardPage()
     auto* controlGroup = new QGroupBox("Engine Controls", contentWidget);
     auto* controlLayout = new QVBoxLayout(controlGroup);
     controlLayout->setContentsMargins(15, 20, 15, 15);
+    controlLayout->setSpacing(12);
 
     m_enableSignalingCheck = new QCheckBox("Show signaling records", controlGroup);
     m_enablePerformanceCheck = new QCheckBox("Show sequence diagram", controlGroup);
@@ -54,37 +55,38 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_enableGopCheck = new QCheckBox("Show GOP analysis", controlGroup);
     m_enableQosCheck = new QCheckBox("Show QoS charts", controlGroup);
     m_enableSdpCheck = new QCheckBox("Show SDP translation", controlGroup);
+    m_enableAiCheck = new QCheckBox("Show AI analysis", controlGroup);
     m_hideKeepAliveCheck = new QCheckBox("Hide keep-alive packets", controlGroup);
 
-    m_enableSignalingCheck->setChecked(true);
-    m_enablePerformanceCheck->setChecked(true);
-    m_enableExpertCheck->setChecked(true);
-    m_enableGopCheck->setChecked(true);
-    m_enableQosCheck->setChecked(true);
-    m_enableSdpCheck->setChecked(true);
+    m_enableSignalingCheck->setChecked(false);
+    m_enablePerformanceCheck->setChecked(false);
+    m_enableExpertCheck->setChecked(false);
+    m_enableGopCheck->setChecked(false);
+    m_enableQosCheck->setChecked(false);
+    m_enableSdpCheck->setChecked(false);
+    m_enableAiCheck->setChecked(false);
     m_hideKeepAliveCheck->setChecked(true);
 
-    auto* row1 = new QHBoxLayout();
-    row1->setSpacing(8);
-    row1->addWidget(m_enableSignalingCheck);
-    row1->addWidget(m_enablePerformanceCheck);
-    row1->addWidget(m_enableExpertCheck);
-    row1->addStretch();
-
-    auto* row2 = new QHBoxLayout();
-    row2->setSpacing(8);
-    row2->addWidget(m_enableGopCheck);
-    row2->addWidget(m_enableQosCheck);
-    row2->addWidget(m_enableSdpCheck);
-    row2->addStretch();
-    row2->addWidget(m_hideKeepAliveCheck);
-
-    controlLayout->addLayout(row1);
-    controlLayout->addLayout(row2);
+    auto* optionsGrid = new QGridLayout();
+    optionsGrid->setHorizontalSpacing(18);
+    optionsGrid->setVerticalSpacing(8);
+    optionsGrid->addWidget(m_enableSignalingCheck, 0, 0);
+    optionsGrid->addWidget(m_enablePerformanceCheck, 0, 1);
+    optionsGrid->addWidget(m_enableExpertCheck, 1, 0);
+    optionsGrid->addWidget(m_enableGopCheck, 1, 1);
+    optionsGrid->addWidget(m_enableQosCheck, 2, 0);
+    optionsGrid->addWidget(m_enableSdpCheck, 2, 1);
+    optionsGrid->addWidget(m_enableAiCheck, 3, 0);
+    optionsGrid->addWidget(m_hideKeepAliveCheck, 3, 1);
+    optionsGrid->setColumnStretch(0, 1);
+    optionsGrid->setColumnStretch(1, 1);
+    controlLayout->addLayout(optionsGrid);
 
     auto* presetRow = new QHBoxLayout();
     auto* fullModeBtn = new QPushButton("Enable Full Diagnostics", controlGroup);
     auto* liteModeBtn = new QPushButton("Disable Optional Views", controlGroup);
+    fullModeBtn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    liteModeBtn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     presetRow->addWidget(fullModeBtn);
     presetRow->addWidget(liteModeBtn);
     presetRow->addStretch();
@@ -116,6 +118,7 @@ void RTSPAnalysisPage::setupDashboardPage()
         m_enableGopCheck->setChecked(true);
         m_enableQosCheck->setChecked(true);
         m_enableSdpCheck->setChecked(true);
+        m_enableAiCheck->setChecked(true);
     });
 
     connect(liteModeBtn, &QPushButton::clicked, this, [this]() {
@@ -125,6 +128,7 @@ void RTSPAnalysisPage::setupDashboardPage()
         m_enableGopCheck->setChecked(false);
         m_enableQosCheck->setChecked(false);
         m_enableSdpCheck->setChecked(false);
+        m_enableAiCheck->setChecked(false);
     });
 
     auto onCheckToggled = [this](bool) {
@@ -141,6 +145,7 @@ void RTSPAnalysisPage::setupDashboardPage()
     connect(m_enableGopCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableQosCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableSdpCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableAiCheck, &QCheckBox::toggled, this, onCheckToggled);
 
     auto* probeGroup = new QGroupBox("Probe Linkage", contentWidget);
     auto* probeLayout = new QVBoxLayout(probeGroup);

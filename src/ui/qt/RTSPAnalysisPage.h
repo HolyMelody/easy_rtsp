@@ -333,6 +333,7 @@ private:
     QCheckBox* m_enableGopCheck = nullptr;
     QCheckBox* m_enableQosCheck = nullptr;
     QCheckBox* m_enableSdpCheck = nullptr;
+    QCheckBox* m_enableAiCheck = nullptr;
 
     // Filter Components
     QLineEdit* m_filterSource = nullptr;

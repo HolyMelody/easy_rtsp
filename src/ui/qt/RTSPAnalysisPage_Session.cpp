@@ -228,6 +228,12 @@ void RTSPAnalysisPage::rebuildAiProviderSelector()
         m_aiProviderCombo->setCurrentIndex(0);
         onAiProviderSelectionChanged(0);
     } else {
+        m_activeAiProviderIndex = -1;
+        if (m_aiBaseUrlInput) m_aiBaseUrlInput->clear();
+        if (m_aiModelInput) m_aiModelInput->clear();
+        if (m_aiApiKeyInput) m_aiApiKeyInput->clear();
+        if (m_aiTimeoutInput) m_aiTimeoutInput->setText("15000");
+        if (m_aiTemperatureInput) m_aiTemperatureInput->setText("0.2");
         if (m_aiStatusLabel) {
             m_aiStatusLabel->setText("AI service not configured");
         }
