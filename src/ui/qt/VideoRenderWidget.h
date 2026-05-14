@@ -54,6 +54,8 @@ private:
     RTSPPlayerController* m_player;
     QImage m_currentFrame;
     QTimer* m_updateTimer;
+    bool m_frameDirty = false;
+    QSize m_lastRenderSize;
 };
 
 } // namespace nccs

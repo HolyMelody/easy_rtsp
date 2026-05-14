@@ -14,6 +14,7 @@
 #include <chrono>
 #include <future>
 #include <atomic>
+#include <algorithm>
 
 // Windows includes for D3D (winsock2.h must be before windows.h)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -52,6 +53,13 @@ struct RTSPPlayerController::Impl
     AVFormatContext* formatCtx{nullptr};
     AVCodecContext* codecCtx{nullptr};
     SwsContext* swsCtx{nullptr};
+    uint8_t* rgbBuffer{nullptr};
+    int rgbBufferSize{0};
+    int swsSrcWidth{0};
+    int swsSrcHeight{0};
+    AVPixelFormat swsSrcFormat{AV_PIX_FMT_NONE};
+    std::chrono::steady_clock::time_point lastFrameDeliveryTime{};
+    int targetRenderIntervalMs{66};
     
     // Thread
     std::unique_ptr<std::thread> readThread;
@@ -139,6 +147,11 @@ void RTSPPlayerController::cleanup()
         LOG_INFO("Freeing SWScale context");
         sws_freeContext(m_impl->swsCtx);
         m_impl->swsCtx = nullptr;
+    }
+    if (m_impl->rgbBuffer) {
+        av_free(m_impl->rgbBuffer);
+        m_impl->rgbBuffer = nullptr;
+        m_impl->rgbBufferSize = 0;
     }
     
     if (m_impl->codecCtx) {
@@ -241,6 +254,11 @@ bool RTSPPlayerController::stop(int channelId)
             std::cout << "[RTSPController] Cleaning up SWScale context" << std::endl;
             sws_freeContext(m_impl->swsCtx);
             m_impl->swsCtx = nullptr;
+        }
+        if (m_impl->rgbBuffer) {
+            av_free(m_impl->rgbBuffer);
+            m_impl->rgbBuffer = nullptr;
+            m_impl->rgbBufferSize = 0;
         }
 
         m_impl->isPlaying = false;
@@ -903,9 +921,10 @@ bool RTSPPlayerController::playSelfResearch()
     m_impl->codecCtx->err_recognition = AV_EF_CAREFUL;
     m_impl->codecCtx->error_concealment = FF_EC_GUESS_MVS | FF_EC_DEBLOCK;
     
-    // Multi-threading for performance without sacrificing quality
-    m_impl->codecCtx->thread_count = 0; // Auto threads
-    m_impl->codecCtx->thread_type = FF_THREAD_FRAME; // Frame-level parallelism is more stable
+    const unsigned int hwThreads = std::thread::hardware_concurrency();
+    const unsigned int decodeThreads = (std::min)((std::max)(hwThreads, 2u), 8u);
+    m_impl->codecCtx->thread_count = static_cast<int>(decodeThreads);
+    m_impl->codecCtx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
     
     // Do NOT skip loop filter/IDCT as it causes blocking artifacts
     m_impl->codecCtx->skip_loop_filter = AVDISCARD_DEFAULT;
@@ -1049,30 +1068,68 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                               << std::endl;
                 }
                 if (m_impl->videoFrameCallback) {
-                    if (m_impl->swsCtx && (m_impl->codecCtx->width != frame->width || m_impl->codecCtx->height != frame->height)) {
+                    const auto now = std::chrono::steady_clock::now();
+                    if (m_impl->lastFrameDeliveryTime.time_since_epoch().count() != 0) {
+                        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            now - m_impl->lastFrameDeliveryTime).count();
+                        if (elapsedMs < m_impl->targetRenderIntervalMs) {
+                            av_frame_unref(frame);
+                            continue;
+                        }
+                    }
+
+                    const int srcWidth = frame->width > 0 ? frame->width : m_impl->codecCtx->width;
+                    const int srcHeight = frame->height > 0 ? frame->height : m_impl->codecCtx->height;
+                    const AVPixelFormat srcFormat = static_cast<AVPixelFormat>(frame->format);
+                    if (srcWidth <= 0 || srcHeight <= 0 || srcFormat == AV_PIX_FMT_NONE) {
+                        av_frame_unref(frame);
+                        continue;
+                    }
+
+                    if (m_impl->swsCtx &&
+                        (m_impl->swsSrcWidth != srcWidth ||
+                         m_impl->swsSrcHeight != srcHeight ||
+                         m_impl->swsSrcFormat != srcFormat)) {
                         sws_freeContext(m_impl->swsCtx);
                         m_impl->swsCtx = nullptr;
                     }
 
                     if (!m_impl->swsCtx) {
-                        m_impl->swsCtx = sws_getContext(m_impl->codecCtx->width, m_impl->codecCtx->height,
-                            m_impl->codecCtx->pix_fmt, m_impl->codecCtx->width, m_impl->codecCtx->height,
-                            AV_PIX_FMT_RGB24, SWS_BICUBIC, nullptr, nullptr, nullptr);
+                        m_impl->swsCtx = sws_getContext(srcWidth, srcHeight,
+                            srcFormat, srcWidth, srcHeight,
+                            AV_PIX_FMT_RGB24, SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
+                        m_impl->swsSrcWidth = srcWidth;
+                        m_impl->swsSrcHeight = srcHeight;
+                        m_impl->swsSrcFormat = srcFormat;
                     }
 
                     if (m_impl->swsCtx) {
-                        int rgbSize = av_image_get_buffer_size(AV_PIX_FMT_RGB24, m_impl->codecCtx->width, m_impl->codecCtx->height, 1);
-                        uint8_t* rgbBuffer = (uint8_t*)av_malloc(rgbSize);
-                        uint8_t* dstData[4] = { rgbBuffer, nullptr, nullptr, nullptr };
-                        int dstLinesize[4] = { 3 * m_impl->codecCtx->width, 0, 0, 0 };
+                        const int rgbSize = av_image_get_buffer_size(AV_PIX_FMT_RGB24, srcWidth, srcHeight, 1);
+                        if (rgbSize <= 0) {
+                            av_frame_unref(frame);
+                            continue;
+                        }
+                        if (!m_impl->rgbBuffer || m_impl->rgbBufferSize < rgbSize) {
+                            if (m_impl->rgbBuffer) {
+                                av_free(m_impl->rgbBuffer);
+                            }
+                            m_impl->rgbBuffer = static_cast<uint8_t*>(av_malloc(rgbSize));
+                            m_impl->rgbBufferSize = rgbSize;
+                        }
+                        if (!m_impl->rgbBuffer) {
+                            av_frame_unref(frame);
+                            continue;
+                        }
 
-                        sws_scale(m_impl->swsCtx, frame->data, frame->linesize, 0, m_impl->codecCtx->height, dstData, dstLinesize);
+                        uint8_t* dstData[4] = { m_impl->rgbBuffer, nullptr, nullptr, nullptr };
+                        int dstLinesize[4] = { 3 * srcWidth, 0, 0, 0 };
 
-                        m_impl->videoFrameCallback(m_impl->channelId, (const char*)rgbBuffer, rgbSize,
-                            m_impl->codecCtx->width, m_impl->codecCtx->height, frame->pts, false,
+                        sws_scale(m_impl->swsCtx, frame->data, frame->linesize, 0, srcHeight, dstData, dstLinesize);
+
+                        m_impl->lastFrameDeliveryTime = now;
+                        m_impl->videoFrameCallback(m_impl->channelId, reinterpret_cast<const char*>(m_impl->rgbBuffer), rgbSize,
+                            srcWidth, srcHeight, frame->pts, false,
                             (frame->flags & AV_FRAME_FLAG_KEY) != 0, frame->pict_type, packet->size);
-                        
-                        av_free(rgbBuffer);
                     }
                 }
                 av_frame_unref(frame);
@@ -1088,6 +1145,11 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
     if (m_impl->swsCtx) {
         sws_freeContext(m_impl->swsCtx);
         m_impl->swsCtx = nullptr;
+    }
+    if (m_impl->rgbBuffer) {
+        av_free(m_impl->rgbBuffer);
+        m_impl->rgbBuffer = nullptr;
+        m_impl->rgbBufferSize = 0;
     }
     if (m_impl->codecCtx) {
         avcodec_free_context(&m_impl->codecCtx);

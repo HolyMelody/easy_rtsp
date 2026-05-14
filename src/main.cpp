@@ -31,21 +31,27 @@ QMutex g_logMutex;
 
 void customMessageHandler(QtMsgType type, const QMessageLogContext& context, const QString& msg)
 {
-    Q_UNUSED(type);
     Q_UNUSED(context);
 
     QMutexLocker locker(&g_logMutex);
+    static quint64 messageCount = 0;
+    ++messageCount;
+
     QString timestamp = QDateTime::currentDateTime().toString("hh:mm:ss.zzz");
     QString logMsg = QString("[%1] %2\n").arg(timestamp, msg);
 
     // Write to console
     fprintf(stderr, "%s", logMsg.toUtf8().constData());
-    fflush(stderr);
+    if (type != QtDebugMsg || messageCount % 100 == 0) {
+        fflush(stderr);
+    }
 
     // Write to file
     if (g_logFile && g_logStream) {
         *g_logStream << logMsg;
-        g_logStream->flush();
+        if (type != QtDebugMsg || messageCount % 100 == 0) {
+            g_logStream->flush();
+        }
     }
 }
 

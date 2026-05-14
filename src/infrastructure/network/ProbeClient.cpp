@@ -378,7 +378,13 @@ void ProbeClient::onReadyRead()
             QByteArray payload = frame.mid(sizeof(probe_protocol::FrameHeader));
 
             quint32 typeInt = header.type;
-            qDebug() << "[ProbeClient] RECV FrameHeader Type:" << typeInt << "PayloadSize:" << payload.size();
+            static quint64 frameHeaderLogCount = 0;
+            ++frameHeaderLogCount;
+            if (frameHeaderLogCount <= 5 || frameHeaderLogCount % 500 == 0) {
+                qDebug() << "[ProbeClient] RECV FrameHeader Type:" << typeInt
+                         << "PayloadSize:" << payload.size()
+                         << "count:" << frameHeaderLogCount;
+            }
 
             processMessage(static_cast<ProbeMessageType>(typeInt), payload);
             continue;
@@ -410,8 +416,13 @@ void ProbeClient::onReadyRead()
         quint32 typeInt;
         in >> typeInt;
 
-        qDebug() << "[ProbeClient] RECV QDataStream Type:" << typeInt << "Size:" << payload.size()
-                 << "Hex:" << payload.left(32).toHex(' ');
+        static quint64 qDataStreamLogCount = 0;
+        ++qDataStreamLogCount;
+        if (qDataStreamLogCount <= 5 || qDataStreamLogCount % 500 == 0) {
+            qDebug() << "[ProbeClient] RECV QDataStream Type:" << typeInt
+                     << "Size:" << payload.size()
+                     << "count:" << qDataStreamLogCount;
+        }
 
         processMessage(static_cast<ProbeMessageType>(typeInt), payload.mid(4));
     }

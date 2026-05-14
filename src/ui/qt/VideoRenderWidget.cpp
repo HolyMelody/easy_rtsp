@@ -47,7 +47,7 @@ VideoRenderWidget::VideoRenderWidget(QWidget* parent, int index)
         // Setup update timer
         m_updateTimer = new QTimer(this);
         connect(m_updateTimer, &QTimer::timeout, this, &VideoRenderWidget::updateFrame);
-        m_updateTimer->start(66); // ~15 FPS - reduce UI load
+        m_updateTimer->start(33); // Poll cheaply; repaint only when a fresh frame arrives.
         
         // Connect frame signal to slot
         connect(this, &VideoRenderWidget::frameReceived, this, &VideoRenderWidget::handleFrameReceived);
@@ -194,6 +194,7 @@ void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int wid
             if (!newFrame.isNull()) {
                 // Must copy because frameData goes out of scope and QImage would reference freed memory
                 m_currentFrame = newFrame.copy(); // Safe copy with proper stride handling
+                m_frameDirty = true;
             }
         }
     } catch (const std::exception& e) {
@@ -234,10 +235,16 @@ void VideoRenderWidget::handleMetadataReceived(int channelId, const nccs::Stream
 void VideoRenderWidget::updateFrame()
 {
     if (!m_currentFrame.isNull()) {
+        const QSize targetSize = m_videoContainer ? m_videoContainer->size() : QSize();
+        if (!m_frameDirty && targetSize == m_lastRenderSize) {
+            return;
+        }
         // Use FastTransformation instead of SmoothTransformation for real-time video
         // SmoothTransformation is too expensive for 30fps on the UI thread
         QPixmap pixmap = QPixmap::fromImage(m_currentFrame);
-        m_videoContainer->setPixmap(pixmap.scaled(m_videoContainer->size(), Qt::KeepAspectRatio, Qt::FastTransformation));
+        m_videoContainer->setPixmap(pixmap.scaled(targetSize, Qt::KeepAspectRatio, Qt::FastTransformation));
+        m_lastRenderSize = targetSize;
+        m_frameDirty = false;
     }
 }
 
@@ -284,6 +291,7 @@ void VideoRenderWidget::positionMetadataOverlay()
 void VideoRenderWidget::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
+    m_frameDirty = true;
     positionMetadataOverlay();
 }
 
