@@ -9,6 +9,9 @@ void updateTabVisibility(QTabWidget* tabs, const QVector<SimpleTabInfo>& infos)
     tabs->blockSignals(true);
 
     for (const auto& info : infos) {
+        if (!info.widget) {
+            continue;
+        }
         bool shouldBeVisible = info.isStatic || info.controllerChecked;
         int currentIndex = -1;
         for (int i = 0; i < tabs->count(); ++i) {
@@ -19,14 +22,7 @@ void updateTabVisibility(QTabWidget* tabs, const QVector<SimpleTabInfo>& infos)
         }
 
         if (shouldBeVisible && currentIndex == -1) {
-            // find insert index by priority
-            int targetIndex = tabs->count();
-            int idx = 0;
-            for (; idx < tabs->count(); ++idx) {
-                QWidget* w = tabs->widget(idx);
-                // cannot determine priority of existing widgets here; append
-            }
-            tabs->insertTab(targetIndex, info.widget, info.name);
+            tabs->addTab(info.widget, info.name);
         } else if (!shouldBeVisible && currentIndex != -1) {
             tabs->removeTab(currentIndex);
         }
