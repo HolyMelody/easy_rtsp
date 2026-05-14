@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QDebug>
+#include <QDateTime>
 
 namespace nccs {
 
@@ -20,11 +21,13 @@ void TSharkParserWorker::processData(const QByteArray& data) {
             // 濡傛灉 1s 娌℃敹鍒板寘锛屼笖涔嬪墠鏄椿璺冪殑
             if (it.value().initialized && (now - it.value().lastActiveTime > 1000)) {
                 TSharkPacket timeoutPkt;
-                timeoutPkt.frameNumber = -1; // 铏氭嫙鍖?                timeoutPkt.protocol = "RTP";
+                timeoutPkt.frameNumber = -1;
+                timeoutPkt.protocol = "RTP";
                 timeoutPkt.isLoss = true;
                 timeoutPkt.info = QString("[TIMEOUT] SSRC %1 active stream lost").arg(QString::number(it.key(), 16));
                 emit packetParsed(timeoutPkt);
-                it.value().initialized = false; // 閲嶇疆鐘舵€侊紝绛夊緟閲嶆柊婵€娲?            }
+                it.value().initialized = false;
+            }
         }
     }
     // -------------------------

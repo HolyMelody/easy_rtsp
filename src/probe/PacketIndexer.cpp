@@ -45,7 +45,8 @@ bool PacketIndexer::appendPacket(quint64 frame_id, const QByteArray& detailJson)
     
     if (!m_idxFile.isOpen() || !m_pdataFile.isOpen()) return false;
 
-    // 鑾峰彇褰撳墠 pdata 鍋忕Щ閲?    quint64 offset = m_pdataFile.size();
+    // Current pdata offset.
+    quint64 offset = m_pdataFile.size();
     quint32 length = detailJson.size();
 
     // 鍐欏叆 pdata

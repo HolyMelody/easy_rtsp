@@ -84,16 +84,16 @@ protocol::ProbeSummary CaptureContext::currentSummary() {
 
     if (m_playReceived && (m_lastRtpTime < m_lastPlayTime)) {
         if (now - m_lastPlayTime > 5000) {
-            m_activeAnomalies.append({"Error", "NAT/闃茬伀澧欐嫤鎴?, 
-                "宸叉敹鍒?PLAY 鍝嶅簲浣嗚秴杩?5 绉掓湭鏀跺埌 RTP 鏁版嵁鍖呫€?, 
-                "寤鸿锛氭鏌ユ湇鍔＄鏄惁鏀寔 UDP 绌块€忥紝鎴栧皾璇曞湪 Setup 鏃跺己鍒朵娇鐢?TCP 浼犺緭妯″紡銆?});
+            m_activeAnomalies.append({"Error", "NAT/firewall RTP blocked",
+                "PLAY response was received, but no RTP packets arrived within 5 seconds.",
+                "Check UDP traversal support or force TCP transport in SETUP."});
         }
     }
 
     if (m_maxGopMs > 10000) {
-        m_activeAnomalies.append({"Warning", "GOP 缁撴瀯寮傚父", 
-            QString("妫€娴嬪埌 GOP 闀垮害瓒呰繃 %.1f 绉掞紝杩欎細涓ラ噸褰卞搷绉掑紑浣撻獙銆?).arg(m_maxGopMs / 1000.0), 
-            "寤鸿锛氳皟鏁寸紪鐮佸櫒閰嶇疆锛屽皢 I 甯ч棿闅斿浐瀹氬湪 2-4 绉掍箣闂淬€?});
+        m_activeAnomalies.append({"Warning", "Abnormal GOP structure",
+            QString("Detected GOP length above %1 seconds, which can delay stream startup.").arg(m_maxGopMs / 1000.0, 0, 'f', 1),
+            "Tune encoder settings and keep IDR interval around 2-4 seconds."});
     }
 
     // Reset periodic counters
@@ -180,9 +180,9 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
         }
     } else if (packet.protocol.contains("RTSP", Qt::CaseInsensitive)) {
         if (packet.info.contains("401 Unauthorized")) {
-            m_activeAnomalies.append({"Error", "璁よ瘉澶辫触", 
-                "鏈嶅姟鍣ㄨ繑鍥?401 Unauthorized锛岄壌鏉冧护鐗屾棤鏁堟垨宸茶繃鏈熴€?, 
-                "寤鸿锛氭鏌?RTSP URL 涓殑鐢ㄦ埛鍚嶅瘑鐮侊紝鎴栫‘璁ゆ湇鍔″櫒鏀寔鐨勯壌鏉冩柟寮忥紙Digest/Basic锛夈€?});
+            m_activeAnomalies.append({"Error", "Authentication failed",
+                "Server returned 401 Unauthorized. Credentials may be invalid or expired.",
+                "Check the RTSP URL username/password and supported auth mode."});
         } else if (packet.info.contains("200 OK") && packet.info.contains("PLAY")) {
             m_playReceived = true;
             m_lastPlayTime = QDateTime::currentMSecsSinceEpoch();
@@ -238,7 +238,8 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
         m_indexer.appendPacket(static_cast<quint64>(packet.frameNumber), doc.toJson(QJsonDocument::Compact));
     }
 
-    // 閫氱煡 ControlCenter 骞挎挱缁欐墍鏈?Hub 瀹㈡埛绔?    m_skipCounter++;
+    // Track packet push sampling.
+    m_skipCounter++;
     
     // 鑾峰彇褰撳墠璐熻浇鐘舵€?(閫氳繃 parent Center 缁熻鎴栨湰鍦伴槦鍒楁繁搴?
     // 绠€鍖栧疄鐜帮細鏍规嵁璐熻浇鍥犲瓙鍒囨崲妯″紡
@@ -274,7 +275,8 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
     memset(idx.protocol, 0, sizeof(idx.protocol));
     memcpy(idx.protocol, protoData.constData(), qMin(protoData.size(), static_cast<qsizetype>(sizeof(idx.protocol) - 1)));
 
-    // 鏍稿績浼樺寲锛氬鏋滃悗绔凡缁忚瘑鍒嚭 RTP锛屽湪绱㈠紩灞備篃浣撶幇鍑烘潵锛岄伩鍏嶅墠绔洸鎺?    if (packet.hasRtp && QString(idx.protocol) == "UDP") {
+    // Preserve RTP in the index when the parser has already detected it.
+    if (packet.hasRtp && QString(idx.protocol) == "UDP") {
         QByteArray rtpTag = "RTP";
         memcpy(idx.protocol, rtpTag.constData(), 3);
         idx.protocol[3] = 0;
@@ -292,7 +294,8 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
     memset(idx.info, 0, sizeof(idx.info));
     memcpy(idx.info, infoData.constData(), qMin(infoData.size(), static_cast<qsizetype>(sizeof(idx.info) - 1)));
 
-    // 閫氱煡 ControlCenter 骞挎挱缁欐墍鏈?Hub 瀹㈡埛绔?    ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
+    // Notify ControlCenter to broadcast the packet index.
+    ProbeControlCenter* center = qobject_cast<ProbeControlCenter*>(parent());
     if (center) {
         center->broadcastPacketIndex(idx, packet.source, packet.destination, packet.length);
     }
@@ -386,9 +389,9 @@ void CaptureContext::detectCodecFromRtsp(const nccs::TSharkPacket& packet) {
 
 void CaptureContext::checkMulticastAnomaly(const QString& info) {
     if (info.contains("SETUP", Qt::CaseInsensitive) && info.contains("multicast", Qt::CaseInsensitive)) {
-        m_activeAnomalies.append({"Warning", "妫€娴嬪埌澶氭挱鍗忓晢", 
-            "RTSP 瀹㈡埛绔垨鏈嶅姟鍣ㄦ鍦ㄥ皾璇曢€氳繃澶氭挱 (Multicast) 浼犺緭娴併€?, 
-            "寤鸿锛氳嫢褰撳墠缃戠粶鐜锛堝鍏綉鎴栨湭閰嶇疆 IGMP 鐨勫眬鍩熺綉锛変笉鏀寔澶氭挱锛岃鍦ㄥ鎴风寮哄埗閫夋嫨鍗曟挱 (Unicast) 妯″紡銆?});
+        m_activeAnomalies.append({"Warning", "Multicast transport negotiated",
+            "The RTSP client or server is attempting multicast stream transport.",
+            "Use unicast transport if the current network does not support multicast or IGMP."});
     }
 }
 

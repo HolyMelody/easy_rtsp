@@ -36,7 +36,8 @@ TSharkProcess::TSharkProcess(QObject* parent)
     
     // Connect worker's parsed packet signal
     connect(m_worker, &TSharkParserWorker::packetParsed, this, [this](const TSharkPacket& pkt) {
-        // 寮哄埗鍚敤鎵瑰鐞嗭紝闄ら潪鏄惧紡绂佺敤銆傚湪楂樼爜鐜?RTSP 鍦烘櫙涓嬶紝涓嶆壒澶勭悊浼氬鑷翠富绾跨▼淇″彿闃诲銆?        bool batchEnabled = qApp->property("expert.batch.enabled").isValid() ? 
+        // Keep batching enabled by default to avoid flooding the main thread.
+        bool batchEnabled = qApp->property("expert.batch.enabled").isValid() ?
                            qApp->property("expert.batch.enabled").toBool() : true;
                            
         if (batchEnabled) {
@@ -258,10 +259,10 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
                 if (listProc.waitForStarted() && listProc.waitForFinished(5000)) {
                     QString output = QString::fromLocal8Bit(listProc.readAllStandardOutput());
                     QString humanName = iface.humanReadableName();
-                    // Some Windows systems use "Ethernet" vs "浠ュお缃?, "WLAN" vs "鏃犵嚎缃戠粶" etc.
+                    // Some Windows systems use localized adapter names.
                     for (const QString& line : output.split('\n')) {
                         if (line.contains(humanName, Qt::CaseInsensitive) || 
-                            (humanName.contains("浠ュお缃?) && line.contains("Ethernet", Qt::CaseInsensitive)) ||
+                            (humanName.contains("Ethernet", Qt::CaseInsensitive) && line.contains("Ethernet", Qt::CaseInsensitive)) ||
                             (humanName.contains("WLAN") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive) || line.contains("鏃犵嚎", Qt::CaseInsensitive))) ||
                             (humanName.contains("鏃犵嚎") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive)))) {
                             int dotPos = line.trimmed().indexOf('.');

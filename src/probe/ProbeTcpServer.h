@@ -22,7 +22,8 @@ public:
 
     void sendResponse(QTcpSocket* socket, protocol::MessageType type, const QByteArray& payload);
 
-    // 鍙戦€佸疄鏃舵暟鎹粰鎵€鏈夎繛鎺ョ殑瀹㈡埛绔?    void broadcastSummary(const protocol::ProbeSummary& summary);
+    // Broadcast realtime data to all connected clients.
+    void broadcastSummary(const protocol::ProbeSummary& summary);
     void broadcastPacketIndex(const protocol::PacketIndex& index);
 
 protected:
