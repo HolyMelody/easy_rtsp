@@ -112,6 +112,7 @@ private slots:
     void onAiRunAnalysis();
     void onAiExportContext();
     void onAiCopyContext();
+    void onAiCopyResult();
     void onRtspHistorySelected(int index);
     void onRtspHistoryClearRequested();
 
@@ -259,6 +260,7 @@ private:
     QPushButton* m_aiTestConnectionBtn = nullptr;
     QPushButton* m_aiExportContextBtn = nullptr;
     QPushButton* m_aiCopyContextBtn = nullptr;
+    QPushButton* m_aiCopyResultBtn = nullptr;
     QPushButton* m_aiRunBtn = nullptr;
 
     // Labels

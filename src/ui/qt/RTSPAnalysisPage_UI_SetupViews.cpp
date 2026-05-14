@@ -364,6 +364,12 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     auto* resultGroup = new QGroupBox("AI Result", page);
     auto* resultLayout = new QVBoxLayout(resultGroup);
     resultLayout->setContentsMargins(14, 18, 14, 14);
+    auto* resultActions = new QHBoxLayout();
+    m_aiCopyResultBtn = new QPushButton("Copy Answer", resultGroup);
+    connect(m_aiCopyResultBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiCopyResult);
+    resultActions->addStretch();
+    resultActions->addWidget(m_aiCopyResultBtn);
+    resultLayout->addLayout(resultActions);
     m_aiResultView = new QTextEdit(resultGroup);
     m_aiResultView->setReadOnly(true);
     m_aiResultView->setPlaceholderText("Online AI calls are disabled by default.");

@@ -692,6 +692,24 @@ void RTSPAnalysisPage::onAiCopyContext()
     QGuiApplication::clipboard()->setText(QString::fromUtf8(doc.toJson(QJsonDocument::Indented)));
 }
 
+void RTSPAnalysisPage::onAiCopyResult()
+{
+    if (!m_aiResultView) {
+        return;
+    }
+    const QString text = m_aiResultView->toPlainText();
+    if (text.trimmed().isEmpty()) {
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText("No AI answer to copy");
+        }
+        return;
+    }
+    QGuiApplication::clipboard()->setText(text);
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText("AI answer copied to clipboard");
+    }
+}
+
 void RTSPAnalysisPage::onAiExportContext()
 {
     const QString filePath = QFileDialog::getSaveFileName(
