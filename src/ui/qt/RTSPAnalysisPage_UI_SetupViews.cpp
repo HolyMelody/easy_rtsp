@@ -335,10 +335,10 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiQuestionInput->setMaximumHeight(120);
     taskLayout->addWidget(m_aiQuestionInput);
     auto* taskActions = new QHBoxLayout();
-    m_aiRunBtn = new QPushButton("Run Offline Prompt", taskGroup);
-    m_aiRunBtn->setEnabled(false);
+    m_aiRunBtn = new QPushButton("Run Analysis", taskGroup);
     m_aiCopyContextBtn = new QPushButton("Copy Context", taskGroup);
     m_aiExportContextBtn = new QPushButton("Export Context", taskGroup);
+    connect(m_aiRunBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiRunAnalysis);
     connect(m_aiCopyContextBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiCopyContext);
     connect(m_aiExportContextBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportContext);
     taskActions->addWidget(m_aiRunBtn);

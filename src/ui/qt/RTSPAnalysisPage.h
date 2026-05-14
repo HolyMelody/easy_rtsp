@@ -109,6 +109,7 @@ private slots:
     void onAiDeleteConfig();
     void onAiProviderSelectionChanged(int index);
     void onAiTestConnection();
+    void onAiRunAnalysis();
     void onAiExportContext();
     void onAiCopyContext();
     void onRtspHistorySelected(int index);

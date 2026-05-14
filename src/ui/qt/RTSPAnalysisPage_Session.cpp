@@ -482,6 +482,150 @@ void RTSPAnalysisPage::onAiTestConnection()
     });
 }
 
+void RTSPAnalysisPage::onAiRunAnalysis()
+{
+    const QString baseUrlText = m_aiBaseUrlInput ? m_aiBaseUrlInput->text().trimmed() : QString();
+    const QString apiKey = m_aiApiKeyInput ? m_aiApiKeyInput->text().trimmed() : QString();
+    const QString model = m_aiModelInput ? m_aiModelInput->text().trimmed() : QString();
+    const QString question = m_aiQuestionInput ? m_aiQuestionInput->toPlainText().trimmed() : QString();
+    const int timeoutMs = m_aiTimeoutInput ? qMax(1000, m_aiTimeoutInput->text().toInt()) : 15000;
+    const double temperature = m_aiTemperatureInput ? m_aiTemperatureInput->text().toDouble() : 0.2;
+
+    QUrl baseUrl(baseUrlText);
+    if (!baseUrl.isValid() || baseUrl.scheme().isEmpty() || baseUrl.host().isEmpty()) {
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText("AI analysis failed: invalid Base URL");
+        }
+        if (m_aiResultView) {
+            m_aiResultView->setPlainText("Base URL must include scheme and host, for example https://api.example.com/v1");
+        }
+        return;
+    }
+    if (apiKey.isEmpty() || model.isEmpty()) {
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText("AI analysis failed: API key and model are required");
+        }
+        if (m_aiResultView) {
+            m_aiResultView->setPlainText("Please fill API Key and Model before running AI Analysis.");
+        }
+        return;
+    }
+
+    QString path = baseUrl.path();
+    if (path.endsWith('/')) {
+        path.chop(1);
+    }
+    if (!path.endsWith("/v1")) {
+        path += "/v1";
+    }
+    baseUrl.setPath(path + "/chat/completions");
+    baseUrl.setQuery(QString());
+    baseUrl.setFragment(QString());
+
+    const QJsonDocument contextDoc(buildAiContextSnapshot(false));
+    if (m_aiContextPreview) {
+        m_aiContextPreview->setPlainText(QString::fromUtf8(contextDoc.toJson(QJsonDocument::Indented)));
+    }
+
+    QJsonObject systemMessage;
+    systemMessage["role"] = "system";
+    systemMessage["content"] =
+        "You are an RTSP diagnostics assistant. Use only the supplied diagnostic context. "
+        "Return concise sections: Conclusion, Evidence, Suggested Actions, Limitations.";
+
+    QString userContent = question.isEmpty()
+        ? QString("Analyze the current RTSP diagnostic context.")
+        : question;
+    userContent += "\n\nDiagnostic context JSON:\n";
+    userContent += QString::fromUtf8(contextDoc.toJson(QJsonDocument::Compact)).left(12000);
+
+    QJsonObject userMessage;
+    userMessage["role"] = "user";
+    userMessage["content"] = userContent;
+
+    QJsonObject body;
+    body["model"] = model;
+    body["messages"] = QJsonArray{systemMessage, userMessage};
+    body["temperature"] = temperature;
+
+    QNetworkRequest request(baseUrl);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setHeader(QNetworkRequest::UserAgentHeader, "RTSPAnalyzer-AI-Analysis/1.0");
+    request.setRawHeader("Authorization", QString("Bearer %1").arg(apiKey).toUtf8());
+
+    if (m_aiRunBtn) {
+        m_aiRunBtn->setEnabled(false);
+        m_aiRunBtn->setText("Running...");
+    }
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText("Running AI analysis...");
+    }
+    if (m_aiResultView) {
+        m_aiResultView->setPlainText("Waiting for AI response...");
+    }
+
+    auto* manager = new QNetworkAccessManager(this);
+    auto* elapsed = new QElapsedTimer();
+    elapsed->start();
+    QNetworkReply* reply = manager->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+
+    auto* timeout = new QTimer(reply);
+    timeout->setSingleShot(true);
+    connect(timeout, &QTimer::timeout, reply, [reply]() {
+        reply->abort();
+    });
+    timeout->start(timeoutMs);
+
+    connect(reply, &QNetworkReply::finished, this, [=]() {
+        const qint64 ms = elapsed->elapsed();
+        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QString reason = reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
+        const QString errorText = reply->error() == QNetworkReply::NoError ? QString() : reply->errorString();
+        const QByteArray payload = reply->readAll();
+
+        QString resultText;
+        QString summary;
+        if (reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300) {
+            const QJsonDocument doc = QJsonDocument::fromJson(payload);
+            const QJsonArray choices = doc.object().value("choices").toArray();
+            if (!choices.isEmpty()) {
+                resultText = choices.first().toObject().value("message").toObject().value("content").toString().trimmed();
+            }
+            if (resultText.isEmpty()) {
+                resultText = QString::fromUtf8(payload).left(8000);
+            }
+            summary = QString("AI analysis complete: HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
+        } else {
+            summary = httpStatus > 0
+                ? QString("AI analysis failed: HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms)
+                : QString("AI analysis failed: %1 in %2 ms").arg(errorText).arg(ms);
+            resultText = summary;
+            resultText += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
+            if (!errorText.isEmpty()) {
+                resultText += QString("\nNetwork error: %1").arg(errorText);
+            }
+            if (!payload.isEmpty()) {
+                resultText += QString("\nResponse: %1").arg(QString::fromUtf8(payload).left(4000));
+            }
+        }
+
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText(summary);
+        }
+        if (m_aiResultView) {
+            m_aiResultView->setPlainText(resultText);
+        }
+        if (m_aiRunBtn) {
+            m_aiRunBtn->setEnabled(true);
+            m_aiRunBtn->setText("Run Analysis");
+        }
+
+        delete elapsed;
+        reply->deleteLater();
+        manager->deleteLater();
+    });
+}
+
 QString RTSPAnalysisPage::redactRtspUrl(const QString& url) const
 {
     QUrl parsed(url);
