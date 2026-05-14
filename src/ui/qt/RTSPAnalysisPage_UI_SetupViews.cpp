@@ -1,6 +1,7 @@
 #include "RTSPAnalysisPage.h"
 
 #include <QDateTime>
+#include <QFileDialog>
 #include <QGroupBox>
 #include <QHeaderView>
 #include <QMenu>
@@ -240,6 +241,95 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
         }
     });
     m_periodicUpdateTimer->start();
+}
+
+void RTSPAnalysisPage::setupAiAnalysisArea()
+{
+    m_aiAnalysisWidget = new QWidget(this);
+    auto* mainLayout = new QVBoxLayout(m_aiAnalysisWidget);
+    mainLayout->setContentsMargins(12, 12, 12, 12);
+    mainLayout->setSpacing(10);
+
+    auto* configGroup = new QGroupBox("AI Provider", m_aiAnalysisWidget);
+    auto* configLayout = new QGridLayout(configGroup);
+    configLayout->addWidget(new QLabel("Config", configGroup), 0, 0);
+    m_aiProviderCombo = new QComboBox(configGroup);
+    connect(m_aiProviderCombo, &QComboBox::currentIndexChanged, this, &RTSPAnalysisPage::onAiProviderSelectionChanged);
+    configLayout->addWidget(m_aiProviderCombo, 0, 1, 1, 3);
+    configLayout->addWidget(new QLabel("Provider", configGroup), 1, 0);
+    m_aiBaseUrlInput = new QLineEdit(configGroup);
+    m_aiModelInput = new QLineEdit(configGroup);
+    m_aiApiKeyInput = new QLineEdit(configGroup);
+    m_aiApiKeyInput->setEchoMode(QLineEdit::Password);
+    m_aiTimeoutInput = new QLineEdit(configGroup);
+    m_aiTemperatureInput = new QLineEdit(configGroup);
+    configLayout->addWidget(new QLabel("Base URL", configGroup), 2, 0);
+    configLayout->addWidget(m_aiBaseUrlInput, 2, 1, 1, 3);
+    configLayout->addWidget(new QLabel("Model", configGroup), 3, 0);
+    configLayout->addWidget(m_aiModelInput, 3, 1);
+    configLayout->addWidget(new QLabel("Timeout(ms)", configGroup), 3, 2);
+    configLayout->addWidget(m_aiTimeoutInput, 3, 3);
+    configLayout->addWidget(new QLabel("API Key", configGroup), 4, 0);
+    configLayout->addWidget(m_aiApiKeyInput, 4, 1, 1, 2);
+    configLayout->addWidget(new QLabel("Temp", configGroup), 4, 3);
+    configLayout->addWidget(m_aiTemperatureInput, 5, 3);
+
+    auto* providerInput = new QLineEdit(configGroup);
+    providerInput->setPlaceholderText("provider name");
+    configLayout->addWidget(providerInput, 1, 1, 1, 3);
+    m_aiSaveConfigBtn = new QPushButton("Save/Update", configGroup);
+    m_aiDeleteConfigBtn = new QPushButton("Delete", configGroup);
+    connect(m_aiSaveConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiSaveConfig);
+    connect(m_aiDeleteConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiDeleteConfig);
+    configLayout->addWidget(m_aiSaveConfigBtn, 5, 1);
+    configLayout->addWidget(m_aiDeleteConfigBtn, 5, 2);
+    connect(providerInput, &QLineEdit::textChanged, this, [this](const QString& text) {
+        if (m_aiProviderCombo) {
+            m_aiProviderCombo->setEditable(true);
+            m_aiProviderCombo->lineEdit()->setText(text);
+        }
+    });
+    mainLayout->addWidget(configGroup);
+
+    auto* statusRow = new QHBoxLayout();
+    m_aiStatusLabel = new QLabel("AI service not configured", m_aiAnalysisWidget);
+    statusRow->addWidget(m_aiStatusLabel, 1);
+    m_aiRunBtn = new QPushButton("Run (Placeholder)", m_aiAnalysisWidget);
+    m_aiRunBtn->setEnabled(false);
+    statusRow->addWidget(m_aiRunBtn);
+    mainLayout->addLayout(statusRow);
+
+    auto* questionGroup = new QGroupBox("Question", m_aiAnalysisWidget);
+    auto* questionLayout = new QVBoxLayout(questionGroup);
+    m_aiQuestionInput = new QTextEdit(questionGroup);
+    m_aiQuestionInput->setPlaceholderText("Ask about current RTSP diagnostic session...");
+    m_aiQuestionInput->setMaximumHeight(80);
+    questionLayout->addWidget(m_aiQuestionInput);
+    mainLayout->addWidget(questionGroup);
+
+    auto* contextGroup = new QGroupBox("AI Context Preview", m_aiAnalysisWidget);
+    auto* contextLayout = new QVBoxLayout(contextGroup);
+    m_aiContextPreview = new QTextEdit(contextGroup);
+    m_aiContextPreview->setReadOnly(true);
+    contextLayout->addWidget(m_aiContextPreview);
+    auto* contextActionRow = new QHBoxLayout();
+    m_aiCopyContextBtn = new QPushButton("Copy Context", contextGroup);
+    m_aiExportContextBtn = new QPushButton("Export Context", contextGroup);
+    connect(m_aiCopyContextBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiCopyContext);
+    connect(m_aiExportContextBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportContext);
+    contextActionRow->addWidget(m_aiCopyContextBtn);
+    contextActionRow->addWidget(m_aiExportContextBtn);
+    contextActionRow->addStretch();
+    contextLayout->addLayout(contextActionRow);
+    mainLayout->addWidget(contextGroup, 1);
+
+    auto* resultGroup = new QGroupBox("Result", m_aiAnalysisWidget);
+    auto* resultLayout = new QVBoxLayout(resultGroup);
+    m_aiResultView = new QTextEdit(resultGroup);
+    m_aiResultView->setReadOnly(true);
+    m_aiResultView->setPlaceholderText("No online AI call yet. Use exported context with external service.");
+    resultLayout->addWidget(m_aiResultView);
+    mainLayout->addWidget(resultGroup, 1);
 }
 
 } // namespace nccs

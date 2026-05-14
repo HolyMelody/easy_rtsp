@@ -89,6 +89,7 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     }
 
     qDebug() << "[RTSPAnalysisPage] Initialized with" << (m_analysisTabs ? m_analysisTabs->count() : 0) << "tabs";
+    loadPersistentSettings();
 }
 
 RTSPAnalysisPage::~RTSPAnalysisPage()

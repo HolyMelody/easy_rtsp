@@ -77,6 +77,7 @@ void RTSPAnalysisPage::setupAnalysisArea()
     setupScoreDashboard();
     setupNaluTimelineArea();
     setupDeepDiagnosisArea();
+    setupAiAnalysisArea();
 
     m_tabRegistry = {
         {m_dashboardWidget, "Dashboard", 1, nullptr, true},
@@ -87,6 +88,7 @@ void RTSPAnalysisPage::setupAnalysisArea()
         {m_signalingViewWidget, "Signaling", 6, m_enableSignalingCheck, false},
         {m_qosChartsWidget, "QoS", 7, m_enableQosCheck, false},
         {m_sdpTranslationWidget, "SDP Translation", 8, m_enableSdpCheck, false},
+        {m_aiAnalysisWidget, "AI Analysis", 9, nullptr, true},
     };
 
     m_analysisTabs->clear();
@@ -124,6 +126,17 @@ void RTSPAnalysisPage::setupControlBar()
     m_urlInput->setMinimumWidth(0);
     m_urlInput->setMinimumHeight(40);
     m_urlInput->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+
+    m_rtspHistoryCombo = new QComboBox(m_controlPanel);
+    m_rtspHistoryCombo->setMinimumWidth(180);
+    m_rtspHistoryCombo->setMinimumHeight(40);
+    m_rtspHistoryCombo->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    connect(m_rtspHistoryCombo, &QComboBox::currentIndexChanged, this, &RTSPAnalysisPage::onRtspHistorySelected);
+
+    m_rtspHistoryClearBtn = new QPushButton("Clear", m_controlPanel);
+    m_rtspHistoryClearBtn->setMinimumHeight(40);
+    m_rtspHistoryClearBtn->setMinimumWidth(68);
+    connect(m_rtspHistoryClearBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onRtspHistoryClearRequested);
 
     auto* networkLabel = new QLabel("Capture NIC", m_controlPanel);
     networkLabel->setObjectName("controlCaption");
@@ -192,6 +205,8 @@ void RTSPAnalysisPage::setupControlBar()
     sourceRow->setSpacing(12);
     sourceRow->addWidget(sourceLabel);
     sourceRow->addWidget(m_urlInput, 1);
+    sourceRow->addWidget(m_rtspHistoryCombo, 0);
+    sourceRow->addWidget(m_rtspHistoryClearBtn, 0);
 
     auto* networkRow = new QHBoxLayout();
     networkRow->setContentsMargins(0, 0, 0, 0);

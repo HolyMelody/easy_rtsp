@@ -1,8 +1,16 @@
 #include "RTSPAnalysisPage.h"
 
 #include <QUrl>
+#include <QFile>
+#include <QFileDialog>
+#include <QJsonDocument>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QClipboard>
+#include <QGuiApplication>
 
 #include "infrastructure/EnvironmentChecker.h"
+#include "infrastructure/settings/AiProviderSettingsStore.h"
 #include "ui/qt/PacketDetailPresenter.h"
 
 namespace nccs {
@@ -123,6 +131,238 @@ void RTSPAnalysisPage::onPauseClicked()
         m_statusLabel->setText("Stopped");
     }
     m_isAnalyzing = false;
+}
+
+void RTSPAnalysisPage::loadPersistentSettings()
+{
+    loadRtspHistory();
+    loadAiProviderConfigs();
+    if (m_aiContextPreview) {
+        const QJsonDocument doc(buildAiContextSnapshot(false));
+        m_aiContextPreview->setPlainText(QString::fromUtf8(doc.toJson(QJsonDocument::Indented)));
+    }
+}
+
+void RTSPAnalysisPage::loadRtspHistory()
+{
+    QSettings settings("NCCS", "RTSPAnalyzer");
+    m_rtspHistory = settings.value("rtsp/recent_history").toStringList();
+    while (m_rtspHistory.size() > 5) {
+        m_rtspHistory.removeLast();
+    }
+    rebuildRtspHistoryUi();
+}
+
+void RTSPAnalysisPage::saveRtspHistory()
+{
+    QSettings settings("NCCS", "RTSPAnalyzer");
+    settings.setValue("rtsp/recent_history", m_rtspHistory);
+}
+
+void RTSPAnalysisPage::addRtspHistoryEntry(const QString& url)
+{
+    const QString trimmed = url.trimmed();
+    if (trimmed.isEmpty()) {
+        return;
+    }
+    m_rtspHistory.removeAll(trimmed);
+    m_rtspHistory.prepend(trimmed);
+    while (m_rtspHistory.size() > 5) {
+        m_rtspHistory.removeLast();
+    }
+    saveRtspHistory();
+    rebuildRtspHistoryUi();
+}
+
+void RTSPAnalysisPage::rebuildRtspHistoryUi()
+{
+    if (!m_rtspHistoryCombo) {
+        return;
+    }
+    QSignalBlocker blocker(m_rtspHistoryCombo);
+    m_rtspHistoryCombo->clear();
+    m_rtspHistoryCombo->addItem("Recent RTSP");
+    for (const QString& one : m_rtspHistory) {
+        m_rtspHistoryCombo->addItem(one);
+    }
+}
+
+void RTSPAnalysisPage::onRtspHistorySelected(int index)
+{
+    if (!m_urlInput || index <= 0 || index - 1 >= m_rtspHistory.size()) {
+        return;
+    }
+    m_urlInput->setText(m_rtspHistory.at(index - 1));
+}
+
+void RTSPAnalysisPage::onRtspHistoryClearRequested()
+{
+    m_rtspHistory.clear();
+    saveRtspHistory();
+    rebuildRtspHistoryUi();
+}
+
+void RTSPAnalysisPage::loadAiProviderConfigs()
+{
+    m_aiProviderConfigs = AiProviderSettingsStore::load();
+    rebuildAiProviderSelector();
+}
+
+void RTSPAnalysisPage::saveAiProviderConfigs()
+{
+    AiProviderSettingsStore::save(m_aiProviderConfigs);
+}
+
+void RTSPAnalysisPage::rebuildAiProviderSelector()
+{
+    if (!m_aiProviderCombo) {
+        return;
+    }
+    QSignalBlocker blocker(m_aiProviderCombo);
+    m_aiProviderCombo->clear();
+    for (const QVariant& v : m_aiProviderConfigs) {
+        const QVariantMap cfg = v.toMap();
+        m_aiProviderCombo->addItem(cfg.value("provider").toString());
+    }
+    if (m_aiProviderCombo->count() > 0) {
+        m_aiProviderCombo->setCurrentIndex(0);
+        onAiProviderSelectionChanged(0);
+    } else {
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText("AI service not configured");
+        }
+    }
+}
+
+void RTSPAnalysisPage::onAiProviderSelectionChanged(int index)
+{
+    m_activeAiProviderIndex = index;
+    if (index < 0 || index >= m_aiProviderConfigs.size()) {
+        return;
+    }
+    const QVariantMap cfg = m_aiProviderConfigs.at(index).toMap();
+    if (m_aiBaseUrlInput) m_aiBaseUrlInput->setText(cfg.value("base_url").toString());
+    if (m_aiModelInput) m_aiModelInput->setText(cfg.value("model").toString());
+    if (m_aiApiKeyInput) m_aiApiKeyInput->setText(cfg.value("api_key").toString());
+    if (m_aiTimeoutInput) m_aiTimeoutInput->setText(QString::number(cfg.value("timeout_ms").toInt()));
+    if (m_aiTemperatureInput) m_aiTemperatureInput->setText(cfg.value("temperature").toString());
+    if (m_aiStatusLabel) m_aiStatusLabel->setText("AI provider loaded. Online call is feature-flagged off.");
+}
+
+void RTSPAnalysisPage::onAiSaveConfig()
+{
+    if (!m_aiProviderCombo) {
+        return;
+    }
+    const QString provider = m_aiProviderCombo->currentText().trimmed();
+    if (provider.isEmpty()) {
+        return;
+    }
+    QVariantMap cfg;
+    cfg["provider"] = provider;
+    cfg["base_url"] = m_aiBaseUrlInput ? m_aiBaseUrlInput->text().trimmed() : QString();
+    cfg["model"] = m_aiModelInput ? m_aiModelInput->text().trimmed() : QString();
+    cfg["api_key"] = m_aiApiKeyInput ? m_aiApiKeyInput->text() : QString();
+    cfg["timeout_ms"] = m_aiTimeoutInput ? m_aiTimeoutInput->text().toInt() : 15000;
+    cfg["temperature"] = m_aiTemperatureInput ? m_aiTemperatureInput->text().trimmed() : QString();
+
+    int existing = -1;
+    for (int i = 0; i < m_aiProviderConfigs.size(); ++i) {
+        if (m_aiProviderConfigs.at(i).toMap().value("provider").toString() == provider) {
+            existing = i;
+            break;
+        }
+    }
+    if (existing >= 0) {
+        m_aiProviderConfigs[existing] = cfg;
+    } else {
+        m_aiProviderConfigs.push_back(cfg);
+    }
+    saveAiProviderConfigs();
+    rebuildAiProviderSelector();
+}
+
+void RTSPAnalysisPage::onAiDeleteConfig()
+{
+    if (m_activeAiProviderIndex < 0 || m_activeAiProviderIndex >= m_aiProviderConfigs.size()) {
+        return;
+    }
+    m_aiProviderConfigs.removeAt(m_activeAiProviderIndex);
+    saveAiProviderConfigs();
+    rebuildAiProviderSelector();
+}
+
+QString RTSPAnalysisPage::redactRtspUrl(const QString& url) const
+{
+    QUrl parsed(url);
+    if (!parsed.isValid()) {
+        return url;
+    }
+    if (!parsed.userName().isEmpty()) {
+        parsed.setUserName("***");
+    }
+    if (!parsed.password().isEmpty()) {
+        parsed.setPassword("***");
+    }
+    return parsed.toString();
+}
+
+QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) const
+{
+    QJsonObject root;
+    root["schema_version"] = "ai_context.v1";
+    root["generated_at"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+    root["limitations"] = QJsonArray{
+        "audio metadata only; no audio decode/playback pipeline",
+        "online model invocation disabled by default"
+    };
+
+    QJsonObject summary;
+    const QString url = m_urlInput ? m_urlInput->text().trimmed() : QString();
+    summary["target_url"] = includeSensitive ? url : redactRtspUrl(url);
+    summary["status"] = m_statusLabel ? m_statusLabel->text() : "unknown";
+    summary["qos_sample_count"] = m_qosSamples.size();
+    summary["gop_sample_count"] = m_gopHistory.size();
+    root["session_summary"] = summary;
+
+    QJsonArray anomalies;
+    const int maxAnomalies = qMin(20, m_anomalySnapshots.size());
+    for (int i = qMax(0, m_anomalySnapshots.size() - maxAnomalies); i < m_anomalySnapshots.size(); ++i) {
+        anomalies.append(m_anomalySnapshots.at(i));
+    }
+    root["evidence"] = QJsonObject{
+        {"anomalies", anomalies},
+        {"signaling_shadow_excerpt", m_signalingShadowLog.left(4000)}
+    };
+    return root;
+}
+
+void RTSPAnalysisPage::onAiCopyContext()
+{
+    const QJsonDocument doc(buildAiContextSnapshot(false));
+    if (m_aiContextPreview) {
+        m_aiContextPreview->setPlainText(QString::fromUtf8(doc.toJson(QJsonDocument::Indented)));
+    }
+    QGuiApplication::clipboard()->setText(QString::fromUtf8(doc.toJson(QJsonDocument::Indented)));
+}
+
+void RTSPAnalysisPage::onAiExportContext()
+{
+    const QString filePath = QFileDialog::getSaveFileName(
+        this,
+        "Export AI Context",
+        QString("ai_context_%1.json").arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss")),
+        "JSON Files (*.json)");
+    if (filePath.isEmpty()) {
+        return;
+    }
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        return;
+    }
+    const QJsonDocument doc(buildAiContextSnapshot(false));
+    file.write(doc.toJson(QJsonDocument::Indented));
+    file.close();
 }
 
 } // namespace nccs

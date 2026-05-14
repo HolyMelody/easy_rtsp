@@ -24,6 +24,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QVariantMap>
 #include <QPointer>
 #include <QMap>
 #include <QVector>
@@ -104,6 +105,13 @@ private slots:
     void onProbeCommandRequested();
     void updateRefreshCountdown();
     void onAutoReconnectTick();
+    void onAiSaveConfig();
+    void onAiDeleteConfig();
+    void onAiProviderSelectionChanged(int index);
+    void onAiExportContext();
+    void onAiCopyContext();
+    void onRtspHistorySelected(int index);
+    void onRtspHistoryClearRequested();
 
     // Data Processing
     void onSignalingRecordCaptured(const SignalingRecord& record);
@@ -142,6 +150,7 @@ private:
     void setupScoreDashboard();
     void setupNaluTimelineArea();
     void setupDeepDiagnosisArea();
+    void setupAiAnalysisArea();
     void setupDeductionContextMenu();
     void setupConnections();
     void initializeLogTailer();
@@ -164,6 +173,16 @@ private:
     // `generateMermaidScript` 已提取到 analysis/MermaidGenerator.h
     int getTabIndexByPriority(int priority);
     void generateDemoData();
+    void loadPersistentSettings();
+    void loadRtspHistory();
+    void saveRtspHistory();
+    void addRtspHistoryEntry(const QString& url);
+    void rebuildRtspHistoryUi();
+    void loadAiProviderConfigs();
+    void saveAiProviderConfigs();
+    void rebuildAiProviderSelector();
+    QJsonObject buildAiContextSnapshot(bool includeSensitive) const;
+    QString redactRtspUrl(const QString& url) const;
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -232,6 +251,12 @@ private:
     QPushButton* m_probeRefreshBtn = nullptr;
     QPushButton* m_freezeBtn = nullptr;
     QPushButton* m_autoScrollBtn = nullptr;
+    QPushButton* m_rtspHistoryClearBtn = nullptr;
+    QPushButton* m_aiSaveConfigBtn = nullptr;
+    QPushButton* m_aiDeleteConfigBtn = nullptr;
+    QPushButton* m_aiExportContextBtn = nullptr;
+    QPushButton* m_aiCopyContextBtn = nullptr;
+    QPushButton* m_aiRunBtn = nullptr;
 
     // Labels
     QLabel* m_statusLabel = nullptr;
@@ -278,6 +303,18 @@ private:
     QTreeWidget* m_protocolTree = nullptr;
     QTextEdit* m_hexView = nullptr;
     QTextEdit* m_infoDetailView = nullptr;
+    QTextEdit* m_aiQuestionInput = nullptr;
+    QTextEdit* m_aiContextPreview = nullptr;
+    QTextEdit* m_aiResultView = nullptr;
+    QLabel* m_aiStatusLabel = nullptr;
+    QWidget* m_aiAnalysisWidget = nullptr;
+    QComboBox* m_rtspHistoryCombo = nullptr;
+    QComboBox* m_aiProviderCombo = nullptr;
+    QLineEdit* m_aiBaseUrlInput = nullptr;
+    QLineEdit* m_aiModelInput = nullptr;
+    QLineEdit* m_aiApiKeyInput = nullptr;
+    QLineEdit* m_aiTimeoutInput = nullptr;
+    QLineEdit* m_aiTemperatureInput = nullptr;
 
     // Charts
     QCustomPlot* m_lossChart = nullptr;
@@ -313,6 +350,9 @@ private:
     QString m_signalingShadowLog;
     QVector<QString> m_anomalySnapshots;
     PacketDetailPresenter* m_packetDetailPresenter = nullptr;
+    QStringList m_rtspHistory;
+    QVariantList m_aiProviderConfigs;
+    int m_activeAiProviderIndex = -1;
 
     // GOP Metrics
     int m_gopIdrCount = 0;
