@@ -1225,6 +1225,32 @@ cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug -
 
 ---
 
+### 14.12 本轮执行记录：聊天清理、沉浸聊天与 401 诊断文案（2026-05-14）
+
+用户反馈聊天记录需要一键清理，并希望 AI Analysis 能进入只保留对话区的沉浸聊天模式；同时当前 Provider 出现 `/models` 成功但 `/chat/completions` 401。
+
+已调整：
+
+1. Chat History 顶部在 `Export Chat History` 旁新增 `Clear` 按钮。
+2. `Clear` 会清空当前对话并同步清空本地 `QSettings` 持久化聊天记录。
+3. Chat History 顶部新增 `Immersive` 按钮。
+4. 进入沉浸聊天后隐藏顶部控制栏、左侧视频区域、AI Context/Provider 侧栏，并自动切到 AI Analysis 页。
+5. 再次点击 `Exit Immersive` 恢复原布局。
+6. `/models` 成功但 chat 401 的提示改得更直接：这是当前 API key 或选中模型没有 `/v1/chat/completions` 权限，不是本地 AI Context 缺失。
+
+验证：
+
+```powershell
+cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug --target RTSPAnalyzer -- /m:1
+```
+
+结果：
+
+- Debug 构建通过。
+- 一次构建失败是因为运行中的 `RTSPAnalyzer.exe` 锁住输出 exe，关闭进程后重跑通过。
+
+---
+
 ## 9. 最终判断
 
 `08-vall-video.md` 是长期能力池，不是近期执行清单。`07-AI-Analysis-Tab-RAG-Architecture-Proposal.md` 的方向正确，但必须先落到“结构化上下文”和“证据可溯源”上。当前项目最需要的不是堆新功能，而是把已有诊断能力变成稳定、可导出、可复用、可解释的事实层。
