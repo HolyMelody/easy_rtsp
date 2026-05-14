@@ -219,7 +219,7 @@ void RTSPAnalysisPage::setupScoreDashboard()
         {"Status", "Dimension", "Checkpoint", "Standard", "Evidence", "Score"});
     m_complianceTable->setObjectName("ModernTable");
     m_complianceTable->setShowGrid(false);
-    m_complianceTable->setAlternatingRowColors(true);
+    m_complianceTable->setAlternatingRowColors(false);
     m_complianceTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_complianceTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_complianceTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -396,6 +396,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     contentLayout->setSpacing(16);
 
     auto* sidebar = new QWidget(page);
+    m_aiSidebarWidget = sidebar;
     sidebar->setMaximumWidth(380);
     sidebar->setMinimumWidth(320);
     auto* sidebarLayout = new QVBoxLayout(sidebar);
@@ -496,10 +497,16 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     auto* resultTitle = new QLabel("Chat History", resultPanel);
     resultTitle->setObjectName("aiCardTitle");
     m_aiExportChatBtn = new QPushButton("Export Chat History", resultPanel);
+    m_aiClearChatBtn = new QPushButton("Clear", resultPanel);
+    m_aiImmersiveChatBtn = new QPushButton("Immersive", resultPanel);
     connect(m_aiExportChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportChatHistory);
+    connect(m_aiClearChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiClearChatHistory);
+    connect(m_aiImmersiveChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiToggleImmersiveChat);
     resultHeader->addWidget(resultTitle);
     resultHeader->addStretch();
     resultHeader->addWidget(m_aiExportChatBtn);
+    resultHeader->addWidget(m_aiClearChatBtn);
+    resultHeader->addWidget(m_aiImmersiveChatBtn);
     resultLayout->addLayout(resultHeader);
     m_aiResultView = new QTextBrowser(resultPanel);
     m_aiResultView->setObjectName("AiChatHistory");

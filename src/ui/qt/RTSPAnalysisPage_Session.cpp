@@ -795,7 +795,10 @@ void RTSPAnalysisPage::onAiTestConnection()
                 detail += QString("\nNetwork error: %1").arg(errorText);
             }
             if (!ok && modelsStatus.startsWith("OK")) {
-                detail += "\nModels endpoint OK, chat endpoint failed. The API key/model may not be valid for chat completions.";
+                detail += "\nModels endpoint OK, but chat completions failed. This API key or selected model is not authorized for /v1/chat/completions.";
+                if (httpStatus == 401) {
+                    detail += "\nHTTP 401 means the provider rejected the token for chat, even though model listing is allowed.";
+                }
             }
             finishTest(summary, detail);
             delete elapsed;
@@ -1543,6 +1546,47 @@ void RTSPAnalysisPage::onAiExportChatHistory()
 
     if (m_aiStatusLabel) {
         m_aiStatusLabel->setText("Chat history exported");
+    }
+}
+
+void RTSPAnalysisPage::onAiClearChatHistory()
+{
+    m_aiChatMessages.clear();
+    saveAiChatHistory();
+    renderAiChatHistory();
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText("Chat history cleared");
+    }
+}
+
+void RTSPAnalysisPage::onAiToggleImmersiveChat()
+{
+    applyAiChatImmersiveMode(!m_aiChatImmersive);
+}
+
+void RTSPAnalysisPage::applyAiChatImmersiveMode(bool enabled)
+{
+    m_aiChatImmersive = enabled;
+    if (m_controlPanel) {
+        m_controlPanel->setVisible(!enabled);
+    }
+    if (m_videoContainer) {
+        m_videoContainer->setVisible(!enabled);
+    }
+    if (m_aiSidebarWidget) {
+        m_aiSidebarWidget->setVisible(!enabled);
+    }
+    if (m_aiImmersiveChatBtn) {
+        m_aiImmersiveChatBtn->setText(enabled ? "Exit Immersive" : "Immersive");
+    }
+    if (enabled && m_analysisTabs && m_aiAnalysisWidget) {
+        const int index = m_analysisTabs->indexOf(m_aiAnalysisWidget);
+        if (index >= 0) {
+            m_analysisTabs->setCurrentIndex(index);
+        }
+    }
+    if (m_mainSplitter) {
+        m_mainSplitter->setSizes(enabled ? QList<int>{0, 1} : QList<int>{900, 900});
     }
 }
 

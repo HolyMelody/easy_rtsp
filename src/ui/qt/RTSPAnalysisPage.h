@@ -115,6 +115,8 @@ private slots:
     void onAiExportContext();
     void onAiCopyContext();
     void onAiExportChatHistory();
+    void onAiClearChatHistory();
+    void onAiToggleImmersiveChat();
     void onRtspHistorySelected(int index);
     void onRtspHistoryClearRequested();
 
@@ -200,6 +202,7 @@ private:
     void saveAiChatHistory() const;
     void appendAiChatMessage(const QString& role, const QString& content, bool persist = true);
     void renderAiChatHistory();
+    void applyAiChatImmersiveMode(bool enabled);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -276,6 +279,8 @@ private:
     QPushButton* m_aiExportContextBtn = nullptr;
     QPushButton* m_aiCopyContextBtn = nullptr;
     QPushButton* m_aiExportChatBtn = nullptr;
+    QPushButton* m_aiClearChatBtn = nullptr;
+    QPushButton* m_aiImmersiveChatBtn = nullptr;
     QPushButton* m_aiRunBtn = nullptr;
 
     // Labels
@@ -329,6 +334,7 @@ private:
     QTextBrowser* m_aiResultView = nullptr;
     QLabel* m_aiStatusLabel = nullptr;
     QWidget* m_aiAnalysisWidget = nullptr;
+    QWidget* m_aiSidebarWidget = nullptr;
     QComboBox* m_rtspHistoryCombo = nullptr;
     QComboBox* m_aiProviderCombo = nullptr;
     QComboBox* m_aiModelCombo = nullptr;
@@ -379,6 +385,7 @@ private:
     QVariantList m_aiContextEvents;
     QMap<QString, qint64> m_lastAiContextEventByTypeMs;
     bool m_aiContextDirty = true;
+    bool m_aiChatImmersive = false;
     qint64 m_lastAiContextPreviewRefreshMs = 0;
     int m_activeAiProviderIndex = -1;
 
