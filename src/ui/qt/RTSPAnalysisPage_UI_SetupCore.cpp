@@ -211,6 +211,13 @@ void RTSPAnalysisPage::setupControlBar()
     connect(m_playButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPlayClicked);
     connect(m_pauseButton, &QPushButton::clicked, this, &RTSPAnalysisPage::onPauseClicked);
 
+    m_aiImmersiveChatBtn = new QPushButton("Immersive", m_controlPanel);
+    m_aiImmersiveChatBtn->setMinimumHeight(40);
+    m_aiImmersiveChatBtn->setMinimumWidth(104);
+    m_aiImmersiveChatBtn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+    m_aiImmersiveChatBtn->setToolTip("Enter a focused AI workspace while keeping AI context and provider settings visible.");
+    connect(m_aiImmersiveChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiToggleImmersiveChat);
+
     auto* liveTag = new QLabel("Live Status", m_controlPanel);
     liveTag->setObjectName("controlCaption");
 
@@ -236,10 +243,12 @@ void RTSPAnalysisPage::setupControlBar()
     controlsGrid->addWidget(m_pauseButton, 2, 4);
     controlsGrid->addWidget(liveTag, 2, 5);
     controlsGrid->addWidget(m_statusLabel, 2, 6);
+    controlsGrid->addWidget(m_aiImmersiveChatBtn, 2, 7);
     controlsGrid->setColumnStretch(1, 1);
     controlsGrid->setColumnStretch(2, 1);
     controlsGrid->setColumnMinimumWidth(3, 124);
     controlsGrid->setColumnMinimumWidth(4, 80);
+    controlsGrid->setColumnMinimumWidth(7, 112);
 
     rootLayout->addLayout(controlsGrid);
 
@@ -269,10 +278,6 @@ void RTSPAnalysisPage::setupControlBar()
         metricsRow->addWidget(pill);
     };
 
-    addMetricPill("PPS", m_ppsValLabel);
-    addMetricPill("Bitrate", m_bitrateValLabel);
-    addMetricPill("Loss", m_lossValLabel);
-    addMetricPill("Jitter", m_jitterValLabel);
     addMetricPill("Runtime", m_sessionRuntimeLabel);
     metricsRow->addStretch();
 

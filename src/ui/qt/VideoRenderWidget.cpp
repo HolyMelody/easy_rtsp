@@ -171,6 +171,26 @@ void VideoRenderWidget::stop()
     m_currentFrame = QImage();
 }
 
+void VideoRenderWidget::setPreviewSuspended(bool suspended)
+{
+    if (m_previewSuspended == suspended) {
+        return;
+    }
+    m_previewSuspended = suspended;
+    if (m_updateTimer) {
+        suspended ? m_updateTimer->stop() : m_updateTimer->start(33);
+    }
+    if (suspended) {
+        m_currentFrame = QImage();
+        m_frameDirty = false;
+        m_lastRenderSize = QSize();
+        if (m_videoContainer) {
+            m_videoContainer->clear();
+            m_videoContainer->setText("Video preview suspended in immersive mode.\nDiagnostics continue running.");
+        }
+    }
+}
+
 void VideoRenderWidget::setSizePolicy(QSizePolicy::Policy horizontal, QSizePolicy::Policy vertical)
 {
     QWidget::setSizePolicy(horizontal, vertical);
@@ -182,6 +202,9 @@ void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int wid
         if (!frameData.isEmpty() && width > 0 && height > 0) {
             // Audio frames don't update the video display
             if (isAudio) return;
+            if (m_previewSuspended || !isVisible()) {
+                return;
+            }
             static int uiFrameCount = 0;
             uiFrameCount++;
             if (uiFrameCount <= 5 || uiFrameCount % 100 == 0) {
@@ -234,6 +257,9 @@ void VideoRenderWidget::handleMetadataReceived(int channelId, const nccs::Stream
 
 void VideoRenderWidget::updateFrame()
 {
+    if (m_previewSuspended || !isVisible()) {
+        return;
+    }
     if (!m_currentFrame.isNull()) {
         const QSize targetSize = m_videoContainer ? m_videoContainer->size() : QSize();
         if (!m_frameDirty && targetSize == m_lastRenderSize) {

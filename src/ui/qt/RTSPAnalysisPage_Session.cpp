@@ -1567,14 +1567,11 @@ void RTSPAnalysisPage::onAiToggleImmersiveChat()
 void RTSPAnalysisPage::applyAiChatImmersiveMode(bool enabled)
 {
     m_aiChatImmersive = enabled;
-    if (m_controlPanel) {
-        m_controlPanel->setVisible(!enabled);
-    }
     if (m_videoContainer) {
         m_videoContainer->setVisible(!enabled);
     }
-    if (m_aiSidebarWidget) {
-        m_aiSidebarWidget->setVisible(!enabled);
+    if (m_videoWidget) {
+        m_videoWidget->setPreviewSuspended(enabled);
     }
     if (m_aiImmersiveChatBtn) {
         m_aiImmersiveChatBtn->setText(enabled ? "Exit Immersive" : "Immersive");

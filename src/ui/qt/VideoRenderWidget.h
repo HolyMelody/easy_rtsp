@@ -22,6 +22,7 @@ public:
 
     void play(const QString& url);
     void stop();
+    void setPreviewSuspended(bool suspended);
     void setSizePolicy(QSizePolicy::Policy horizontal, QSizePolicy::Policy vertical);
 
     RTSPPlayerController* getPlayer() const { return m_player; }
@@ -55,6 +56,7 @@ private:
     QImage m_currentFrame;
     QTimer* m_updateTimer;
     bool m_frameDirty = false;
+    bool m_previewSuspended = false;
     QSize m_lastRenderSize;
 };
 

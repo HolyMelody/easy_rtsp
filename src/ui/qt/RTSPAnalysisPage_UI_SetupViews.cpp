@@ -498,15 +498,12 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     resultTitle->setObjectName("aiCardTitle");
     m_aiExportChatBtn = new QPushButton("Export Chat History", resultPanel);
     m_aiClearChatBtn = new QPushButton("Clear", resultPanel);
-    m_aiImmersiveChatBtn = new QPushButton("Immersive", resultPanel);
     connect(m_aiExportChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportChatHistory);
     connect(m_aiClearChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiClearChatHistory);
-    connect(m_aiImmersiveChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiToggleImmersiveChat);
     resultHeader->addWidget(resultTitle);
     resultHeader->addStretch();
     resultHeader->addWidget(m_aiExportChatBtn);
     resultHeader->addWidget(m_aiClearChatBtn);
-    resultHeader->addWidget(m_aiImmersiveChatBtn);
     resultLayout->addLayout(resultHeader);
     m_aiResultView = new QTextBrowser(resultPanel);
     m_aiResultView->setObjectName("AiChatHistory");
