@@ -1,4 +1,5 @@
 ﻿#include "TSharkProcess.h"
+#include "TSharkBatchDispatcher.h"
 #include "TSharkParserWorker.h"
 #include <QDebug>
 #include <QFileInfo>
@@ -13,6 +14,7 @@ TSharkProcess::TSharkProcess(QObject* parent)
     : QObject(parent)
     , m_tsharkPath("tshark") // Default to PATH
     , m_process(new QProcess(this))
+    , m_batchDispatcher(new TSharkBatchDispatcher(this))
     , m_worker(new TSharkParserWorker())
     , m_workerThread(new QThread(this))
 {
@@ -41,16 +43,13 @@ TSharkProcess::TSharkProcess(QObject* parent)
                            qApp->property("expert.batch.enabled").toBool() : true;
                            
         if (batchEnabled) {
-            QMutexLocker locker(&m_pendingMutex);
-            m_pendingPackets.append(pkt);
-            if (m_pendingPackets.size() > m_maxPendingPackets) {
-                m_pendingPackets.removeFirst();
-                ++m_dropCount;
-            }
+            m_batchDispatcher->enqueue(pkt);
         } else {
             emit packetReceived(pkt);
         }
     });
+    connect(m_batchDispatcher, &TSharkBatchDispatcher::packetsReady,
+            this, &TSharkProcess::packetsReceivedBatch);
 
     m_workerThread->start();
 
@@ -61,45 +60,17 @@ TSharkProcess::TSharkProcess(QObject* parent)
     connect(m_process, &QProcess::readyReadStandardError,
             this, &TSharkProcess::onReadyReadStandardError);
 
-    // Phase 1 Batching Setup
     int interval = qApp->property("expert.batch.interval_ms").toInt();
-    if (interval <= 0) interval = 50; // 榛樿 50ms 鍒锋柊涓€娆★紝骞宠　瀹炴椂鎬у拰 UI 璐熻浇
-    m_batchTimer.setInterval(interval);
-    m_batchTimer.setTimerType(Qt::CoarseTimer);
-    connect(&m_batchTimer, &QTimer::timeout, this, &TSharkProcess::flushPending);
-
     bool batchEnabled = qApp->property("expert.batch.enabled").isValid() ? 
                        qApp->property("expert.batch.enabled").toBool() : true;
     if (batchEnabled) {
-        m_batchTimer.start();
+        m_batchDispatcher->start(interval);
     }
 }
 
 void TSharkProcess::setBatchInterval(int ms)
 {
-    m_batchTimer.setInterval(ms);
-}
-
-void TSharkProcess::flushPending()
-{
-    QVector<TSharkPacket> batch;
-    {
-        QMutexLocker locker(&m_pendingMutex);
-        if (m_userStopped) {
-            m_pendingPackets.clear(); // Drop everything if stopped
-            return;
-        }
-        batch.swap(m_pendingPackets);
-    }
-    if (!batch.isEmpty()) {
-        emit packetsReceivedBatch(batch);
-    }
-    // Periodic performance logging (sampled)
-    static int logCounter = 0;
-    if (++logCounter % 10 == 0) {
-        qDebug() << "[PERF][P1] flush batchSize=" << batch.size()
-                 << "drop=" << m_dropCount;
-    }
+    m_batchDispatcher->setInterval(ms);
 }
 
 void TSharkProcess::setTSharkPath(const QString& path)
@@ -151,6 +122,7 @@ void TSharkProcess::setBufferSize(int mb)
 void TSharkProcess::setRingBufferSize(int count)
 {
     m_maxPendingPackets = count;
+    m_batchDispatcher->setMaxPendingPackets(count);
 }
 
 void TSharkProcess::cacheInterfaceList()
@@ -287,13 +259,11 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
 
 bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString& filter, const QString& savePath)
 {
-    m_pendingMutex.lock();
-    // m_rtpStates.clear(); // Removed, handled by worker
-    m_pendingMutex.unlock();
-    
+    m_batchDispatcher->clear();
     emit resetWorker();
     
     m_userStopped = false; // Reset flag for new capture
+    m_batchDispatcher->setStopped(false);
     
     // Ensure process is really stopped before restarting
     if (m_process->state() != QProcess::NotRunning) {
@@ -378,7 +348,7 @@ QString TSharkProcess::getPacketDetail(int frameNumber) {
 TSharkProcess::~TSharkProcess()
 {
     stopCapture();
-    m_batchTimer.stop();
+    m_batchDispatcher->stop();
 
     // Properly shut down worker thread
     m_workerThread->quit();
@@ -389,6 +359,7 @@ void TSharkProcess::stopCapture()
 {
     if (m_process->state() != QProcess::NotRunning) {
         m_userStopped = true; 
+        m_batchDispatcher->setStopped(true);
         m_process->terminate();
         // Synchronous wait: must ensure tshark exits before we proceed
         if (!m_process->waitForFinished(3000)) {

@@ -8,8 +8,6 @@
 #include <QObject>
 #include <QVector>
 #include <QMap>
-#include <QTimer>
-#include <QMutex>
 #include <QNetworkInterface>
 
 #include <QThread>
@@ -36,6 +34,7 @@ struct TSharkPacket {
 };
 
 class TSharkParserWorker;
+class TSharkBatchDispatcher;
 
 class TSharkProcess : public QObject {
     Q_OBJECT
@@ -93,6 +92,7 @@ private slots:
 private:
     QString m_tsharkPath;
     QProcess* m_process;
+    TSharkBatchDispatcher* m_batchDispatcher;
     QByteArray m_outputBuffer;
     bool m_isLiveCapture = false;
     bool m_userStopped = false;
@@ -102,11 +102,6 @@ private:
     QVector<TSharkPacket> parseJsonArray(const QByteArray& data);
 
     QStringList m_interfaceList;
-    void flushPending();
-    QVector<TSharkPacket> m_pendingPackets;
-    QMutex m_pendingMutex;
-    QTimer m_batchTimer;
-    quint64 m_dropCount = 0;
 
     TSharkParserWorker* m_worker;
     QThread* m_workerThread;
