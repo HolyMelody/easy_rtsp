@@ -1091,6 +1091,66 @@ cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug -
 
 ---
 
+### 14.9 本轮执行记录：播放卡顿与 Debug 稳定性优化（2026-05-14）
+
+本轮按“小步编译、适时 git”执行，只处理长时间运行后视频解码/显示卡顿和日志刷屏问题，不扩展 AI 或音频功能。
+
+#### 14.9.1 已执行代码调整
+
+1. **视频输出限速到显示节奏**
+   - `RTSPPlayerController::readLoop()` 仍持续解码和统计，但 RGB 转换/Qt 帧回调最多约 15 FPS。
+   - 避免 2560x1440 HEVC 每帧都做 RGB24 转换、跨线程拷贝、QImage 拷贝和 QLabel 缩放。
+
+2. **复用 RGB buffer**
+   - 原逻辑每个显示帧 `av_malloc` / `av_free` 一次。
+   - 现改为按需扩容复用，降低长时间播放的堆分配抖动和碎片压力。
+
+3. **降低 `sws_scale` 成本**
+   - 实时显示路径从 `SWS_BICUBIC` 改为 `SWS_FAST_BILINEAR`。
+   - 这是显示预览路径，不改变诊断统计口径。
+
+4. **UI 只在新帧或尺寸变化时重绘**
+   - `VideoRenderWidget` 增加 dirty 标记。
+   - Timer 可以高频检查，但无新帧时不再重复 `QPixmap::fromImage()` 和 `scaled()`。
+
+5. **Probe 高频日志采样**
+   - `ProbeClient` 对 `FrameHeader` / `QDataStream` 接收日志改为前 5 条 + 每 500 条采样。
+   - 避免每包 `qDebug()` 写入 `rtsp_analyzer.log`，减少磁盘 I/O、log tailer 压力和 UI 抖动。
+
+6. **Qt Debug 日志降低同步 flush**
+   - `customMessageHandler()` 对 debug 日志改为每 100 条 flush，一般 warning/error 仍立即 flush。
+   - 避免高频 debug 日志把 UI 和分析线程拖慢。
+
+#### 14.9.2 编译与启动验证
+
+验证命令：
+
+```powershell
+cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug --target RTSPAnalyzer
+```
+
+结果：
+
+- Debug 构建通过。
+- 中间出现一次 Windows `min/max` 宏与 `std::min/std::max` 冲突，已修复为 Windows 安全写法。
+- `pwsh.exe` 未找到、`VCINSTALLDIR is not set`、OpenSSL backend 跳过仍是当前环境部署警告，不阻断 exe 生成。
+- 启动烟测通过：`MainWindowHandle != 0`、`MainWindowTitle = RTSP Protocol Analyzer`、`Responding = True`。
+
+#### 14.9.3 发现并规避的问题
+
+- 编译前存在一个不响应的 `RTSPAnalyzer.exe`，会导致 PDB/EXE 锁和编译超时。
+- 日志显示运行期间 `ProbeClient` 高频输出包头日志，这是长期卡顿和日志膨胀的重要诱因。
+- 后续性能优化应继续优先处理“高频路径少做事”：包级 UI 刷新、日志、图表刷新、AI Context 预览都必须 bounded。
+
+#### 14.9.4 下一步建议
+
+1. 增加播放统计面板里的 dropped-display-frame 计数，区分“解码帧”和“显示帧”。
+2. 对 Deep Diagnosis / Probe 包表做更严格的批量刷新和可见页懒刷新。
+3. 长流压测时记录 10 分钟以上的 CPU、内存、日志增长和 UI 响应状态。
+4. 不在 Debug 长流压测时开启全部可选 Tab；默认继续只保留 Dashboard / Assessment。
+
+---
+
 ## 9. 最终判断
 
 `08-vall-video.md` 是长期能力池，不是近期执行清单。`07-AI-Analysis-Tab-RAG-Architecture-Proposal.md` 的方向正确，但必须先落到“结构化上下文”和“证据可溯源”上。当前项目最需要的不是堆新功能，而是把已有诊断能力变成稳定、可导出、可复用、可解释的事实层。
