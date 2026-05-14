@@ -174,6 +174,16 @@ int main(int argc, char* argv[])
         analysisPage.showNormal();
         analysisPage.raise();
         analysisPage.activateWindow();
+        analysisPage.setWindowFlag(Qt::WindowStaysOnTopHint, true);
+        analysisPage.show();
+        analysisPage.raise();
+        analysisPage.activateWindow();
+        QTimer::singleShot(300, [&analysisPage]() {
+            analysisPage.setWindowFlag(Qt::WindowStaysOnTopHint, false);
+            analysisPage.show();
+            analysisPage.raise();
+            analysisPage.activateWindow();
+        });
         qDebug() << "[Main] Window visible:" << analysisPage.isVisible()
                  << "winId:" << analysisPage.winId()
                  << "geometry:" << analysisPage.frameGeometry();
