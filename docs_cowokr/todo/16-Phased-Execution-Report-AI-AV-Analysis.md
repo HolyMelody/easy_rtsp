@@ -1151,6 +1151,62 @@ cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug -
 
 ---
 
+### 14.10 本轮执行记录：AI Context 运行时、Chat 验证与模型发现（2026-05-14）
+
+本轮继续按“小步编译”推进 AI Analysis 的可用性问题，重点处理 `/models` 通过但 `/chat/completions` 401 的误判、AI Context 可读性、运行时信息和模型选择体验。
+
+#### 14.10.1 已执行代码调整
+
+1. **模型输入控件升级**
+   - 将 `m_aiModelInput` 文本框替换为可编辑 `QComboBox`。
+   - 保留手动输入特殊模型 ID 的能力。
+   - 在模型下拉旁新增 `Refresh` 按钮，用当前 Base URL/API Key 请求 OpenAI-compatible `/v1/models`。
+   - 解析 `data[].id` 并填充模型列表，当前手动输入值不会被丢失。
+
+2. **配置联动**
+   - Provider 配置保存当前选中模型。
+   - 同步保存已发现模型列表 `models`。
+   - 切换 Provider 或下次启动加载配置时，自动恢复模型下拉内容和当前模型。
+
+3. **连接验证修正**
+   - `Test Connection` 不再把 `/models` HTTP 200 当作最终成功。
+   - 现在 `/models` 结果只作为诊断信息，随后必须执行最小 `/chat/completions` ping。
+   - 当 `/models` 成功但 chat 失败时，UI 会明确提示 chat endpoint failed，避免 Run Analysis 时才暴露 401。
+
+4. **AI Context 预览**
+   - 将 `Evidence Snapshot` 重命名为 `AI Context`。
+   - 侧栏预览改为人类可读摘要，包含 Session、Data Sources、Key Evidence、Limitations。
+   - `Copy Context` / `Export Context` 仍使用完整 bounded JSON。
+
+5. **运行时与事件时间线**
+   - 顶部指标增加 `Runtime`，显示当前 RTSP 会话运行时长。
+   - AI Context 增加 active URL、running 状态、started_at、elapsed 时间。
+   - 增加 bounded event timeline，记录 session start/stop、SDP parsed、connection status、anomaly、AI request/response/failure。
+   - 高频 info 事件做 10 秒节流，事件总量限制为 200 条。
+
+#### 14.10.2 编译验证
+
+验证命令：
+
+```powershell
+cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug --target RTSPAnalyzer -- /m:1
+```
+
+验证结果：
+
+- Debug 构建通过。
+- 仍存在当前环境既有警告：`pwsh.exe` 未找到、`VCINSTALLDIR is not set`、OpenSSL backend 跳过、部分 PDB 警告。
+- 这些警告不阻断 `RTSPAnalyzer.exe` 生成。
+
+#### 14.10.3 后续建议
+
+1. 将模型刷新按钮进一步替换为标准 reload icon，仅保留 tooltip，减少文字占位。
+2. 增加模型刷新成功后的自动保存提示，避免用户忘记点击 Save。
+3. 对 `/models` 返回的 owner/capability 字段做可选展示，区分 chat model、embedding model 和 rerank model。
+4. 增加真实 Provider 的 UI 级回归验证：models 200 + chat 401、models 404 + chat 200、models 200 + chat 200 三种路径。
+
+---
+
 ## 9. 最终判断
 
 `08-vall-video.md` 是长期能力池，不是近期执行清单。`07-AI-Analysis-Tab-RAG-Architecture-Proposal.md` 的方向正确，但必须先落到“结构化上下文”和“证据可溯源”上。当前项目最需要的不是堆新功能，而是把已有诊断能力变成稳定、可导出、可复用、可解释的事实层。
