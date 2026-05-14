@@ -108,6 +108,7 @@ private slots:
     void onAiSaveConfig();
     void onAiDeleteConfig();
     void onAiProviderSelectionChanged(int index);
+    void onAiTestConnection();
     void onAiExportContext();
     void onAiCopyContext();
     void onRtspHistorySelected(int index);
@@ -254,6 +255,7 @@ private:
     QPushButton* m_rtspHistoryClearBtn = nullptr;
     QPushButton* m_aiSaveConfigBtn = nullptr;
     QPushButton* m_aiDeleteConfigBtn = nullptr;
+    QPushButton* m_aiTestConnectionBtn = nullptr;
     QPushButton* m_aiExportContextBtn = nullptr;
     QPushButton* m_aiCopyContextBtn = nullptr;
     QPushButton* m_aiRunBtn = nullptr;

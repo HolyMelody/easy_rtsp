@@ -315,10 +315,13 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     auto* configActions = new QHBoxLayout();
     m_aiSaveConfigBtn = new QPushButton("Save", configGroup);
     m_aiDeleteConfigBtn = new QPushButton("Delete", configGroup);
+    m_aiTestConnectionBtn = new QPushButton("Test Connection", configGroup);
     connect(m_aiSaveConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiSaveConfig);
     connect(m_aiDeleteConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiDeleteConfig);
+    connect(m_aiTestConnectionBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiTestConnection);
     configActions->addWidget(m_aiSaveConfigBtn);
     configActions->addWidget(m_aiDeleteConfigBtn);
+    configActions->addWidget(m_aiTestConnectionBtn);
     configActions->addStretch();
     configLayout->addLayout(configActions, 5, 1, 1, 3);
     topRow->addWidget(configGroup, 1);

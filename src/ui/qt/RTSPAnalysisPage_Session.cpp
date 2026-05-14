@@ -7,7 +7,12 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QClipboard>
+#include <QElapsedTimer>
 #include <QGuiApplication>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QTimer>
 
 #include "infrastructure/EnvironmentChecker.h"
 #include "infrastructure/settings/AiProviderSettingsStore.h"
@@ -296,6 +301,97 @@ void RTSPAnalysisPage::onAiDeleteConfig()
     m_aiProviderConfigs.removeAt(m_activeAiProviderIndex);
     saveAiProviderConfigs();
     rebuildAiProviderSelector();
+}
+
+void RTSPAnalysisPage::onAiTestConnection()
+{
+    const QString baseUrlText = m_aiBaseUrlInput ? m_aiBaseUrlInput->text().trimmed() : QString();
+    const QString apiKey = m_aiApiKeyInput ? m_aiApiKeyInput->text() : QString();
+    const int timeoutMs = m_aiTimeoutInput ? qMax(1000, m_aiTimeoutInput->text().toInt()) : 15000;
+
+    QUrl baseUrl(baseUrlText);
+    if (!baseUrl.isValid() || baseUrl.scheme().isEmpty() || baseUrl.host().isEmpty()) {
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText("AI connection test failed: invalid Base URL");
+        }
+        if (m_aiResultView) {
+            m_aiResultView->setPlainText("Connection test failed: Base URL must include scheme and host, for example https://api.example.com/v1");
+        }
+        return;
+    }
+
+    QString path = baseUrl.path();
+    if (path.endsWith('/')) {
+        path.chop(1);
+    }
+    if (!path.endsWith("/models")) {
+        path += "/models";
+    }
+    baseUrl.setPath(path);
+    baseUrl.setQuery(QString());
+    baseUrl.setFragment(QString());
+
+    if (m_aiTestConnectionBtn) {
+        m_aiTestConnectionBtn->setEnabled(false);
+        m_aiTestConnectionBtn->setText("Testing...");
+    }
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText("Testing AI provider connection...");
+    }
+
+    auto* manager = new QNetworkAccessManager(this);
+    auto* elapsed = new QElapsedTimer();
+    elapsed->start();
+
+    QNetworkRequest request(baseUrl);
+    request.setHeader(QNetworkRequest::UserAgentHeader, "RTSPAnalyzer-AI-Connection-Test/1.0");
+    if (!apiKey.trimmed().isEmpty()) {
+        request.setRawHeader("Authorization", QString("Bearer %1").arg(apiKey.trimmed()).toUtf8());
+    }
+
+    QNetworkReply* reply = manager->get(request);
+    auto* timeout = new QTimer(reply);
+    timeout->setSingleShot(true);
+    connect(timeout, &QTimer::timeout, reply, [reply]() {
+        reply->abort();
+    });
+    timeout->start(timeoutMs);
+
+    connect(reply, &QNetworkReply::finished, this, [this, manager, reply, elapsed]() {
+        const qint64 ms = elapsed ? elapsed->elapsed() : -1;
+        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QString reason = reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
+        const QString errorText = reply->error() == QNetworkReply::NoError ? QString() : reply->errorString();
+
+        QString summary;
+        if (reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300) {
+            summary = QString("AI connection OK: HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
+        } else if (httpStatus > 0) {
+            summary = QString("AI connection failed: HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms);
+        } else {
+            summary = QString("AI connection failed: %1 in %2 ms").arg(errorText).arg(ms);
+        }
+
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText(summary);
+        }
+        if (m_aiResultView) {
+            QString detail = summary;
+            detail += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
+            if (!errorText.isEmpty()) {
+                detail += QString("\nNetwork error: %1").arg(errorText);
+            }
+            m_aiResultView->setPlainText(detail);
+        }
+        if (m_aiTestConnectionBtn) {
+            m_aiTestConnectionBtn->setEnabled(true);
+            m_aiTestConnectionBtn->setText("Test Connection");
+        }
+
+        delete elapsed;
+        reply->deleteLater();
+        manager->deleteLater();
+    });
 }
 
 QString RTSPAnalysisPage::redactRtspUrl(const QString& url) const
