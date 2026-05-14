@@ -379,6 +379,7 @@ private:
     QVariantList m_aiContextEvents;
     QMap<QString, qint64> m_lastAiContextEventByTypeMs;
     bool m_aiContextDirty = true;
+    qint64 m_lastAiContextPreviewRefreshMs = 0;
     int m_activeAiProviderIndex = -1;
 
     // GOP Metrics

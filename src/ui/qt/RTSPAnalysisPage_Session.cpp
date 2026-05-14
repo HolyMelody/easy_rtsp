@@ -1382,6 +1382,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
 
     QStringList lines;
     lines << "AI Context";
+    lines << "Preview: condensed summary. Send, Copy Context, and Export Context use the complete bounded JSON.";
     lines << "";
     lines << "Session";
     lines << QString("RTSP: %1").arg(session.value("active_url").toString().isEmpty()
@@ -1477,8 +1478,20 @@ void RTSPAnalysisPage::refreshAiContextPreview(bool force)
     if (!force && m_analysisTabs && m_analysisTabs->currentWidget() != m_aiAnalysisWidget) {
         return;
     }
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (!force && m_lastAiContextPreviewRefreshMs > 0 && nowMs - m_lastAiContextPreviewRefreshMs < 5000) {
+        return;
+    }
+    if (!force) {
+        if (auto* bar = m_aiContextPreview->verticalScrollBar()) {
+            if (bar->maximum() > 0 && bar->value() < bar->maximum()) {
+                return;
+            }
+        }
+    }
     const QJsonObject context = buildAiContextSnapshot(false);
     m_aiContextPreview->setPlainText(buildAiContextPreviewText(context));
+    m_lastAiContextPreviewRefreshMs = nowMs;
     m_aiContextDirty = false;
 }
 
