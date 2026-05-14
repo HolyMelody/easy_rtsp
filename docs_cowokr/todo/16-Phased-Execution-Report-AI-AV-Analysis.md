@@ -991,6 +991,104 @@ cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug -
    - 控件坐标落在所属 GroupBox 内。
 4. 提交前必须关闭 `RTSPAnalyzer.exe`，避免 PDB 锁导致下一次构建失败。
 
+### 14.8 AI Analysis 可用闭环与 UI 美化记录（2026-05-14）
+
+本轮在前述启动稳定和低负载约束下，继续推进 AI Analysis 的实际可用闭环与界面重排。
+
+#### 14.8.1 已完成能力
+
+1. **Provider 连通性测试**
+   - 新增 `Test Connection`。
+   - Base URL 按 OpenAI-compatible 规则规范化到 `/v1`。
+   - 优先测试 `/v1/models`。
+   - 当 `/v1/models` 返回 `404/405` 时，fallback 到 `/v1/chat/completions` 做最小 ping。
+   - 解决 `https://vip-sg.freemodel.dev/models` 返回 404 但 CC Switch 可用的问题。
+
+2. **AI 诊断请求执行**
+   - `Run Offline Prompt` 已改为 `Run Analysis`。
+   - 使用 `/v1/chat/completions` 发送诊断上下文和用户问题。
+   - 请求异步执行，不阻塞 UI。
+   - 分析请求最小超时提高到 60000 ms，避免 15 秒本地 abort 导致 `Operation canceled`。
+   - 增加 `max_tokens = 900`，避免响应无限变长。
+
+3. **AI 答案复制**
+   - 新增 `Copy Answer`。
+   - 复制 `AI Result` 当前内容到剪贴板。
+   - 空结果时给出状态提示。
+
+4. **AI 页面美化**
+   - 按 `17-ai_analysis_ui_plan.md` 的主侧栏方案重排。
+   - 左侧 Sidebar：`Evidence Snapshot`、`Provider Configuration`。
+   - 右侧 Main Workspace：`AI Result` 作为主要阅读区，底部为浮动感输入区。
+   - 移除原先 2x2 GroupBox 堆叠感，改用 QFrame 卡片和轻量 QSS。
+   - 保持 Qt Widgets，不引入 QML。
+
+#### 14.8.2 当前 AI 可见数据范围结论
+
+当前 AI **不能获取全部视频数据、全部数据包、完整网络抓包和完整解码帧数据**。
+
+当前 `buildAiContextSnapshot(false)` 提供的是 bounded 诊断摘要，主要包含：
+
+- 目标 RTSP URL（敏感信息会脱敏）。
+- 当前状态文本。
+- QoS 样本数量。
+- GOP 样本数量。
+- 最近最多 20 条异常快照。
+- 最多 4000 字符的 signaling shadow excerpt。
+- 明确限制：音频只有 metadata，没有音频 decode/playback pipeline。
+
+因此，当前 AI 适合回答：
+
+- RTSP 信令是否正常。
+- SDP / codec / transport 配置是否可疑。
+- 当前摘要中的异常、QoS/GOP 概览。
+- 基于已有证据的下一步排查建议。
+
+当前 AI 不适合声称已经完整分析：
+
+- 全量 RTP packet。
+- 全量 video frame / NALU 时间线。
+- 完整网络抓包。
+- 完整 FFmpeg 解码日志。
+- 音频播放或音频解码质量。
+
+该限制是有意保留的：避免启动和请求路径过重，避免把大量包/帧数据直接塞进 LLM。后续如果要提升覆盖范围，应做“摘要聚合层”，而不是直接导出全量数据。
+
+#### 14.8.3 本轮提交
+
+RTSP-Analyzer 子仓库：
+
+- `369293b feat(ai-ui): add manual provider connection test`
+- `1834aac fix(ai-ui): align provider connection test with openai compatible paths`
+- `701cf2e feat(ai-ui): run chat completion analysis from diagnostic context`
+- `4d78445 fix(ai-ui): avoid premature analysis request timeout`
+- `bae90b2 feat(ai-ui): add copy answer action`
+- `aa1c10c refactor(ai-ui): restyle analysis tab as sidebar workspace`
+
+验证命令：
+
+```powershell
+cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug --target RTSPAnalyzer -- /m:1
+```
+
+验证结果：
+
+- Debug 构建通过。
+- `pwsh.exe` 未找到、`vcpkg.applocal.log` 路径、`VCINSTALLDIR is not set` 仍属于当前构建环境警告，不阻断 exe 生成。
+
+#### 14.8.4 后续建议
+
+下一阶段不应直接把“所有数据包/所有视频帧”塞给 AI，而应补一个 bounded context builder：
+
+1. `session_summary`：URL、状态、duration、codec、resolution、fps。
+2. `score_summary`：Assessment / Compliance / Transport / Codec 分数。
+3. `qos_summary`：最近窗口的 loss、jitter、bitrate、RTT、packet totals。
+4. `gop_summary`：最近 GOP 长度、IDR 数、稳定性。
+5. `signaling_summary`：方法序列、状态码、关键 header、失败点。
+6. `sdp_summary`：video/audio media、payload type、control URL、warnings。
+7. `top_anomalies`：按严重度排序的 bounded 异常。
+8. `limitations`：清楚声明未包含全量 packet/frame/audio decode。
+
 ---
 
 ## 9. 最终判断
