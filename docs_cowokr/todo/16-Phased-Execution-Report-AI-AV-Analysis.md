@@ -1207,6 +1207,24 @@ cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug -
 
 ---
 
+### 14.11 本轮执行记录：AI Context 预览滚动保护（2026-05-14）
+
+用户反馈 AI Context 自动刷新会抢占滚轮，导致无法下拉查看其它内容；同时摘要预览看起来比之前 JSON 少，容易误以为发送给 AI 的数据也变少。
+
+已调整：
+
+1. AI Context 自动预览刷新最多 5 秒一次。
+2. 当用户把 AI Context 滚动条拉离底部时，自动刷新会跳过，不再 `setPlainText()` 重置滚动位置。
+3. AI Context 预览顶部增加说明：侧栏是 condensed summary，Send / Copy Context / Export Context 使用完整 bounded JSON。
+4. Debug 构建验证通过。
+
+结论：
+
+- 侧栏显示变少是预览摘要化，不是发送给 AI 的完整上下文变少。
+- `HTTP 401 Unauthorized - Invalid token` 是服务商 chat endpoint 鉴权失败，说明当前 API key 或模型权限对 `/v1/chat/completions` 不可用；这与本地是否构建出 AI Context 是两件事。
+
+---
+
 ## 9. 最终判断
 
 `08-vall-video.md` 是长期能力池，不是近期执行清单。`07-AI-Analysis-Tab-RAG-Architecture-Proposal.md` 的方向正确，但必须先落到“结构化上下文”和“证据可溯源”上。当前项目最需要的不是堆新功能，而是把已有诊断能力变成稳定、可导出、可复用、可解释的事实层。
