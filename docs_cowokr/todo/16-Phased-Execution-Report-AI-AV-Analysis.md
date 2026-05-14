@@ -1279,6 +1279,34 @@ cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug -
 
 ---
 
+### 14.14 本轮执行记录：顶部公共指标与遮盖修复（2026-05-14）
+
+用户反馈 `Loss / Bitrate / Jitter` 仍应与 `Runtime` 放在同一公共区域，同时顶部部分内容存在遮盖，四个数据的样式需要统一。
+
+已调整：
+
+1. 顶部公共指标恢复为同一组 pill：
+   - `Runtime`
+   - `Loss`
+   - `Bitrate`
+   - `Jitter`
+2. 四个指标统一宽度、内边距、左右对齐方式和 value 区域宽度。
+3. `Recent` 历史下拉和 `Capture NIC` 下拉增加最大宽度，避免挤压右侧按钮和状态。
+4. `Live Status` badge 增加可用宽度，降低状态文本被截断/遮盖的概率。
+
+验证：
+
+```powershell
+cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug --target RTSPAnalyzer -- /m:1
+```
+
+结果：
+
+- Debug 构建通过。
+- 仍有既有部署警告：`pwsh.exe` 未找到、`VCINSTALLDIR is not set`、OpenSSL backend 跳过、PDB 警告；不阻断 exe 生成。
+
+---
+
 ## 9. 最终判断
 
 `08-vall-video.md` 是长期能力池，不是近期执行清单。`07-AI-Analysis-Tab-RAG-Architecture-Proposal.md` 的方向正确，但必须先落到“结构化上下文”和“证据可溯源”上。当前项目最需要的不是堆新功能，而是把已有诊断能力变成稳定、可导出、可复用、可解释的事实层。
