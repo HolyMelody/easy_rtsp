@@ -307,6 +307,7 @@ void RTSPAnalysisPage::onAiTestConnection()
 {
     const QString baseUrlText = m_aiBaseUrlInput ? m_aiBaseUrlInput->text().trimmed() : QString();
     const QString apiKey = m_aiApiKeyInput ? m_aiApiKeyInput->text() : QString();
+    const QString model = m_aiModelInput ? m_aiModelInput->text().trimmed() : QString();
     const int timeoutMs = m_aiTimeoutInput ? qMax(1000, m_aiTimeoutInput->text().toInt()) : 15000;
 
     QUrl baseUrl(baseUrlText);
@@ -320,16 +321,118 @@ void RTSPAnalysisPage::onAiTestConnection()
         return;
     }
 
-    QString path = baseUrl.path();
-    if (path.endsWith('/')) {
-        path.chop(1);
+    auto normalizeV1Base = [](QUrl url) {
+        QString path = url.path();
+        if (path.endsWith('/')) {
+            path.chop(1);
+        }
+        if (!path.endsWith("/v1")) {
+            path += "/v1";
+        }
+        url.setPath(path);
+        url.setQuery(QString());
+        url.setFragment(QString());
+        return url;
+    };
+
+    auto appendEndpoint = [](QUrl url, const QString& endpoint) {
+        QString path = url.path();
+        if (path.endsWith('/')) {
+            path.chop(1);
+        }
+        url.setPath(path + endpoint);
+        return url;
+    };
+
+    const QUrl v1BaseUrl = normalizeV1Base(baseUrl);
+    const QUrl modelsUrl = appendEndpoint(v1BaseUrl, "/models");
+    const QUrl chatUrl = appendEndpoint(v1BaseUrl, "/chat/completions");
+
+    if (model.isEmpty()) {
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText("AI connection test failed: model is required for chat fallback");
+        }
+        if (m_aiResultView) {
+            m_aiResultView->setPlainText("Connection test needs a model name. Some providers do not expose /v1/models, so the fallback ping uses /v1/chat/completions.");
+        }
+        return;
     }
-    if (!path.endsWith("/models")) {
-        path += "/models";
-    }
-    baseUrl.setPath(path);
-    baseUrl.setQuery(QString());
-    baseUrl.setFragment(QString());
+
+    auto* manager = new QNetworkAccessManager(this);
+    auto makeRequest = [apiKey](const QUrl& url) {
+        QNetworkRequest request(url);
+        request.setHeader(QNetworkRequest::UserAgentHeader, "RTSPAnalyzer-AI-Connection-Test/1.0");
+        if (!apiKey.trimmed().isEmpty()) {
+            request.setRawHeader("Authorization", QString("Bearer %1").arg(apiKey.trimmed()).toUtf8());
+        }
+        return request;
+    };
+
+    auto finishTest = [this, manager](const QString& summary, const QString& detail) {
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText(summary);
+        }
+        if (m_aiResultView) {
+            m_aiResultView->setPlainText(detail);
+        }
+        if (m_aiTestConnectionBtn) {
+            m_aiTestConnectionBtn->setEnabled(true);
+            m_aiTestConnectionBtn->setText("Test Connection");
+        }
+        manager->deleteLater();
+    };
+
+    auto startTimeout = [timeoutMs](QNetworkReply* reply) {
+        auto* timeout = new QTimer(reply);
+        timeout->setSingleShot(true);
+        QObject::connect(timeout, &QTimer::timeout, reply, [reply]() {
+            reply->abort();
+        });
+        timeout->start(timeoutMs);
+    };
+
+    auto runChatFallback = [=]() {
+        QNetworkRequest request = makeRequest(chatUrl);
+        request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+
+        QJsonObject message;
+        message["role"] = "user";
+        message["content"] = "ping";
+        QJsonObject body;
+        body["model"] = model;
+        body["messages"] = QJsonArray{message};
+        body["max_tokens"] = 1;
+        body["temperature"] = 0;
+
+        auto* elapsed = new QElapsedTimer();
+        elapsed->start();
+        QNetworkReply* reply = manager->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+        startTimeout(reply);
+        connect(reply, &QNetworkReply::finished, this, [=]() {
+            const qint64 ms = elapsed->elapsed();
+            const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const QString reason = reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
+            const QString errorText = reply->error() == QNetworkReply::NoError ? QString() : reply->errorString();
+            const bool ok = reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300;
+
+            const QString summary = ok
+                ? QString("AI connection OK: chat ping HTTP %1 in %2 ms").arg(httpStatus).arg(ms)
+                : (httpStatus > 0
+                    ? QString("AI connection failed: chat ping HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms)
+                    : QString("AI connection failed: %1 in %2 ms").arg(errorText).arg(ms));
+
+            QString detail = summary;
+            detail += QString("\nModels endpoint was unavailable; fallback used chat completions.");
+            detail += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
+            detail += QString("\nModel: %1").arg(model);
+            if (!errorText.isEmpty()) {
+                detail += QString("\nNetwork error: %1").arg(errorText);
+            }
+            finishTest(summary, detail);
+            delete elapsed;
+            reply->deleteLater();
+        });
+    };
 
     if (m_aiTestConnectionBtn) {
         m_aiTestConnectionBtn->setEnabled(false);
@@ -339,58 +442,43 @@ void RTSPAnalysisPage::onAiTestConnection()
         m_aiStatusLabel->setText("Testing AI provider connection...");
     }
 
-    auto* manager = new QNetworkAccessManager(this);
     auto* elapsed = new QElapsedTimer();
     elapsed->start();
 
-    QNetworkRequest request(baseUrl);
-    request.setHeader(QNetworkRequest::UserAgentHeader, "RTSPAnalyzer-AI-Connection-Test/1.0");
-    if (!apiKey.trimmed().isEmpty()) {
-        request.setRawHeader("Authorization", QString("Bearer %1").arg(apiKey.trimmed()).toUtf8());
-    }
+    QNetworkReply* reply = manager->get(makeRequest(modelsUrl));
+    startTimeout(reply);
 
-    QNetworkReply* reply = manager->get(request);
-    auto* timeout = new QTimer(reply);
-    timeout->setSingleShot(true);
-    connect(timeout, &QTimer::timeout, reply, [reply]() {
-        reply->abort();
-    });
-    timeout->start(timeoutMs);
-
-    connect(reply, &QNetworkReply::finished, this, [this, manager, reply, elapsed]() {
+    connect(reply, &QNetworkReply::finished, this, [=]() {
         const qint64 ms = elapsed ? elapsed->elapsed() : -1;
         const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QString reason = reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
         const QString errorText = reply->error() == QNetworkReply::NoError ? QString() : reply->errorString();
 
-        QString summary;
         if (reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300) {
-            summary = QString("AI connection OK: HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
-        } else if (httpStatus > 0) {
-            summary = QString("AI connection failed: HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms);
-        } else {
-            summary = QString("AI connection failed: %1 in %2 ms").arg(errorText).arg(ms);
-        }
-
-        if (m_aiStatusLabel) {
-            m_aiStatusLabel->setText(summary);
-        }
-        if (m_aiResultView) {
+            const QString summary = QString("AI connection OK: models HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
             QString detail = summary;
             detail += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
+            finishTest(summary, detail);
+        } else if (httpStatus == 404 || httpStatus == 405) {
+            reply->deleteLater();
+            delete elapsed;
+            runChatFallback();
+            return;
+        } else {
+            const QString summary = httpStatus > 0
+                ? QString("AI connection failed: models HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms)
+                : QString("AI connection failed: %1 in %2 ms").arg(errorText).arg(ms);
+            QString detail = summary;
+            detail += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
+            detail += "\nHint: For OpenAI-compatible providers, Base URL should usually be the host or /v1 prefix.";
             if (!errorText.isEmpty()) {
                 detail += QString("\nNetwork error: %1").arg(errorText);
             }
-            m_aiResultView->setPlainText(detail);
-        }
-        if (m_aiTestConnectionBtn) {
-            m_aiTestConnectionBtn->setEnabled(true);
-            m_aiTestConnectionBtn->setText("Test Connection");
+            finishTest(summary, detail);
         }
 
         delete elapsed;
         reply->deleteLater();
-        manager->deleteLater();
     });
 }
 

@@ -323,7 +323,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     configActions->addWidget(m_aiDeleteConfigBtn);
     configActions->addWidget(m_aiTestConnectionBtn);
     configActions->addStretch();
-    configLayout->addLayout(configActions, 5, 1, 1, 3);
+    configLayout->addLayout(configActions, 5, 0, 1, 4);
     topRow->addWidget(configGroup, 1);
 
     auto* taskGroup = new QGroupBox("Diagnosis Request", page);
