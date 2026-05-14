@@ -488,7 +488,8 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     const QString apiKey = m_aiApiKeyInput ? m_aiApiKeyInput->text().trimmed() : QString();
     const QString model = m_aiModelInput ? m_aiModelInput->text().trimmed() : QString();
     const QString question = m_aiQuestionInput ? m_aiQuestionInput->toPlainText().trimmed() : QString();
-    const int timeoutMs = m_aiTimeoutInput ? qMax(1000, m_aiTimeoutInput->text().toInt()) : 15000;
+    const int configuredTimeoutMs = m_aiTimeoutInput ? m_aiTimeoutInput->text().toInt() : 15000;
+    const int timeoutMs = qMax(60000, configuredTimeoutMs);
     const double temperature = m_aiTemperatureInput ? m_aiTemperatureInput->text().toDouble() : 0.2;
 
     QUrl baseUrl(baseUrlText);
@@ -547,6 +548,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     body["model"] = model;
     body["messages"] = QJsonArray{systemMessage, userMessage};
     body["temperature"] = temperature;
+    body["max_tokens"] = 900;
 
     QNetworkRequest request(baseUrl);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
@@ -570,8 +572,10 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     QNetworkReply* reply = manager->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
 
     auto* timeout = new QTimer(reply);
+    auto* timedOut = new bool(false);
     timeout->setSingleShot(true);
-    connect(timeout, &QTimer::timeout, reply, [reply]() {
+    connect(timeout, &QTimer::timeout, reply, [reply, timedOut]() {
+        *timedOut = true;
         reply->abort();
     });
     timeout->start(timeoutMs);
@@ -596,11 +600,18 @@ void RTSPAnalysisPage::onAiRunAnalysis()
             }
             summary = QString("AI analysis complete: HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
         } else {
-            summary = httpStatus > 0
-                ? QString("AI analysis failed: HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms)
-                : QString("AI analysis failed: %1 in %2 ms").arg(errorText).arg(ms);
+            if (*timedOut) {
+                summary = QString("AI analysis timed out after %1 ms").arg(timeoutMs);
+            } else {
+                summary = httpStatus > 0
+                    ? QString("AI analysis failed: HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms)
+                    : QString("AI analysis failed: %1 in %2 ms").arg(errorText).arg(ms);
+            }
             resultText = summary;
             resultText += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
+            if (*timedOut) {
+                resultText += "\nHint: the provider accepted the request path before, but this analysis response exceeded the local timeout. Try again or increase Timeout above 60000 ms for slower models.";
+            }
             if (!errorText.isEmpty()) {
                 resultText += QString("\nNetwork error: %1").arg(errorText);
             }
@@ -621,6 +632,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
         }
 
         delete elapsed;
+        delete timedOut;
         reply->deleteLater();
         manager->deleteLater();
     });
