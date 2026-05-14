@@ -12,6 +12,8 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QScrollBar>
+#include <QTextStream>
 #include <QTreeWidgetItem>
 #include <QTimer>
 
@@ -107,6 +109,47 @@ void collectTreeLines(QTreeWidgetItem* item, int depth, QStringList& lines, int 
     for (int i = 0; i < item->childCount() && lines.size() < maxLines; ++i) {
         collectTreeLines(item->child(i), depth + 1, lines, maxLines);
     }
+}
+
+QVariantMap chatMessage(const QString& role, const QString& content)
+{
+    QVariantMap message;
+    message["role"] = role;
+    message["content"] = content;
+    message["timestamp"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+    return message;
+}
+
+QString chatRoleLabel(const QString& role)
+{
+    if (role == "user") {
+        return "You";
+    }
+    if (role == "assistant") {
+        return "AI";
+    }
+    return "System";
+}
+
+QString chatBubbleHtml(const QVariantMap& message)
+{
+    const QString role = message.value("role").toString();
+    const QString content = message.value("content").toString().toHtmlEscaped().replace("\n", "<br>");
+    const QString timestamp = message.value("timestamp").toString().toHtmlEscaped();
+    const QString align = role == "user" ? "right" : "left";
+    const QString bubbleBg = role == "user" ? "#E8F2FF" : (role == "assistant" ? "#F9FAFB" : "#FFF7ED");
+    const QString border = role == "user" ? "#BBD7FF" : (role == "assistant" ? "#E5E7EB" : "#FED7AA");
+    const QString labelColor = role == "user" ? "#0F6CBD" : (role == "assistant" ? "#374151" : "#9A3412");
+    const QString width = role == "system" ? "92%" : "76%";
+
+    return QString(
+        "<div style='margin:10px 0;text-align:%1;'>"
+        "<div style='display:inline-block;max-width:%2;text-align:left;'>"
+        "<div style='font-size:11px;color:%3;font-weight:600;margin:0 6px 4px 6px;'>%4 <span style='color:#9CA3AF;font-weight:400;'>%5</span></div>"
+        "<div style='background:%6;border:1px solid %7;border-radius:10px;padding:10px 12px;line-height:1.45;color:#111827;'>%8</div>"
+        "</div>"
+        "</div>")
+        .arg(align, width, labelColor, chatRoleLabel(role).toHtmlEscaped(), timestamp, bubbleBg, border, content);
 }
 
 } // namespace
@@ -309,6 +352,84 @@ void RTSPAnalysisPage::saveAiProviderConfigs()
     AiProviderSettingsStore::save(m_aiProviderConfigs);
 }
 
+void RTSPAnalysisPage::loadAiChatHistory()
+{
+    QSettings settings("NCCS", "RTSPAnalyzer");
+    const QByteArray raw = settings.value("ai/chat_history_json").toByteArray();
+    m_aiChatMessages.clear();
+    if (raw.isEmpty()) {
+        return;
+    }
+
+    const QJsonDocument doc = QJsonDocument::fromJson(raw);
+    if (!doc.isArray()) {
+        return;
+    }
+    for (const QJsonValue& value : doc.array()) {
+        const QJsonObject obj = value.toObject();
+        const QString role = obj.value("role").toString();
+        const QString content = obj.value("content").toString();
+        if (role.isEmpty() || content.isEmpty()) {
+            continue;
+        }
+        QVariantMap message;
+        message["role"] = role;
+        message["content"] = content;
+        message["timestamp"] = obj.value("timestamp").toString();
+        m_aiChatMessages.push_back(message);
+    }
+}
+
+void RTSPAnalysisPage::saveAiChatHistory() const
+{
+    QJsonArray messages;
+    for (const QVariant& value : m_aiChatMessages) {
+        const QVariantMap message = value.toMap();
+        QJsonObject obj;
+        obj["role"] = message.value("role").toString();
+        obj["content"] = message.value("content").toString();
+        obj["timestamp"] = message.value("timestamp").toString();
+        messages.append(obj);
+    }
+
+    QSettings settings("NCCS", "RTSPAnalyzer");
+    settings.setValue("ai/chat_history_json", QJsonDocument(messages).toJson(QJsonDocument::Compact));
+}
+
+void RTSPAnalysisPage::appendAiChatMessage(const QString& role, const QString& content, bool persist)
+{
+    if (content.trimmed().isEmpty()) {
+        return;
+    }
+    m_aiChatMessages.push_back(chatMessage(role, content));
+    renderAiChatHistory();
+    if (persist) {
+        saveAiChatHistory();
+    }
+}
+
+void RTSPAnalysisPage::renderAiChatHistory()
+{
+    if (!m_aiResultView) {
+        return;
+    }
+
+    QString html;
+    html += "<html><body style='font-family:Segoe UI,Arial,sans-serif;background:#FFFFFF;margin:0;'>";
+    if (m_aiChatMessages.isEmpty()) {
+        html += "<div style='color:#6B7280;padding:18px;'>No chat history yet.</div>";
+    } else {
+        for (const QVariant& value : m_aiChatMessages) {
+            html += chatBubbleHtml(value.toMap());
+        }
+    }
+    html += "</body></html>";
+    m_aiResultView->setHtml(html);
+    if (auto* bar = m_aiResultView->verticalScrollBar()) {
+        bar->setValue(bar->maximum());
+    }
+}
+
 void RTSPAnalysisPage::rebuildAiProviderSelector()
 {
     if (!m_aiProviderCombo) {
@@ -406,9 +527,7 @@ void RTSPAnalysisPage::onAiTestConnection()
         if (m_aiStatusLabel) {
             m_aiStatusLabel->setText("AI connection test failed: invalid Base URL");
         }
-        if (m_aiResultView) {
-            m_aiResultView->setPlainText("Connection test failed: Base URL must include scheme and host, for example https://api.example.com/v1");
-        }
+        appendAiChatMessage("system", "Connection test failed: Base URL must include scheme and host, for example https://api.example.com/v1", false);
         return;
     }
 
@@ -443,9 +562,7 @@ void RTSPAnalysisPage::onAiTestConnection()
         if (m_aiStatusLabel) {
             m_aiStatusLabel->setText("AI connection test failed: model is required for chat fallback");
         }
-        if (m_aiResultView) {
-            m_aiResultView->setPlainText("Connection test needs a model name. Some providers do not expose /v1/models, so the fallback ping uses /v1/chat/completions.");
-        }
+        appendAiChatMessage("system", "Connection test needs a model name. Some providers do not expose /v1/models, so the fallback ping uses /v1/chat/completions.", false);
         return;
     }
 
@@ -463,9 +580,7 @@ void RTSPAnalysisPage::onAiTestConnection()
         if (m_aiStatusLabel) {
             m_aiStatusLabel->setText(summary);
         }
-        if (m_aiResultView) {
-            m_aiResultView->setPlainText(detail);
-        }
+        appendAiChatMessage("system", detail, false);
         if (m_aiTestConnectionBtn) {
             m_aiTestConnectionBtn->setEnabled(true);
             m_aiTestConnectionBtn->setText("Test Connection");
@@ -582,24 +697,28 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     const int configuredTimeoutMs = m_aiTimeoutInput ? m_aiTimeoutInput->text().toInt() : 15000;
     const int timeoutMs = qMax(60000, configuredTimeoutMs);
     const double temperature = m_aiTemperatureInput ? m_aiTemperatureInput->text().toDouble() : 0.2;
+    const QString displayQuestion = question.isEmpty()
+        ? QString("Analyze the current RTSP diagnostic context.")
+        : question;
+
+    appendAiChatMessage("user", displayQuestion);
+    if (m_aiQuestionInput) {
+        m_aiQuestionInput->clear();
+    }
 
     QUrl baseUrl(baseUrlText);
     if (!baseUrl.isValid() || baseUrl.scheme().isEmpty() || baseUrl.host().isEmpty()) {
         if (m_aiStatusLabel) {
             m_aiStatusLabel->setText("AI analysis failed: invalid Base URL");
         }
-        if (m_aiResultView) {
-            m_aiResultView->setPlainText("Base URL must include scheme and host, for example https://api.example.com/v1");
-        }
+        appendAiChatMessage("assistant", "Base URL must include scheme and host, for example https://api.example.com/v1");
         return;
     }
     if (apiKey.isEmpty() || model.isEmpty()) {
         if (m_aiStatusLabel) {
             m_aiStatusLabel->setText("AI analysis failed: API key and model are required");
         }
-        if (m_aiResultView) {
-            m_aiResultView->setPlainText("Please fill API Key and Model before running AI Analysis.");
-        }
+        appendAiChatMessage("assistant", "Please fill API Key and Model before running AI Analysis.");
         return;
     }
 
@@ -625,9 +744,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
         "You are an RTSP diagnostics assistant. Use only the supplied diagnostic context. "
         "Return concise sections: Conclusion, Evidence, Suggested Actions, Limitations.";
 
-    QString userContent = question.isEmpty()
-        ? QString("Analyze the current RTSP diagnostic context.")
-        : question;
+    QString userContent = displayQuestion;
     userContent += "\n\nDiagnostic context JSON:\n";
     userContent += QString::fromUtf8(contextDoc.toJson(QJsonDocument::Compact)).left(12000);
 
@@ -648,14 +765,13 @@ void RTSPAnalysisPage::onAiRunAnalysis()
 
     if (m_aiRunBtn) {
         m_aiRunBtn->setEnabled(false);
-        m_aiRunBtn->setText("Running...");
+        m_aiRunBtn->setText("Sending...");
     }
     if (m_aiStatusLabel) {
         m_aiStatusLabel->setText("Running AI analysis...");
     }
-    if (m_aiResultView) {
-        m_aiResultView->setPlainText("Waiting for AI response...");
-    }
+    appendAiChatMessage("assistant", "AI is thinking...", false);
+    const int thinkingMessageIndex = m_aiChatMessages.size() - 1;
 
     auto* manager = new QNetworkAccessManager(this);
     auto* elapsed = new QElapsedTimer();
@@ -714,12 +830,13 @@ void RTSPAnalysisPage::onAiRunAnalysis()
         if (m_aiStatusLabel) {
             m_aiStatusLabel->setText(summary);
         }
-        if (m_aiResultView) {
-            m_aiResultView->setPlainText(resultText);
+        if (thinkingMessageIndex >= 0 && thinkingMessageIndex < m_aiChatMessages.size()) {
+            m_aiChatMessages.removeAt(thinkingMessageIndex);
         }
+        appendAiChatMessage("assistant", resultText);
         if (m_aiRunBtn) {
             m_aiRunBtn->setEnabled(true);
-            m_aiRunBtn->setText("Run Analysis");
+            m_aiRunBtn->setText("Send");
         }
 
         delete elapsed;
@@ -1067,21 +1184,44 @@ void RTSPAnalysisPage::onAiCopyContext()
     QGuiApplication::clipboard()->setText(QString::fromUtf8(doc.toJson(QJsonDocument::Indented)));
 }
 
-void RTSPAnalysisPage::onAiCopyResult()
+void RTSPAnalysisPage::onAiExportChatHistory()
 {
-    if (!m_aiResultView) {
+    const QString filePath = QFileDialog::getSaveFileName(
+        this,
+        "Export Chat History",
+        QString("ai_chat_%1.html").arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss")),
+        "HTML Files (*.html);;Markdown Files (*.md);;Text Files (*.txt)");
+    if (filePath.isEmpty()) {
         return;
     }
-    const QString text = m_aiResultView->toPlainText();
-    if (text.trimmed().isEmpty()) {
+
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         if (m_aiStatusLabel) {
-            m_aiStatusLabel->setText("No AI answer to copy");
+            m_aiStatusLabel->setText("Failed to export chat history");
         }
         return;
     }
-    QGuiApplication::clipboard()->setText(text);
+
+    QTextStream out(&file);
+    if (filePath.endsWith(".html", Qt::CaseInsensitive)) {
+        out << "<html><body style='font-family:Segoe UI,Arial,sans-serif;'>\n";
+        for (const QVariant& value : m_aiChatMessages) {
+            out << chatBubbleHtml(value.toMap()) << "\n";
+        }
+        out << "</body></html>\n";
+    } else {
+        for (const QVariant& value : m_aiChatMessages) {
+            const QVariantMap message = value.toMap();
+            out << "## " << chatRoleLabel(message.value("role").toString())
+                << " - " << message.value("timestamp").toString() << "\n\n";
+            out << message.value("content").toString() << "\n\n";
+        }
+    }
+    file.close();
+
     if (m_aiStatusLabel) {
-        m_aiStatusLabel->setText("AI answer copied to clipboard");
+        m_aiStatusLabel->setText("Chat history exported");
     }
 }
 

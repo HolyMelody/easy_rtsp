@@ -16,6 +16,7 @@
 #include <QHeaderView>
 #include <QTreeWidget>
 #include <QTextEdit>
+#include <QTextBrowser>
 #include <QScrollArea>
 #include <QCheckBox>
 #include <QTimer>
@@ -112,7 +113,7 @@ private slots:
     void onAiRunAnalysis();
     void onAiExportContext();
     void onAiCopyContext();
-    void onAiCopyResult();
+    void onAiExportChatHistory();
     void onRtspHistorySelected(int index);
     void onRtspHistoryClearRequested();
 
@@ -186,6 +187,10 @@ private:
     void rebuildAiProviderSelector();
     QJsonObject buildAiContextSnapshot(bool includeSensitive) const;
     QString redactRtspUrl(const QString& url) const;
+    void loadAiChatHistory();
+    void saveAiChatHistory() const;
+    void appendAiChatMessage(const QString& role, const QString& content, bool persist = true);
+    void renderAiChatHistory();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -260,7 +265,7 @@ private:
     QPushButton* m_aiTestConnectionBtn = nullptr;
     QPushButton* m_aiExportContextBtn = nullptr;
     QPushButton* m_aiCopyContextBtn = nullptr;
-    QPushButton* m_aiCopyResultBtn = nullptr;
+    QPushButton* m_aiExportChatBtn = nullptr;
     QPushButton* m_aiRunBtn = nullptr;
 
     // Labels
@@ -310,7 +315,7 @@ private:
     QTextEdit* m_infoDetailView = nullptr;
     QTextEdit* m_aiQuestionInput = nullptr;
     QTextEdit* m_aiContextPreview = nullptr;
-    QTextEdit* m_aiResultView = nullptr;
+    QTextBrowser* m_aiResultView = nullptr;
     QLabel* m_aiStatusLabel = nullptr;
     QWidget* m_aiAnalysisWidget = nullptr;
     QComboBox* m_rtspHistoryCombo = nullptr;
@@ -358,6 +363,7 @@ private:
     PacketDetailPresenter* m_packetDetailPresenter = nullptr;
     QStringList m_rtspHistory;
     QVariantList m_aiProviderConfigs;
+    QVariantList m_aiChatMessages;
     int m_activeAiProviderIndex = -1;
 
     // GOP Metrics

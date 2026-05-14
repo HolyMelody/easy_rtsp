@@ -13,6 +13,12 @@ bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)
 {
     if (event->type() == QEvent::KeyPress) {
         QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
+        if (watched == m_aiQuestionInput
+            && (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)
+            && !(keyEvent->modifiers() & Qt::ShiftModifier)) {
+            onAiRunAnalysis();
+            return true;
+        }
         if (keyEvent->modifiers() & Qt::ControlModifier) {
             if (watched == m_packetTableView && keyEvent->key() == Qt::Key_C) {
                 QModelIndexList rows = m_packetTableView->selectionModel()->selectedRows();

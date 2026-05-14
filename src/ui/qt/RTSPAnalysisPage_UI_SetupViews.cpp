@@ -262,16 +262,19 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
         "QFrame#aiSidebarCard{background:#F9FAFB;border:1px solid #E5E7EB;border-radius:8px;}"
         "QLabel#aiCardTitle{font-size:14px;font-weight:600;color:#6B7280;}"
         "QFrame#aiResultPanel{background:#FFFFFF;border:1px solid #E5E7EB;border-radius:8px;}"
-        "QFrame#aiInputBar{background:#FFFFFF;border:1px solid #E5E7EB;border-radius:12px;}"
+        "QFrame#aiInputBar{background:#FFFFFF;border:1px solid #D1D5DB;border-radius:14px;}"
         "QLineEdit,QComboBox{border:1px solid #D1D5DB;border-radius:6px;padding:6px 10px;background:#FFFFFF;color:#111827;}"
         "QLineEdit:focus,QComboBox:focus{border:1px solid #0F6CBD;}"
         "QTextEdit#ChatInput{border:none;background:#FFFFFF;font-size:14px;color:#111827;}"
-        "QTextEdit#AiResult{border:none;background:#FFFFFF;font-size:14px;line-height:150%;color:#111827;}"
+        "QTextEdit#ChatInput:focus{border:none;}"
+        "QTextBrowser#AiChatHistory{border:none;background:#FFFFFF;font-size:14px;color:#111827;}"
         "QTextEdit#AiEvidence{border:1px solid #E5E7EB;border-radius:6px;background:#FFFFFF;font-family:Consolas,monospace;font-size:12px;color:#374151;}"
         "QPushButton{border:1px solid #D1D5DB;border-radius:6px;padding:6px 12px;background:#FFFFFF;color:#111827;}"
         "QPushButton:hover{background:#F3F4F6;}"
         "QPushButton#aiPrimaryButton{background:#0F6CBD;color:#FFFFFF;border:1px solid #0F6CBD;font-weight:600;}"
         "QPushButton#aiPrimaryButton:hover{background:#0B5CAD;}"
+        "QPushButton#aiSendButton{background:#0F6CBD;color:#FFFFFF;border:1px solid #0F6CBD;border-radius:18px;font-weight:700;min-width:38px;min-height:32px;padding:4px 10px;}"
+        "QPushButton#aiSendButton:hover{background:#0B5CAD;}"
     );
     auto* mainLayout = new QVBoxLayout(page);
     mainLayout->setContentsMargins(24, 18, 24, 24);
@@ -386,18 +389,18 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     resultLayout->setContentsMargins(18, 14, 18, 18);
     resultLayout->setSpacing(10);
     auto* resultHeader = new QHBoxLayout();
-    auto* resultTitle = new QLabel("AI Result", resultPanel);
+    auto* resultTitle = new QLabel("Chat History", resultPanel);
     resultTitle->setObjectName("aiCardTitle");
-    m_aiCopyResultBtn = new QPushButton("Copy Answer", resultPanel);
-    connect(m_aiCopyResultBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiCopyResult);
+    m_aiExportChatBtn = new QPushButton("Export Chat History", resultPanel);
+    connect(m_aiExportChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportChatHistory);
     resultHeader->addWidget(resultTitle);
     resultHeader->addStretch();
-    resultHeader->addWidget(m_aiCopyResultBtn);
+    resultHeader->addWidget(m_aiExportChatBtn);
     resultLayout->addLayout(resultHeader);
-    m_aiResultView = new QTextEdit(resultPanel);
-    m_aiResultView->setObjectName("AiResult");
+    m_aiResultView = new QTextBrowser(resultPanel);
+    m_aiResultView->setObjectName("AiChatHistory");
     m_aiResultView->setReadOnly(true);
-    m_aiResultView->setPlaceholderText("Online AI calls are disabled by default.");
+    m_aiResultView->setOpenExternalLinks(true);
     resultLayout->addWidget(m_aiResultView, 1);
     mainAreaLayout->addWidget(resultPanel, 1);
 
@@ -410,11 +413,12 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiQuestionInput->setObjectName("ChatInput");
     m_aiQuestionInput->setPlaceholderText("Ask about the current diagnostic session.");
     m_aiQuestionInput->setMaximumHeight(96);
+    m_aiQuestionInput->installEventFilter(this);
     inputLayout->addWidget(m_aiQuestionInput);
 
     auto* taskActions = new QHBoxLayout();
-    m_aiRunBtn = new QPushButton("Run Analysis", inputBar);
-    m_aiRunBtn->setObjectName("aiPrimaryButton");
+    m_aiRunBtn = new QPushButton("Send", inputBar);
+    m_aiRunBtn->setObjectName("aiSendButton");
     m_aiCopyContextBtn = new QPushButton("Copy Context", inputBar);
     m_aiExportContextBtn = new QPushButton("Export Context", inputBar);
     connect(m_aiRunBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiRunAnalysis);
@@ -432,6 +436,8 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
 
     scrollArea->setWidget(page);
     m_aiAnalysisWidget = scrollArea;
+    loadAiChatHistory();
+    renderAiChatHistory();
 }
 
 } // namespace nccs
