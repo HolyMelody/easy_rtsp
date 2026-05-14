@@ -1251,6 +1251,34 @@ cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug -
 
 ---
 
+### 14.13 本轮执行记录：全局沉浸模式与视频预览暂停优化（2026-05-14）
+
+用户确认沉浸模式更适合作为全局工作区能力，而不是只属于 AI Chat；同时要求沉浸时隐藏视频但继续保证诊断数据。
+
+已调整：
+
+1. 将 `Immersive` 从 AI Chat Header 移到顶部公共控制栏。
+2. 沉浸模式进入后只隐藏左侧视频区域，不再隐藏 AI Tab 内部的 AI Context、Provider Configuration 和 Chat History。
+3. 进入沉浸时自动切到 AI Analysis 页，退出时恢复左右分栏。
+4. 顶部公共指标区去掉重复的 `PPS / Bitrate / Loss / Jitter`，只保留跨页面必要的 `Runtime`。
+5. 视频隐藏时调用 `VideoRenderWidget::setPreviewSuspended(true)`：
+   - 停止视频预览刷新 timer。
+   - 跳过 UI 线程里的 `QImage.copy()`、`QPixmap::fromImage()` 和缩放显示。
+   - 不停止 RTSP 播放、解码、Probe、QoS、GOP/NALU、AI Context 数据采集。
+
+验证：
+
+```powershell
+cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug --target RTSPAnalyzer -- /m:1
+```
+
+结果：
+
+- Debug 构建通过。
+- 当前环境仍有既有部署警告：`pwsh.exe` 未找到、`VCINSTALLDIR is not set`、OpenSSL backend 跳过；不阻断 exe 生成。
+
+---
+
 ## 9. 最终判断
 
 `08-vall-video.md` 是长期能力池，不是近期执行清单。`07-AI-Analysis-Tab-RAG-Architecture-Proposal.md` 的方向正确，但必须先落到“结构化上下文”和“证据可溯源”上。当前项目最需要的不是堆新功能，而是把已有诊断能力变成稳定、可导出、可复用、可解释的事实层。
