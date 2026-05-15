@@ -68,6 +68,7 @@
 - [ ] docs 同步门禁可拦截
 - [ ] 每次 agent 执行都生成巡检与体积报告
 - [ ] 架构文档可用于下一个项目复用
+- [ ] 每个任务收口必须符合 `docs_cowokr/governance/ACCEPTANCE_GATE.md`
 
 ---
 

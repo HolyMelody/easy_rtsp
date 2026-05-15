@@ -83,6 +83,7 @@ Run this on every agent execution cycle before final commit/push:
 - [ ] CI gate configured and required.
 - [ ] Doc gardening report can be generated.
 - [ ] Per-run maintenance checks are executed before each push.
+- [ ] Task completion follows `docs_cowokr/governance/ACCEPTANCE_GATE.md`.
 
 ## Minimal Command Set (Windows)
 - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install_hooks.ps1`
