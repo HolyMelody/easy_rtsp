@@ -1,0 +1,37 @@
+﻿# Build and generated outputs
+build/
+**/build/
+
+# Visual Studio and CMake artifacts
+.vs/
+*.sln
+*.vcxproj*
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# Binaries and debug symbols
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.lib
+*.obj
+*.idb
+*.exp
+*.tlog
+*.recipe
+*.lastbuildstate
+
+# Logs and reports
+*.log
+rtsp_analysis_*.md
+rtsp_assessment_*.md
+
+# Capture and archives
+*.pcap
+*.vsix
+
+# Temp
+temp_*.txt

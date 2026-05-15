@@ -4,11 +4,13 @@ This file defines mandatory workflow for human and AI agents in this repository.
 
 ## Mandatory Pre-Commit Pipeline
 Any change touching code/build/protocol areas must run:
-1. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync_architecture.ps1`
-2. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_docs_sync.ps1`
+1. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_large_files.ps1`
+2. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync_architecture.ps1`
+3. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_docs_sync.ps1`
 
 ## Guard Rails
 - If `check_docs_sync.ps1` fails, do not commit/push.
+- If `check_large_files.ps1` fails, do not commit/push.
 - `docs_cowokr` is the active documentation root (SSOT).
 - `docs_cowokr/Architecture/file_manifest.json` must be kept in sync with source changes.
 

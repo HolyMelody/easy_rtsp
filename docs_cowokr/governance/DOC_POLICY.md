@@ -25,4 +25,5 @@ Traceability recommendation:
 
 ## Enforcement
 - Run `scripts/check_docs_sync.ps1` before commit.
+- Run `scripts/check_large_files.ps1` before commit.
 - Optional CI hook should run the same script.
