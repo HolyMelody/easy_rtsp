@@ -31,3 +31,13 @@
 ## Modify build/dependency
 - Frontend: `RTSP-Analyzer/CMakeLists.txt`
 - Backend: `RTSP-Analyzer - back/CMakeLists.txt`
+
+## Add a new document
+- Frontend feature / UI change: `docs_cowokr/frontend/`
+- Backend refactor / service change: `docs_cowokr/backend/`
+- Architecture / file roles / structure: `docs_cowokr/Architecture/`
+- Plan / next actions / execution: `docs_cowokr/todo/`
+- Summary / completed result: `docs_cowokr/summary/`
+- Rules / gates / workflow: `docs_cowokr/governance/`
+- Lessons / incidents / closure: `docs_cowokr/changelog/`
+- New files should use the numeric prefix convention, for example `01-...md`, `02-...md`.

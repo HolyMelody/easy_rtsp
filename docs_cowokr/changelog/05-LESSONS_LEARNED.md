@@ -60,3 +60,19 @@ Use one entry per incident/fix so future agent runs avoid repeat failures.
 - Production Risk Decision: Low
 - Reuse Instruction for Next Agent: before any new task, read the compact governance docs first; for workflow/rules changes, require explicit high-risk authorization; for ordinary fixes, rely on git rollback and keep docs current
 - Related Commit(s): pending
+
+---
+
+- Lesson ID: LL-20260515-004
+- Date: 2026-05-15
+- Task/Scope: document placement rules for future frontend/backend/architecture work
+- Symptom: new docs could drift into the wrong folder and fragment the single docs root
+- Root Cause: the repo needed a simple placement map that agents can apply without extra interpretation
+- Fix: added a direct placement rule to governance, task navigation, and the architecture guide
+- New Guardrail Added: frontend docs go to `docs_cowokr/frontend/`; backend docs go to `docs_cowokr/backend/`; structural truth goes to `docs_cowokr/Architecture/`; plans go to `todo/`; results go to `summary/`; rules go to `governance/`; lessons go to `changelog/`
+- Verification Evidence (paths): docs_cowokr/governance/02-DOC_POLICY.md; docs_cowokr/Architecture/11-guide.md; docs_cowokr/Architecture/15-TASK_NAVIGATION.md
+- Agent Tool-Call Notes: kept the placement rule short and numeric-prefix friendly so future agents can apply it quickly
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: when adding a new doc, choose the folder by content type first, then assign the next numeric prefix inside that folder
+- Related Commit(s): pending

@@ -15,6 +15,16 @@ Task intake requirement:
 - New requests should follow `docs_cowokr/governance/templates/TASK_INPUT_TEMPLATE.md`.
 - Missing scope/acceptance criteria should be treated as incomplete intake and clarified before implementation.
 
+Doc placement rule:
+- Frontend feature, interaction, and UI notes go to `docs_cowokr/frontend/`.
+- Backend refactor, service, and processing-chain notes go to `docs_cowokr/backend/`.
+- Cross-project structure, file roles, and architecture truth go to `docs_cowokr/Architecture/`.
+- Work-in-progress plans and execution steps go to `docs_cowokr/todo/`.
+- Completed results and final summaries go to `docs_cowokr/summary/`.
+- Governance, rules, and enforcement go to `docs_cowokr/governance/`.
+- Lessons, incidents, and feedback closure go to `docs_cowokr/changelog/`.
+- Every new file under `docs_cowokr/` should keep the numeric prefix convention.
+
 Practical interpretation:
 - Implementation-only, no external behavior change: Git commit traceability is primary; docs update optional (or changelog only).
 - Architecture/workflow/module-boundary/protocol/usage change: docs update is mandatory.

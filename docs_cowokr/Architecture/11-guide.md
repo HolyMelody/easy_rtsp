@@ -1,8 +1,8 @@
 # EasyPlayer-RTSP-Win Architecture Guide
 
-本目录是给 AI 与开发者的“低 token 高密度”入口。
+This is the low-token entry point for AI agents and developers.
 
-建议阅读顺序：
+Recommended reading order:
 1. `AI_USAGE_GUIDE.md`
 2. `PROJECT_OVERVIEW.md`
 3. `PROJECT_MAP.md`
@@ -11,5 +11,15 @@
 6. `CALL_CHAINS.md`
 7. `TASK_NAVIGATION.md`
 
-机器可读入口：
+Machine-readable entry:
 - `file_manifest.json`
+
+## New Document Placement
+- `frontend/`: front-end feature and UI docs
+- `backend/`: back-end refactor and service docs
+- `Architecture/`: file roles, structure, and architecture truth
+- `todo/`: active plans and execution steps
+- `summary/`: completed work and final summaries
+- `governance/`: rules, gates, and workflow contracts
+- `changelog/`: lessons learned and incident closure
+- Keep numeric prefixes for new files, such as `01-`, `02-`, `03-`.
