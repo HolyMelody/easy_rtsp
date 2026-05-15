@@ -1,6 +1,7 @@
 ﻿#include "TSharkProcess.h"
 #include "TSharkBatchDispatcher.h"
 #include "TSharkCommandBuilder.h"
+#include "TSharkJsonParser.h"
 #include "TSharkProcessRunner.h"
 #include "TSharkParserWorker.h"
 #include <QDebug>
@@ -378,83 +379,8 @@ void TSharkProcess::onProcessFinished(int exitCode, QProcess::ExitStatus exitSta
         return;
     }
 
-    QVector<TSharkPacket> packets = parseJsonArray(m_outputBuffer);
+    QVector<TSharkPacket> packets = TSharkJsonParser::parsePackets(m_outputBuffer);
     emit analysisFinished(packets);
-}
-
-TSharkPacket TSharkProcess::parseSingleJsonObj(const QJsonObject& obj)
-{
-    // This function is used for offline analysis
-    TSharkPacket pkt;
-    pkt.frameNumber = -1;
-
-    QJsonObject layers = obj;
-    if (obj.contains("layers")) {
-        layers = obj.value("layers").toObject();
-    }
-
-    auto getFirst = [](const QJsonValue& val) -> QString {
-        if (val.isArray()) return val.toArray().first().toString();
-        return val.toString();
-    };
-
-    pkt.frameNumber = getFirst(layers.value("frame_number")).toInt();
-    pkt.relativeTime = getFirst(layers.value("frame_time_relative")).toDouble();
-    pkt.protocol = getFirst(layers.value("frame_protocols"));
-    pkt.source = getFirst(layers.value("ip_src"));
-    pkt.destination = getFirst(layers.value("ip_dst"));
-    
-    // TShark EK format often maps _ws.col.Info to _ws_col_info (lowercase) or _ws_col_Info
-    if (layers.contains("_ws_col_Info")) {
-        pkt.info = getFirst(layers.value("_ws_col_Info"));
-    } else if (layers.contains("_ws_col_info")) {
-        pkt.info = getFirst(layers.value("_ws_col_info"));
-    } else {
-        // Fallback: try to find any key containing "info"
-        for (const QString& key : layers.keys()) {
-            if (key.contains("info", Qt::CaseInsensitive)) {
-                pkt.info = getFirst(layers.value(key));
-                break;
-            }
-        }
-    }
-    
-    pkt.rawDetails = layers;
-    return pkt;
-}
-
-QVector<TSharkPacket> TSharkProcess::parseJsonArray(const QByteArray& data)
-{
-    QVector<TSharkPacket> result;
-    QJsonDocument doc = QJsonDocument::fromJson(data);
-    if (doc.isNull() || !doc.isArray()) {
-        qWarning() << "[TShark] Failed to parse JSON or not an array";
-        return result;
-    }
-
-    QJsonArray arr = doc.array();
-    for (const QJsonValue& val : arr) {
-        QJsonObject obj = val.toObject();
-        QJsonObject source = obj.value("_source").toObject();
-        QJsonObject layers = source.value("layers").toObject();
-
-        auto getFirst = [](const QJsonValue& val) -> QString {
-            if (val.isArray()) return val.toArray().first().toString();
-            return val.toString();
-        };
-
-        TSharkPacket p;
-        p.frameNumber = getFirst(layers.value("frame.number")).toInt();
-        p.relativeTime = getFirst(layers.value("frame.time_relative")).toDouble();
-        p.protocol = getFirst(layers.value("frame.protocols"));
-        p.source = getFirst(layers.value("ip.src"));
-        p.destination = getFirst(layers.value("ip.dst"));
-        p.info = getFirst(layers.value("_ws.col.Info"));
-        p.rawDetails = layers;
-        result.append(p);
-    }
-
-    return result;
 }
 
 } // namespace nccs
