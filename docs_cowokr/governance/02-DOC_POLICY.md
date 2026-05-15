@@ -60,6 +60,12 @@ Execution efficiency rule:
 - Do not run checks one by one if multiple read-only checks can execute together.
 - Use the smallest valid compile scope, but do not split a required compile into avoidable micro-steps.
 
+Cache / context rule:
+- "Cache" means repeated agent runs should reuse stable paths, stable headings, and stable doc structure.
+- "Context" means the amount of active facts the agent must carry while solving a task.
+- High cache hit and low context cost usually come from one theme per commit, stable doc paths, short task requests, and compact execution views.
+- Avoid changing doc locations or headings unless the structure really changed.
+
 Commit and push hard rules:
 - One commit = one business theme (no multi-theme mixed commits).
 - If any required check fails, commit/push is forbidden.

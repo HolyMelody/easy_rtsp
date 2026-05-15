@@ -140,3 +140,19 @@ Use one entry per incident/fix so future agent runs avoid repeat failures.
 - Production Risk Decision: Low
 - Reuse Instruction for Next Agent: if multiple checks are independent, run them together; serialize only when a real dependency exists
 - Related Commit(s): pending
+
+---
+
+- Lesson ID: LL-20260515-009
+- Date: 2026-05-15
+- Task/Scope: cache / context methodology definition for future agent runs
+- Symptom: the team needed a shared explanation for why some days cost less than others
+- Root Cause: the docs did not explicitly define cache hit and context cost in project terms
+- Fix: defined cache as stable-path / stable-heading reuse, and context as the amount of active facts the agent must carry
+- New Guardrail Added: keep paths and headings stable, keep one theme per commit, ask short structured requests, and split long docs into CURRENT/HISTORY to preserve cache hit
+- Verification Evidence (paths): docs_cowokr/governance/02-DOC_POLICY.md; docs_cowokr/governance/05-HARNESS_ENGINEERING_PLAYBOOK_ZH.md
+- Agent Tool-Call Notes: wrote the definition in both the general policy and the Chinese playbook so the meaning is unambiguous across agents
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: when cost seems high, first check whether the task changed paths, headings, theme count, or doc length before assuming model issues
+- Related Commit(s): pending
