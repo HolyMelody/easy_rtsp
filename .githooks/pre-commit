@@ -1,5 +1,6 @@
-@echo off
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check_large_files.ps1 || exit /b 1
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\sync_architecture.ps1 || exit /b 1
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check_docs_sync.ps1 || exit /b 1
-exit /b 0
+#!/bin/sh
+set -e
+
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_large_files.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync_architecture.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_docs_sync.ps1
