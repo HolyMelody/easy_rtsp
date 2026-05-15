@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.23)
+project(TestHubSim)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_PREFIX_PATH "E:/QT/6.11.0/msvc2022_64")
+find_package(Qt6 REQUIRED COMPONENTS Core Network)
+add_executable(TestHubSim ../test_hub_sim.cpp)
+target_link_libraries(TestHubSim PRIVATE Qt6::Core Qt6::Network)
