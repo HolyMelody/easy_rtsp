@@ -1312,3 +1312,132 @@ cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug -
 `08-vall-video.md` 是长期能力池，不是近期执行清单。`07-AI-Analysis-Tab-RAG-Architecture-Proposal.md` 的方向正确，但必须先落到“结构化上下文”和“证据可溯源”上。当前项目最需要的不是堆新功能，而是把已有诊断能力变成稳定、可导出、可复用、可解释的事实层。
 
 音频功能当前应后移；AI 功能应分阶段推进；所有新增能力都必须围绕现有确定性分析结果编排，避免重复评分、重复 Tab 和重型 UI。
+
+---
+
+## 15. 交接状态（给下一位 Agent，2026-05-15 更新）
+
+> 本节是“直接执行视图”。下一位 agent 可以先读本节，再按“15.4 下一步执行清单”推进。
+
+### 15.1 已完成（当前仓库状态）
+
+1. **Phase 0 / 执行纪律与基线治理：已完成**
+   - 单仓收敛已完成（子仓历史已导入主仓）。
+   - `docs_cowokr` 已作为文档 SSOT。
+   - 已建立并落地提交前门禁脚本与 hooks。
+
+2. **Phase 1 / 上下文统一与导出边界：已完成（MVP）**
+   - AI Context 已形成 bounded 输出思路并落地到 UI/导出链路。
+   - 报告链路与上下文快照已可用于 AI 消费，不走全量包导出。
+
+3. **Phase 2 / 视频诊断必要增强：部分完成**
+   - GOP/NALU/RTCP/QoS 证据增强已推进（见 14.x 执行记录）。
+   - 仍未进入重型视频质量评估（PSNR/SSIM/VMAF）和宏块级分析（符合本报告“后移”策略）。
+
+4. **Phase 3 / AI Context 与离线辅助：已完成（MVP）**
+   - 已有可复制/导出的 AI Context。
+   - 已有运行时、事件时间线、限制声明（limitations）等可解释字段。
+
+5. **Phase 4 / AI Analysis Tab 壳层：已完成**
+   - AI Analysis Tab 已落地并可启用/禁用。
+   - 已完成 UI 重排、沉浸模式、聊天清理/复制、连接测试与模型列表刷新。
+   - 已处理 `/models` 成功但 chat 失败的文案与判定路径。
+
+6. **Harness 工程闭环：已完成（v2）**
+   - 强制脚本：`check_large_files`、`sync_architecture`、`check_docs_sync`、`doc_gardening`、`repo_size_check`。
+   - 文档治理与中英文 Playbook 已落地。
+   - 仓库历史已瘦身并强推成功，防止大文件回弹规则已生效。
+
+### 15.2 未完成（明确后续项）
+
+1. **Phase 2 深化（可做）**
+   - 进一步标准化 video evidence 的字段口径（尤其导出一致性）。
+   - 增补更多“诊断可解释字段”而不引入重型计算。
+
+2. **Phase 5 / 外部 AI 服务与 RAG：未完成**
+   - 当前仍以本地上下文和 OpenAI-compatible 调用为主。
+   - 未完成独立 RAG 服务的稳定上线与治理。
+
+3. **Phase 6 / 音频与 A/V Sync：未完成**
+   - 音频播放链路、音频解码质量分析仍未进入执行。
+   - 仅保留 metadata / 占位与限制声明。
+
+4. **Gitee 远端强门禁：部分受限**
+   - 由于 `Gitee Go` 付费限制，远端“必过流水线”不可完全依赖。
+   - 当前以本地强门禁为主，远端通过流程约束补足。
+
+### 15.3 风险与约束（下一位 Agent 必读）
+
+1. 不要把 `build/`、日志、二进制重新纳入版本控制。
+2. 禁止绕过大文件门禁脚本，防止仓库体积再次爆炸。
+3. AI 结果仍是解释层，不可覆盖确定性评分口径。
+4. 音频链路仍属后置，除非用户明确给出真实音频需求和验收标准。
+
+### 15.4 本轮执行清单（2026-05-15 已关闭）
+
+1. `[x]` `feat(ai-context): normalize evidence schema for export and ui preview parity`
+   - 已新增 `evidence_schema`、`evidence_summary` 和结构化 signaling evidence。
+   - AI Context 侧栏预览改为读取同一套 evidence summary，避免 UI 预览与导出 JSON 字段漂移。
+2. `[x]` `feat(ai-ui): add explicit confidence/source blocks in diagnosis result cards`
+   - AI 回复卡片新增本地生成的 Confidence 与 Sources 区块。
+   - 来源基于当前 bounded AI Context，不让 AI 输出覆盖确定性评分口径。
+3. `[x]` `refactor(export): align markdown/json/ai-context field names and units`
+   - JSON 导出新增 `schema_version`、`unit_conventions` 和 snake_case 兼容字段。
+   - Markdown 报告补充统一单位说明，QoS/packet/NALU 表头显式标注单位。
+4. `[x]` `docs(todo): update phase progress and close completed check items in this file`
+   - 本节已更新为已关闭状态，并记录本轮提交与验证。
+
+每次提交前必须执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_large_files.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync_architecture.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_docs_sync.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/doc_gardening.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/repo_size_check.ps1
+cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug
+```
+
+提交约束：
+- 一个 commit 只允许一个业务主题。
+- 任一检查或编译失败时，禁止 push。
+
+### 15.5 本轮提交与验证记录（2026-05-15）
+
+本轮严格按 15.4 推进，同时先处理一个阻断门禁的前置构建问题：当前本地 `third_party/ffmpeg/lib` 只有 `.def`，没有 `.lib`，且 `third_party/ffmpeg/bin` 缺少运行时 DLL。为保证 Debug 构建门禁可执行，CMake 已改为从 `.def` 生成 MSVC import libs，并仅在 DLL 存在时复制运行时 DLL。
+
+已提交：
+
+```text
+30e82b0 fix(build): tolerate generated ffmpeg import libs
+9d21ac5 feat(ai-context): normalize evidence schema for export and ui preview parity
+aa5ce78 feat(ai-ui): add explicit confidence source blocks in diagnosis result cards
+202c39b refactor(export): align markdown json ai context field names and units
+9c6bd26 docs(governance): record feedback closure guardrails
+<this commit> docs(todo): update phase progress and close completed check items
+```
+
+每个提交前均执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_large_files.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync_architecture.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_docs_sync.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/doc_gardening.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/repo_size_check.ps1
+cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug
+```
+
+验证结果：
+
+- `check_large_files.ps1`：通过。
+- `sync_architecture.ps1`：已更新架构 manifest，条目数 190。
+- `check_docs_sync.ps1`：通过。
+- `doc_gardening.ps1`：已生成巡检报告。
+- `repo_size_check.ps1`：通过，`size-pack` 当前约 401.65 MiB。
+- Debug 构建：通过，生成 `build/Debug/RTSPAnalyzer.exe`。
+
+已知环境警告：
+
+- `pwsh.exe` 未找到、`VCINSTALLDIR is not set`、OpenSSL backend 跳过仍为当前环境部署警告，不阻断 Debug 构建。
+- 当前仓库不包含 FFmpeg runtime DLL；如果要直接启动 `RTSPAnalyzer.exe`，仍需补齐 `third_party/ffmpeg/bin/avcodec-62.dll`、`avformat-62.dll`、`avutil-60.dll`、`swscale-9.dll`、`swresample-6.dll` 或让运行环境能解析这些 DLL。
