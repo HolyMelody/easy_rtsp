@@ -1,5 +1,7 @@
 #include "RTSPAnalysisPage.h"
 
+#include <algorithm>
+
 #include <QAction>
 #include <QClipboard>
 #include <QDateTime>
@@ -234,9 +236,9 @@ void RTSPAnalysisPage::setupScoreDashboard()
     m_complianceTable->setWordWrap(true);
     m_complianceTable->setMaximumHeight(540);
 
-    auto selectedMatrixRowsText = [this]() {
+    auto selectedMatrixRows = [this]() {
         if (!m_complianceTable || !m_complianceTable->selectionModel()) {
-            return QString();
+            return QVector<int>();
         }
 
         QVector<int> rows;
@@ -258,6 +260,15 @@ void RTSPAnalysisPage::setupScoreDashboard()
             rows.append(m_complianceTable->currentRow());
         }
         std::sort(rows.begin(), rows.end());
+        rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+        return rows;
+    };
+
+    auto selectedMatrixRowsText = [this, selectedMatrixRows]() {
+        const QVector<int> rows = selectedMatrixRows();
+        if (rows.isEmpty() || !m_complianceTable) {
+            return QString();
+        }
 
         QStringList lines;
         QStringList headers;
@@ -298,23 +309,13 @@ void RTSPAnalysisPage::setupScoreDashboard()
             return;
         }
         const QModelIndex clicked = m_complianceTable->indexAt(pos);
-        if (clicked.isValid()) {
-            bool clickedAlreadySelected = false;
-            const QModelIndexList selectedRows = m_complianceTable->selectionModel()->selectedRows();
-            for (const QModelIndex& selected : selectedRows) {
-                if (selected.row() == clicked.row()) {
-                    clickedAlreadySelected = true;
-                    break;
-                }
-            }
-            if (!clickedAlreadySelected) {
-                m_complianceTable->clearSelection();
-                m_complianceTable->selectRow(clicked.row());
-            }
+        const QModelIndexList selectedRows = m_complianceTable->selectionModel()->selectedRows();
+        if (clicked.isValid() && selectedRows.isEmpty()) {
+            m_complianceTable->selectRow(clicked.row());
         }
 
         QMenu menu(m_complianceTable);
-        QAction* copyAction = menu.addAction("Copy Selected Row(s)");
+        QAction* copyAction = menu.addAction("Copy Row(s)");
         copyAction->setEnabled(!m_complianceTable->selectionModel()->selectedRows().isEmpty()
                                || m_complianceTable->currentRow() >= 0);
         if (menu.exec(m_complianceTable->viewport()->mapToGlobal(pos)) == copyAction) {
