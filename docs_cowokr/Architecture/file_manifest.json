@@ -344,6 +344,22 @@
         "ignore_by_default":  false
     },
     {
+        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkInterfaceResolver.cpp",
+        "project":  "backend",
+        "module":  "misc",
+        "role":  "tshark integration pipeline",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkInterfaceResolver.h",
+        "project":  "backend",
+        "module":  "misc",
+        "role":  "tshark integration pipeline",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
         "path":  "RTSP-Analyzer - back/src\\probe\\TSharkJsonParser.cpp",
         "project":  "backend",
         "module":  "misc",

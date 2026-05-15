@@ -1,27 +1,28 @@
-﻿#include "TSharkProcess.h"
+#include "TSharkProcess.h"
 #include "TSharkBatchDispatcher.h"
 #include "TSharkCommandBuilder.h"
+#include "TSharkInterfaceResolver.h"
 #include "TSharkJsonParser.h"
-#include "TSharkProcessRunner.h"
 #include "TSharkParserWorker.h"
+#include "TSharkProcessRunner.h"
+
+#include <QCoreApplication>
 #include <QDebug>
 #include <QFileInfo>
-#include <QNetworkAddressEntry>
-#include <QCoreApplication>
-#include <QVariant>
 #include <QStandardPaths>
+#include <QVariant>
 
 namespace nccs {
 
 TSharkProcess::TSharkProcess(QObject* parent)
     : QObject(parent)
-    , m_tsharkPath("tshark") // Default to PATH
+    , m_tsharkPath("tshark")
     , m_process(new QProcess(this))
     , m_batchDispatcher(new TSharkBatchDispatcher(this))
     , m_worker(new TSharkParserWorker())
     , m_workerThread(new QThread(this))
+    , m_interfaceResolver(new TSharkInterfaceResolver())
 {
-    // If tshark is not in PATH, try the common Wireshark install location.
     if (QStandardPaths::findExecutable(m_tsharkPath).isEmpty()) {
         const QString wiresharkTshark = QStringLiteral("C:/Program Files/Wireshark/tshark.exe");
         const QString wiresharkTsharkX86 = QStringLiteral("C:/Program Files (x86)/Wireshark/tshark.exe");
@@ -32,19 +33,19 @@ TSharkProcess::TSharkProcess(QObject* parent)
         }
     }
 
-    // Initialize worker thread
+    m_interfaceResolver->setTSharkPath(m_tsharkPath);
+
     m_worker->moveToThread(m_workerThread);
-    
+
     connect(m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
     connect(this, &TSharkProcess::dataReceivedForWorker, m_worker, &TSharkParserWorker::processData);
     connect(this, &TSharkProcess::resetWorker, m_worker, &TSharkParserWorker::reset);
-    
-    // Connect worker's parsed packet signal
+
     connect(m_worker, &TSharkParserWorker::packetParsed, this, [this](const TSharkPacket& pkt) {
-        // Keep batching enabled by default to avoid flooding the main thread.
-        bool batchEnabled = qApp->property("expert.batch.enabled").isValid() ?
-                           qApp->property("expert.batch.enabled").toBool() : true;
-                           
+        const bool batchEnabled = qApp->property("expert.batch.enabled").isValid()
+            ? qApp->property("expert.batch.enabled").toBool()
+            : true;
+
         if (batchEnabled) {
             m_batchDispatcher->enqueue(pkt);
         } else {
@@ -63,9 +64,10 @@ TSharkProcess::TSharkProcess(QObject* parent)
     connect(m_process, &QProcess::readyReadStandardError,
             this, &TSharkProcess::onReadyReadStandardError);
 
-    int interval = qApp->property("expert.batch.interval_ms").toInt();
-    bool batchEnabled = qApp->property("expert.batch.enabled").isValid() ? 
-                       qApp->property("expert.batch.enabled").toBool() : true;
+    const int interval = qApp->property("expert.batch.interval_ms").toInt();
+    const bool batchEnabled = qApp->property("expert.batch.enabled").isValid()
+        ? qApp->property("expert.batch.enabled").toBool()
+        : true;
     if (batchEnabled) {
         m_batchDispatcher->start(interval);
     }
@@ -79,6 +81,7 @@ void TSharkProcess::setBatchInterval(int ms)
 void TSharkProcess::setTSharkPath(const QString& path)
 {
     m_tsharkPath = path;
+    m_interfaceResolver->setTSharkPath(path);
 }
 
 bool TSharkProcess::analyzePcap(const QString& filePath, const QString& filter)
@@ -93,14 +96,13 @@ bool TSharkProcess::analyzePcap(const QString& filePath, const QString& filter)
     m_outputBuffer.clear();
 
     const QStringList arguments = TSharkCommandBuilder::offlineAnalysisArgs(filePath, filter);
-
     qDebug() << "[TShark] Starting offline analysis:" << arguments.join(" ");
+
     QString error;
     if (!TSharkProcessRunner::start(m_process, m_tsharkPath, arguments, &error)) {
         emit errorOccurred(error);
         return false;
     }
-
     return true;
 }
 
@@ -117,160 +119,37 @@ void TSharkProcess::setRingBufferSize(int count)
 
 void TSharkProcess::cacheInterfaceList()
 {
-    m_ifaceMacToIndex.clear();
-    m_interfaceList.clear();
-    if (m_tsharkPath.isEmpty()) return;
-
-    QProcess listProc;
-    listProc.start(m_tsharkPath, QStringList{"-D"});
-    if (!listProc.waitForStarted() || !listProc.waitForFinished(5000)) {
-        qDebug() << "[TShark] cacheInterfaceList: tshark -D failed";
-        return;
-    }
-
-    QByteArray rawOutput = listProc.readAllStandardOutput();
-    QString output = QString::fromLocal8Bit(rawOutput);
-    
-    // Fallback: If local8bit results in common broken characters, try UTF-8
-    if (output.contains("\uFFFD")) {
-        output = QString::fromUtf8(rawOutput);
-    }
-    
-    for (const QString& line : output.split('\n')) {
-        QString trimmed = line.trimmed();
-        if (trimmed.isEmpty()) continue;
-        
-        m_interfaceList.append(trimmed);
-
-        // Format: "5. \Device\NPF_{D8B484FE-...} (WLAN)"
-        // Extract index (number before dot)
-        int dotPos = trimmed.indexOf('.');
-        if (dotPos <= 0) continue;
-        QString index = trimmed.left(dotPos).trimmed();
-
-        // Extract NPF device name: between dot+2 and " ("
-        int npfStart = dotPos + 2;
-        int parenPos = trimmed.indexOf(" (", npfStart);
-        QString npfName = (parenPos > npfStart) ? trimmed.mid(npfStart, parenPos - npfStart) : trimmed.mid(npfStart);
-
-        // Extract GUID from NPF name: \Device\NPF_{GUID}
-        int guidStart = npfName.indexOf('{');
-        int guidEnd   = npfName.indexOf('}', guidStart);
-        if (guidStart >= 0 && guidEnd > guidStart) {
-            QString guid = npfName.mid(guidStart, guidEnd - guidStart + 1).toLower();
-            m_ifaceMacToIndex[guid] = index;
-            qDebug() << "[TShark] cacheInterfaceList: GUID" << guid << "-> index" << index;
-        }
-    }
-    qDebug() << "[TShark] cacheInterfaceList: cached" << m_ifaceMacToIndex.size() << "interfaces";
+    m_interfaceResolver->cacheInterfaceList();
 }
 
 QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
 {
-    QHostAddress targetAddr(hostIp);
-    if (targetAddr.isNull()) {
-        qDebug() << "[TShark] detectInterfaceForHost: invalid IP" << hostIp;
-        return QString();
-    }
-
-    // Ensure interface list is cached before detection
-    cacheInterfaceList();
-
-    // Step 1: Find which local interface is on the same subnet as hostIp
-    for (const QNetworkInterface& iface : QNetworkInterface::allInterfaces()) {
-        if (iface.flags() & QNetworkInterface::IsLoopBack) continue;
-        if (!(iface.flags() & QNetworkInterface::IsUp)) continue;
-
-        for (const QNetworkAddressEntry& entry : iface.addressEntries()) {
-            if (entry.ip().protocol() != QAbstractSocket::IPv4Protocol) continue;
-
-            quint32 local  = entry.ip().toIPv4Address();
-            quint32 target = targetAddr.toIPv4Address();
-            quint32 mask   = entry.netmask().toIPv4Address();
-
-            if ((local & mask) == (target & mask)) {
-                // Same subnet 鈫?try to match by MAC address against cached tshark -D list
-                QString mac = iface.hardwareAddress().toLower().remove(':').remove('-');
-                // Also try the raw name as GUID
-                QString rawName = iface.name().toLower();
-
-                // Try MAC match first
-                for (auto it = m_ifaceMacToIndex.constBegin(); it != m_ifaceMacToIndex.constEnd(); ++it) {
-                    // The GUID in tshark -D output doesn't directly match MAC or name
-                    // So we need a different approach: match by description
-                    Q_UNUSED(it);
-                }
-
-                // Fallback: match by human-readable name in tshark -D output
-                // Since we have the cached list with GUIDs, and QNetworkInterface doesn't expose GUID,
-                // let's just iterate tshark -D output and match by description
-                qDebug() << "[TShark] Subnet match:" << hostIp << "<->" << entry.ip().toString()
-                         << "on" << iface.humanReadableName() << "mac:" << mac << "rawName:" << rawName;
-
-                // Try matching by rawName in GUID map
-                if (m_ifaceMacToIndex.contains(rawName)) {
-                    QString idx = m_ifaceMacToIndex[rawName];
-                    qDebug() << "[TShark] Matched by rawName -> index" << idx;
-                    return idx;
-                }
-
-                // Last resort: match by human-readable name
-                // Re-run tshark -D inline to find description match
-                QProcess listProc;
-                listProc.start(m_tsharkPath, QStringList{"-D"});
-                if (listProc.waitForStarted() && listProc.waitForFinished(5000)) {
-                    QString output = QString::fromLocal8Bit(listProc.readAllStandardOutput());
-                    QString humanName = iface.humanReadableName();
-                    // Some Windows systems use localized adapter names.
-                    for (const QString& line : output.split('\n')) {
-                        if (line.contains(humanName, Qt::CaseInsensitive) || 
-                            (humanName.contains("Ethernet", Qt::CaseInsensitive) && line.contains("Ethernet", Qt::CaseInsensitive)) ||
-                            (humanName.contains("WLAN") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive) || line.contains("鏃犵嚎", Qt::CaseInsensitive))) ||
-                            (humanName.contains("鏃犵嚎") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive)))) {
-                            int dotPos = line.trimmed().indexOf('.');
-                            if (dotPos > 0) {
-                                QString idx = line.trimmed().left(dotPos).trimmed();
-                                qDebug() << "[TShark] Matched by description match (" << humanName << ") -> index" << idx;
-                                return idx;
-                            }
-                        }
-                    }
-                }
-
-                qDebug() << "[TShark] detectInterfaceForHost: no tshark interface match for" << iface.humanReadableName();
-                return QString();
-            }
-        }
-    }
-
-    qDebug() << "[TShark] detectInterfaceForHost: no interface found for" << hostIp;
-    return QString();
+    return m_interfaceResolver->detectInterfaceForHost(hostIp);
 }
 
 bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString& filter, const QString& savePath)
 {
     m_batchDispatcher->clear();
     emit resetWorker();
-    
-    m_userStopped = false; // Reset flag for new capture
+
+    m_userStopped = false;
     m_batchDispatcher->setStopped(false);
-    
-    // Ensure process is really stopped before restarting
+
     if (m_process->state() != QProcess::NotRunning) {
         if (!m_process->waitForFinished(1000)) {
             m_process->kill();
             m_process->waitForFinished(500);
         }
     }
-    
+
     m_isLiveCapture = true;
     m_lastPcapPath = savePath;
     m_outputBuffer.clear();
     m_liveLineBuffer.clear();
 
     const QStringList arguments = TSharkCommandBuilder::liveCaptureArgs(interfaceName, filter, m_tsharkBufferSize);
-
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
+
     QString error;
     if (!TSharkProcessRunner::start(m_process, m_tsharkPath, arguments, &error)) {
         emit errorOccurred(error);
@@ -279,14 +158,14 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     return true;
 }
 
-QString TSharkProcess::getPacketDetail(int frameNumber) {
+QString TSharkProcess::getPacketDetail(int frameNumber)
+{
     if (m_lastPcapPath.isEmpty() || !QFileInfo::exists(m_lastPcapPath)) {
         return "{}";
     }
 
     QProcess proc;
     const QStringList args = TSharkCommandBuilder::packetDetailArgs(m_lastPcapPath, frameNumber);
-
     if (!TSharkProcessRunner::start(&proc, m_tsharkPath, args, nullptr) || !proc.waitForFinished(5000)) {
         return "{\"error\": \"TShark timeout or failed to start\"}";
     }
@@ -298,16 +177,21 @@ TSharkProcess::~TSharkProcess()
 {
     stopCapture();
     m_batchDispatcher->stop();
+    delete m_interfaceResolver;
 
-    // Properly shut down worker thread
     m_workerThread->quit();
-    m_workerThread->wait(3000); // Wait up to 3s for thread to finish
+    m_workerThread->wait(3000);
+}
+
+QStringList TSharkProcess::getInterfaceList() const
+{
+    return m_interfaceResolver->getInterfaceList();
 }
 
 void TSharkProcess::stopCapture()
 {
     if (m_process->state() != QProcess::NotRunning) {
-        m_userStopped = true; 
+        m_userStopped = true;
         m_batchDispatcher->setStopped(true);
         TSharkProcessRunner::stop(m_process);
     }
@@ -321,8 +205,7 @@ bool TSharkProcess::isRunning() const
 void TSharkProcess::onReadyReadStandardOutput()
 {
     if (m_isLiveCapture) {
-        QByteArray newData = m_process->readAllStandardOutput();
-        // Debug: output raw data snippet
+        const QByteArray newData = m_process->readAllStandardOutput();
         if (!newData.isEmpty()) {
             qDebug() << "[TShark] Raw data received, size:" << newData.size() << "snippet:" << newData.left(100);
         }
@@ -334,7 +217,7 @@ void TSharkProcess::onReadyReadStandardOutput()
 
 void TSharkProcess::onReadyReadStandardError()
 {
-    QByteArray err = m_process->readAllStandardError();
+    const QByteArray err = m_process->readAllStandardError();
     if (!err.isEmpty()) {
         qDebug() << "[TShark Error/Warning]" << err;
     }
@@ -345,7 +228,7 @@ void TSharkProcess::onProcessFinished(int exitCode, QProcess::ExitStatus exitSta
     if (m_isLiveCapture) {
         if (m_userStopped) {
             qDebug() << "[TShark] Live capture stopped by user, exit code:" << exitCode;
-            return; // Ignore errors if user manually stopped it
+            return;
         }
 
         if (exitStatus == QProcess::CrashExit) {
@@ -374,12 +257,12 @@ void TSharkProcess::onProcessFinished(int exitCode, QProcess::ExitStatus exitSta
     }
 
     if (exitCode != 0) {
-        QString error = m_process->readAllStandardError();
+        const QString error = m_process->readAllStandardError();
         emit errorOccurred("TShark exited with code " + QString::number(exitCode) + ": " + error);
         return;
     }
 
-    QVector<TSharkPacket> packets = TSharkJsonParser::parsePackets(m_outputBuffer);
+    const QVector<TSharkPacket> packets = TSharkJsonParser::parsePackets(m_outputBuffer);
     emit analysisFinished(packets);
 }
 

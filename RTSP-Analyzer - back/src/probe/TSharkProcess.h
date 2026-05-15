@@ -7,8 +7,6 @@
 #include <QJsonDocument>
 #include <QObject>
 #include <QVector>
-#include <QMap>
-#include <QNetworkInterface>
 
 #include <QThread>
 
@@ -71,8 +69,7 @@ public:
 
     // Cache tshark -D output for interface lookup
     void cacheInterfaceList();
-    QStringList getInterfaceList() const { return m_interfaceList; }
-    QMap<QString, QString> m_ifaceMacToIndex; // MAC (lower, no colons) -> tshark index
+    QStringList getInterfaceList() const;
 
 signals:
     void dataReceivedForWorker(const QByteArray& data);
@@ -101,10 +98,9 @@ private:
     TSharkPacket parseSingleJsonObj(const QJsonObject& obj);
     QVector<TSharkPacket> parseJsonArray(const QByteArray& data);
 
-    QStringList m_interfaceList;
-
     TSharkParserWorker* m_worker;
     QThread* m_workerThread;
+    TSharkInterfaceResolver* m_interfaceResolver;
     
     int m_tsharkBufferSize = 2; // Default 2MB for tshark internal buffer (-B)
     int m_maxPendingPackets = 20000;

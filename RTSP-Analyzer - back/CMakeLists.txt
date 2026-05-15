@@ -36,6 +36,7 @@ set(PROBE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/HttpReportServer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/TSharkBatchDispatcher.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/TSharkCommandBuilder.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/TSharkInterfaceResolver.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/TSharkProcessRunner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/TSharkJsonParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/TSharkProcess.cpp
