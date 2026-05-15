@@ -54,6 +54,12 @@ Traceability recommendation:
 - `cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug`
 - Optional CI hook should run equivalent checks when available.
 
+Execution efficiency rule:
+- Run independent scripts in parallel when safe.
+- Only serialize steps that have a real dependency.
+- Do not run checks one by one if multiple read-only checks can execute together.
+- Use the smallest valid compile scope, but do not split a required compile into avoidable micro-steps.
+
 Commit and push hard rules:
 - One commit = one business theme (no multi-theme mixed commits).
 - If any required check fails, commit/push is forbidden.

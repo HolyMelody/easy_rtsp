@@ -92,3 +92,51 @@ Use one entry per incident/fix so future agent runs avoid repeat failures.
 - Production Risk Decision: Low
 - Reuse Instruction for Next Agent: when the user says a doc is missing or a framework should be rebuilt, ask only for goal/scope if needed; otherwise infer placement from the governance docs and proceed
 - Related Commit(s): pending
+
+---
+
+- Lesson ID: LL-20260515-006
+- Date: 2026-05-15
+- Task/Scope: backend probe interface resolver extraction and execution plan recovery
+- Symptom: `TSharkProcess` still owned interface discovery, and the backend execution plan file had been lost during the framework reset
+- Root Cause: interface lookup logic was embedded in the process class instead of a dedicated helper; the canonical `docs_cowokr/todo` copy had not been recreated yet
+- Fix: extracted `TSharkInterfaceResolver`, wired `TSharkProcess` through it, and recreated `docs_cowokr/todo/07-Back-End-Refactor-Execution-Plan.md`
+- New Guardrail Added: move only one probe responsibility per step and update the execution plan immediately after the code move
+- Verification Evidence (paths): RTSP-Analyzer - back/src/probe/TSharkInterfaceResolver.cpp; docs_cowokr/todo/07-Back-End-Refactor-Execution-Plan.md; docs_cowokr/Architecture/file_manifest.json
+- Agent Tool-Call Notes: ran required maintenance scripts, regenerated the architecture manifest, then reran docs sync after the manifest update
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: keep process orchestration, interface discovery, and packet parsing on separate tickets; do not batch them into one refactor step
+- Related Commit(s): pending
+
+---
+
+- Lesson ID: LL-20260515-007
+- Date: 2026-05-15
+- Task/Scope: signaling / SDP / live SPS diagnostic contract implementation
+- Symptom: Sequence diagram, signaling table, SDP translation, and live SPS fingerprint were mostly presentational and not directly consumable by AI
+- Root Cause: keepalive traffic, raw SDP text, and SPS hashes were not normalized into bounded semantic facts; AI Context had not been fed the distilled state objects
+- Fix: folded keepalive traffic in sequence views, normalized signaling labels, added bounded SDP semantic summaries, computed live SPS fingerprint status against SDP references, and exposed `signaling_summary` / `sdp_summary` / `sps_summary` in AI Context
+- New Guardrail Added: treat keepalive as background noise unless abnormal; keep AI Context bounded; surface fingerprint change/match state instead of raw hashes only
+- Verification Evidence (paths): RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Data.cpp; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Session.cpp; RTSP-Analyzer/src/analysis/SDPTranslationHelper.cpp; RTSP-Analyzer/src/analysis/NALUParser.cpp
+- Agent Tool-Call Notes: updated UI copy, AI snapshot fields, and parser semantics together so downstream consumers can share the same contract
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: when a diagnostic signal only shows a raw label, ask whether it should become a state, a summary, or a bounded evidence block before adding more UI
+- Related Commit(s): pending
+
+---
+
+- Lesson ID: LL-20260515-008
+- Date: 2026-05-15
+- Task/Scope: efficient execution of scripts and compile gates
+- Symptom: some agents ran checks one by one, which wasted time and slowed the feedback loop
+- Root Cause: the governance docs did not explicitly require parallel execution for independent maintenance scripts
+- Fix: added an execution-efficiency rule that independent checks should run in parallel, and only dependency-bound steps may be serialized
+- New Guardrail Added: avoid one-by-one script execution; batch safe read-only checks; keep compile gates minimal but not fragmented into avoidable micro-steps
+- Verification Evidence (paths): docs_cowokr/governance/02-DOC_POLICY.md; docs_cowokr/governance/05-HARNESS_ENGINEERING_PLAYBOOK_ZH.md
+- Agent Tool-Call Notes: updated the general policy and the Chinese playbook together so future agents can apply the same execution style everywhere
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: if multiple checks are independent, run them together; serialize only when a real dependency exists
+- Related Commit(s): pending
