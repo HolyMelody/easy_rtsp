@@ -1,0 +1,46 @@
+﻿# Call Chains
+
+## Chain 1: Frontend Startup
+1. `RTSP-Analyzer/src/main.cpp`
+2. Initialize logging/message handler.
+3. Register Qt meta-types for cross-thread signals.
+4. Parse CLI options and set app properties.
+5. Create `RTSPAnalysisPage` and show main window.
+
+## Chain 2: Start RTSP Analysis (Frontend)
+1. User action in `RTSPAnalysisPage` start flow.
+2. `RTSPAnalysisPage_*` routes request into runtime/session/probe modules.
+3. `ProbeClient` sends `START_CAPTURE` command to probe.
+4. UI waits for summary/index/detail callbacks and updates models/widgets.
+
+## Chain 3: Probe Capture Start (Backend)
+1. `main_probe.cpp` starts `ProbeControlCenter` TCP server and `HttpReportServer`.
+2. `ProbeControlCenter::onReadyRead()` decodes incoming frame/stream command.
+3. `handleMessage(START_CAPTURE)` parses URL/interface.
+4. Create or replace `CaptureContext` for client.
+5. `CaptureContext` starts tshark-related process flow through `TShark*` modules.
+
+## Chain 4: Probe Summary Push
+1. `ProbeControlCenter` summary timer ticks at 1Hz.
+2. Pull `CaptureContext::currentSummary()` and recent packets.
+3. Serialize summary via QDataStream.
+4. `sendFrame(PROBE_SUMMARY)` to connected clients.
+5. Frontend receives and binds to dashboard/qos/health widgets.
+
+## Chain 5: Packet Detail Query
+1. Frontend requests detail for frame id.
+2. Probe receives `GET_DETAIL`.
+3. `CaptureContext::getPacketDetail(frameId)` lookup.
+4. Probe replies `PACKET_DETAIL` frame.
+5. Frontend presenter updates detail panel.
+
+## Chain 6: Report Export (Frontend)
+1. User triggers export in UI.
+2. `RTSPAnalysisPage_Export.cpp` collects model/session data.
+3. `ReportExporter*` writes markdown/json report output.
+
+## Chain 7: HTML Runtime Report (Backend)
+1. Summary timer prepares task list from active contexts.
+2. `HtmlReportGenerator` renders HTML string.
+3. `protocol_lab_report.html` is written in exe directory.
+4. HTTP server serves the report on configured port.

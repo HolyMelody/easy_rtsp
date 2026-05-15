@@ -1,0 +1,17 @@
+﻿# Gitee CI Template (Pseudo)
+# Save as .gitee/workflows/docs-sync-gate.yml and adapt to your Gitee runner syntax.
+
+name: docs-sync-gate
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  docs_sync:
+    runs-on: windows
+    steps:
+      - checkout
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync_architecture.ps1
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_docs_sync.ps1

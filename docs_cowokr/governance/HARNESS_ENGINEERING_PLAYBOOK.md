@@ -1,0 +1,89 @@
+﻿# Harness Engineering Playbook (Reusable Across Projects)
+
+## Purpose
+Use this playbook to bootstrap an AI-operable engineering harness in any repository.
+
+## Target Outcome
+- AI and humans follow one workflow.
+- Code changes cannot bypass architecture/doc synchronization.
+- Knowledge remains current via automated checks and periodic gardening.
+
+## Step 1: Establish Single Source of Truth
+1. Create one docs root (example: `docs_cowokr/`).
+2. Add subfolders:
+- `Architecture/`
+- `frontend/` and/or `backend/`
+- `governance/`
+- `adr/`
+- `changelog/`
+3. Put migration bridge files in legacy docs directories.
+
+## Step 2: Add AI Operating Contract
+1. Create root `AGENTS.md`.
+2. Define mandatory pre-commit commands.
+3. Define UI evidence policy (screenshots/logs/metrics/traces).
+4. Link canonical docs and governance policy.
+
+## Step 3: Add Sync/Check Scripts
+1. `sync_architecture.ps1`: regenerate architecture manifest/index.
+2. `check_docs_sync.ps1`: fail if code changed without docs sync.
+3. Optional: `doc_gardening.ps1`: stale/duplicate docs report.
+
+## Step 4: Enforce With Git Hooks
+1. Create `.githooks/pre-commit`:
+- run sync
+- run check
+2. Create `.githooks/pre-push`:
+- run check
+3. Install hooks with `git config core.hooksPath .githooks`.
+
+## Step 5: Enforce With CI
+1. Add CI workflow to run sync+check on PR/push.
+2. Block merge when workflow fails.
+3. Keep local hooks and CI checks identical.
+
+## Step 6: Observability-First Agent Workflow
+Minimum artifacts for non-trivial changes:
+- Screenshot(s)
+- Relevant logs
+- Key metrics
+- If available, traces/span snapshots
+Store under a predictable path (example: `artifacts/`).
+
+## Step 7: Lifecycle Management
+1. Weekly or milestone cadence: run doc gardening report.
+2. Remove stale docs or mark archived.
+3. Consolidate duplicate docs and update indices.
+4. Record key architecture changes as ADRs.
+
+## Practical Rule Set (Code vs Docs)
+1. If a change is implementation-only and does not alter external behavior:
+- primary traceability via Git commit message
+- docs update optional (or short changelog note)
+2. If a change affects architecture, workflow, module boundaries, protocol, or usage:
+- docs update is mandatory in the same commit scope
+- update `docs_cowokr/Architecture/file_manifest.json`
+- update impacted architecture docs under `docs_cowokr/Architecture/`
+3. High-value traceability practice:
+- include related doc path(s) in commit message
+- optionally include key commit id(s) in docs
+- this creates bidirectional traceability (code <-> docs)
+
+## Acceptance Checklist
+- [ ] Single docs root exists and is documented.
+- [ ] `AGENTS.md` exists with mandatory workflow.
+- [ ] Sync/check scripts exist and run successfully.
+- [ ] Hooks installed and active.
+- [ ] CI gate configured and required.
+- [ ] Doc gardening report can be generated.
+
+## Minimal Command Set (Windows)
+- `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install_hooks.ps1`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync_architecture.ps1`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_docs_sync.ps1`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/doc_gardening.ps1`
+
+## Notes For New Repositories
+- Adjust file-match rules in `check_docs_sync.ps1` first.
+- Keep manifest schema stable across projects.
+- Prefer deterministic script output for CI diffing.
