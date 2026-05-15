@@ -25,6 +25,12 @@ Doc placement rule:
 - Lessons, incidents, and feedback closure go to `docs_cowokr/changelog/`.
 - Every new file under `docs_cowokr/` should keep the numeric prefix convention.
 
+Agent request method:
+- The user does not need to list every file when asking for a rebuild or rewrite.
+- It is enough to state the outcome, the missing or changed artifact, and the placement rule.
+- The agent should infer the target folder from the doc placement rule and task navigation.
+- If the task affects architecture, workflow, or structure, the agent must update the manifest and the impacted governance/architecture docs in the same scope.
+
 Practical interpretation:
 - Implementation-only, no external behavior change: Git commit traceability is primary; docs update optional (or changelog only).
 - Architecture/workflow/module-boundary/protocol/usage change: docs update is mandatory.

@@ -40,3 +40,10 @@
 - Run:
 - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync_architecture.ps1`
 - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_docs_sync.ps1`
+
+## How To Ask The Agent
+- You do not need to describe every file in detail.
+- State the goal, what disappeared or changed, and what should be rebuilt.
+- Example: "The old back-end execution-plan doc is gone. Rebuild the project framework, follow governance rules, and place the result in the correct docs folder."
+- The agent should infer the destination folder from `docs_cowokr/governance/02-DOC_POLICY.md` and `docs_cowokr/Architecture/15-TASK_NAVIGATION.md`.
+- If the request changes architecture, workflow, or directory structure, the agent must also update `docs_cowokr/Architecture/file_manifest.json` and the relevant architecture/governance docs.

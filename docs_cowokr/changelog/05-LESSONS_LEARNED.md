@@ -76,3 +76,19 @@ Use one entry per incident/fix so future agent runs avoid repeat failures.
 - Production Risk Decision: Low
 - Reuse Instruction for Next Agent: when adding a new doc, choose the folder by content type first, then assign the next numeric prefix inside that folder
 - Related Commit(s): pending
+
+---
+
+- Lesson ID: LL-20260515-005
+- Date: 2026-05-15
+- Task/Scope: agent request formulation method and missing-doc rebuild guidance
+- Symptom: user wanted to ask for a rewrite without enumerating every target file
+- Root Cause: the task intake docs did not state the minimal request pattern clearly enough
+- Fix: added a rule that the user can describe outcome + missing artifact + placement rule, and the agent will infer the destination from governance/navigation docs
+- New Guardrail Added: if a doc is missing, request a rebuild by outcome instead of by full file list; the agent must infer the correct docs folder and update manifest/governance when structure changes
+- Verification Evidence (paths): docs_cowokr/governance/templates/01-TASK_INPUT_TEMPLATE.md; docs_cowokr/governance/02-DOC_POLICY.md; docs_cowokr/governance/05-HARNESS_ENGINEERING_PLAYBOOK_ZH.md
+- Agent Tool-Call Notes: kept the wording short so future agents can apply it without expanding context
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: when the user says a doc is missing or a framework should be rebuilt, ask only for goal/scope if needed; otherwise infer placement from the governance docs and proceed
+- Related Commit(s): pending
