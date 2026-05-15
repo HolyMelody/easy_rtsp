@@ -40,6 +40,10 @@ A task is considered "Done" only if all items below are true:
 - New/updated source comments follow intent-first policy (no obvious narration).
 - Source-code comments are English-by-default.
 
+9. Document compaction discipline
+- Long docs follow context hygiene rules (`CURRENT + HISTORY` split when oversized).
+- Handoff points to concise execution view, not only full historical narrative.
+
 ## Result Levels
 - PASS: all hard-gate items satisfied.
 - CONDITIONAL PASS: only non-blocking doc polish missing (no build/gate/function failures).

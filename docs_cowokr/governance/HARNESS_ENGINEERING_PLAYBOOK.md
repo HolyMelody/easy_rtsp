@@ -65,6 +65,20 @@ Run this on every agent execution cycle before final commit/push:
 5. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/repo_size_check.ps1`
 6. Update impacted docs under `docs_cowokr` in the same change scope.
 7. Append incident/fix feedback into `docs_cowokr/changelog/LESSONS_LEARNED.md` following `OPS_FEEDBACK_CLOSED_LOOP.md`.
+8. Apply document compaction rules when doc size/context drifts.
+
+## Step 8: Document Compaction And Context Hygiene
+1. If a long planning/report doc exceeds ~800 lines, split it into:
+- `*_CURRENT.md` (current execution view)
+- `*_HISTORY.md` (archived long narrative)
+2. Keep a strict top summary:
+- `TL;DR`
+- `Current Status`
+- `Next Actions`
+3. Handoff rule:
+- Next agent must read concise execution view first.
+4. Preserve stable headers/paths for cache-friendly retrieval.
+5. Move stale paragraphs to history/archive instead of deleting traceability.
 
 ## Practical Rule Set (Code vs Docs)
 1. If a change is implementation-only and does not alter external behavior:
@@ -90,6 +104,7 @@ Run this on every agent execution cycle before final commit/push:
 - [ ] Task completion follows `docs_cowokr/governance/ACCEPTANCE_GATE.md`.
 - [ ] Feedback closed loop is recorded (`LESSONS_LEARNED.md` + tool-call/environment/risk notes).
 - [ ] Commenting policy is enforced (intent-first, English-by-default).
+- [ ] Document compaction/hygiene rules are enforced for long docs.
 
 ## Minimal Command Set (Windows)
 - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install_hooks.ps1`
