@@ -28,4 +28,5 @@ For UI-related edits under `RTSP-Analyzer/src/ui/**`:
 
 ## Weekly/Milestone Maintenance
 - Run `doc_gardening.ps1` (when available) to detect stale/duplicate docs.
+- Run `repo_size_check.ps1` to monitor pack size and capacity risk.
 - Keep architecture docs concise and current.

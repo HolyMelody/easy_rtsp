@@ -344,22 +344,6 @@
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkInterfaceResolver.cpp",
-        "project":  "backend",
-        "module":  "misc",
-        "role":  "tshark integration pipeline",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkInterfaceResolver.h",
-        "project":  "backend",
-        "module":  "misc",
-        "role":  "tshark integration pipeline",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
         "path":  "RTSP-Analyzer - back/src\\probe\\TSharkJsonParser.cpp",
         "project":  "backend",
         "module":  "misc",
@@ -1310,14 +1294,6 @@
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage.cpp.bak",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "main analysis page orchestration",
-        "core":  false,
-        "ignore_by_default":  true
     },
     {
         "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage.h",
