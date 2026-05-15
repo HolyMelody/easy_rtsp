@@ -165,18 +165,19 @@ Use this set when cost control is a first-class goal.
 - record incidents and reuse instructions in `LESSONS_LEARNED.md`
 - treat recurring mistakes as pattern debt and remove the pattern
 
-9. Context budget:
-- set a max context budget per run
-- compact before execution if budget is exceeded
-
-10. Hotset loading:
+9. Hotset loading:
 - keep a small task-domain file hotset
 - load hotset first, expand only when blocked
 
-11. Artifact-first debugging:
+10. Artifact-first debugging:
 - inspect screenshot/log/metrics/traces before broad code scans
 - turn raw artifacts into bounded facts
 
-12. Two-stage model pipeline:
+11. Two-stage model pipeline:
 - use small/cheap models for routing, retrieval, and compaction
 - reserve expensive model calls for final reasoning and edits
+
+12. Scope firewall plus compacted context:
+- enforce task-scope directory allowlists (for example UI/docs/backend)
+- block cross-scope bulk scans by default and require explicit override
+- compact long thread history into a short state snapshot

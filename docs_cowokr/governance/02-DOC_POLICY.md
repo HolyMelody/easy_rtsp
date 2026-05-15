@@ -66,6 +66,23 @@ Cache / context rule:
 - High cache hit and low context cost usually come from one theme per commit, stable doc paths, short task requests, and compact execution views.
 - Avoid changing doc locations or headings unless the structure really changed.
 
+Scope routing rule:
+- Each parallel thread must declare a task scope (`UI`, `BACKEND`, `DOCS`, `GOVERNANCE`).
+- Context loading must follow scope allowlists; cross-scope bulk scanning is blocked by default.
+- Cross-scope reads require explicit justification in the task record.
+
+Static base rule:
+- Keep shared low-change docs as a global static base (for example `AGENTS.md`, doc policy, task navigation, manifest schema notes).
+- Reuse the same static base across threads and refresh it only on versioned updates.
+
+Chunk trimming rule:
+- Prefer function-chunk and direct-dependency loading over full-file/full-folder loading.
+- Exclude verbose compile logs, historical commit dumps, and unrelated macro/layout blocks from prompt context.
+
+Sliding compaction rule:
+- For long threads, replace older interaction history with a short state snapshot.
+- Snapshot must keep: goal, done, blockers, next action, evidence paths.
+
 Commit and push hard rules:
 - One commit = one business theme (no multi-theme mixed commits).
 - If any required check fails, commit/push is forbidden.
