@@ -59,6 +59,7 @@ QString ReportExporterMd::generateHeader(const QString& targetUrl)
     QString header = "# RTSP Analysis Report\n\n";
     header += QString("**Target URL:** `%1`  \n").arg(targetUrl);
     header += QString("**Export Time:** `%1`  \n\n").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
+    header += "**Field Units:** time is milliseconds unless marked seconds; loss rates are percent; bitrate is Kbps; sizes are bytes.  \n\n";
     header += "---\n\n";
     return header;
 }
@@ -90,7 +91,7 @@ QString ReportExporterMd::generateCodecSection(const CodecScore& codec)
     section += QString("| Metric | Score | Detail |\n");
     section += QString("| :--- | :--- | :--- |\n");
     section += QString("| **Codec Overall Score** | **%1** | - |\n").arg(codec.overallScore, 0, 'f', 1);
-    section += QString("| GOP Stability | %1 | Avg Length: %2ms |\n").arg(codec.gopStability, 0, 'f', 1).arg(codec.avgGopSize, 0, 'f', 0);
+    section += QString("| GOP Stability | %1 | Avg Length: %2 ms |\n").arg(codec.gopStability, 0, 'f', 1).arg(codec.avgGopSize, 0, 'f', 0);
     section += QString("| I/P Size Ratio | %1 | Ratio: %2x |\n").arg(codec.iFrameRatioScore, 0, 'f', 1).arg(codec.iToPRatio, 0, 'f', 1);
     section += QString("| NALU Compliance | %1 | Missing SPS/PPS: %2 |\n").arg(codec.naluCompliance, 0, 'f', 1).arg(codec.missingSpsPpsCount);
     section += "\n";
@@ -164,7 +165,7 @@ QString ReportExporterMd::generateKeyframePayloads(const QVector<NALUInfo>& nalu
     for (const auto& nalu : naluRecords) {
         if (!nalu.payload.isEmpty()) {
             found = true;
-            section += QString("### %1 (at %2ms, %3 bytes)\n")
+    section += QString("### %1 (at %2 ms, %3 bytes)\n")
                 .arg(nalu.typeName)
                 .arg(nalu.timestampMs)
                 .arg(nalu.size);
@@ -253,7 +254,7 @@ QString ReportExporterMd::generateQoSSection(const QVector<RTPStats>& samples)
     section += "\n";
 
     section += "### 5.2 Network Metrics Timeline\n";
-    section += "| Index | Bitrate (Kbps) | Loss Rate | Jitter (ms) | Decoded Frames |\n";
+    section += "| Index | Bitrate (Kbps) | Loss Rate (%) | Jitter (ms) | Decoded Frames |\n";
     section += "| :--- | :--- | :--- | :--- | :--- |\n";
 
     int start = qMax(0, samples.size() - 10);
@@ -275,7 +276,7 @@ QString ReportExporterMd::generateExpertPacketsSection(const QVector<PacketSumma
     QString section = "## 2.1 Expert Packet Snapshot (Physical Layers)\n\n";
     section += "> **Note:** To prevent huge file size, only signaling and sampled RTP/RTCP packets are shown.\n\n";
     
-    section += "| No. | Time | Protocol | Source | Destination | Info |\n";
+    section += "| No. | Time (sec) | Protocol | Source | Destination | Info |\n";
     section += "| :--- | :--- | :--- | :--- | :--- | :--- |\n";
 
     int total = packets.size();
