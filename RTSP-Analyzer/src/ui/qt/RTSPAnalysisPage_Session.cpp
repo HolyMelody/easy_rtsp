@@ -1344,9 +1344,80 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     for (int i = qMax(0, m_anomalySnapshots.size() - maxAnomalies); i < m_anomalySnapshots.size(); ++i) {
         anomalies.append(m_anomalySnapshots.at(i));
     }
+    QJsonObject signalingEvidence;
+    signalingEvidence["source_type"] = "signaling_shadow_log";
+    signalingEvidence["source_id"] = "signaling.shadow.latest";
+    signalingEvidence["record_count"] = m_signalingShadowLog.isEmpty() ? 0 : m_signalingShadowLog.count('\n') + 1;
+    signalingEvidence["excerpt_char_limit"] = 4000;
+    signalingEvidence["excerpt"] = m_signalingShadowLog.left(4000);
+
+    QJsonObject evidenceSchema;
+    evidenceSchema["schema_version"] = "evidence_schema.v1";
+    evidenceSchema["bounded"] = true;
+    evidenceSchema["field_naming"] = "snake_case";
+    evidenceSchema["time_unit"] = "milliseconds unless key suffix is _sec or _seconds";
+    evidenceSchema["rate_unit"] = "percent for keys ending with _pct; kilobits per second for bitrate_kbps";
+    evidenceSchema["sensitive_fields"] = includeSensitive ? "included" : "redacted";
+    evidenceSchema["primary_sections"] = QJsonArray{
+        "session_summary",
+        "score_summary",
+        "qos_network_summary",
+        "sdp_summary",
+        "gop_video_diagnostics",
+        "packet_protocol_layer_summary",
+        "deep_analysis_summary",
+        "event_timeline"
+    };
+
+    QJsonArray evidenceSummary;
+    auto appendEvidenceSummary = [&evidenceSummary](const QString& sourceType,
+                                                    const QString& sourceId,
+                                                    const QString& title,
+                                                    int count,
+                                                    const QString& unit,
+                                                    const QString& confidence,
+                                                    const QString& notes) {
+        QJsonObject item;
+        item["source_type"] = sourceType;
+        item["source_id"] = sourceId;
+        item["title"] = title;
+        item["count"] = count;
+        item["unit"] = unit;
+        item["confidence"] = confidence;
+        item["notes"] = notes;
+        evidenceSummary.append(item);
+    };
+    appendEvidenceSummary("qos", "qos_network_summary.recent_samples",
+                          "Recent QoS samples", qosSamples.size(), "samples",
+                          qosSamples.isEmpty() ? "low" : "medium",
+                          QString("Latest %1 samples plus aggregate window fields.").arg(kMaxRecentQosSamples));
+    appendEvidenceSummary("sdp", "sdp_summary.media_streams",
+                          "SDP media streams", mediaStreams.size(), "streams",
+                          mediaStreams.isEmpty() ? "low" : "high",
+                          "Parsed SDP media descriptions and bounded attributes.");
+    appendEvidenceSummary("gop", "gop_video_diagnostics.recent_nalu_sequence",
+                          "Recent NALU sequence", recentNalus.size(), "nalus",
+                          recentNalus.isEmpty() ? "low" : "medium",
+                          QString("Latest %1 cached NALU records.").arg(kMaxRecentNalus));
+    appendEvidenceSummary("packet", "packet_protocol_layer_summary.recent_packets",
+                          "Recent packet summaries", packetLayer.value("recent_packets").toArray().size(), "packets",
+                          packetLayer.isEmpty() ? "low" : "medium",
+                          QString("Packet scan window capped at %1 records.").arg(kPacketScanWindow));
+    appendEvidenceSummary("anomaly", "evidence.anomalies",
+                          "Recent anomaly snapshots", anomalies.size(), "items",
+                          anomalies.isEmpty() ? "low" : "medium",
+                          "Latest bounded anomaly snapshots from the analyzer.");
+    appendEvidenceSummary("signaling", "evidence.signaling_shadow",
+                          "Signaling shadow excerpt", signalingEvidence.value("record_count").toInt(), "lines",
+                          m_signalingShadowLog.isEmpty() ? "low" : "medium",
+                          "Excerpt is capped and may omit older signaling lines.");
+
+    root["evidence_schema"] = evidenceSchema;
+    root["evidence_summary"] = evidenceSummary;
     root["evidence"] = QJsonObject{
         {"anomalies", anomalies},
-        {"signaling_shadow_excerpt", m_signalingShadowLog.left(4000)}
+        {"signaling_shadow", signalingEvidence},
+        {"signaling_shadow_excerpt", signalingEvidence.value("excerpt").toString()}
     };
 
     QJsonArray recentEvents;
@@ -1382,6 +1453,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
     const QJsonObject gop = context.value("gop_video_diagnostics").toObject();
     const QJsonObject packets = context.value("packet_protocol_layer_summary").toObject();
     const QJsonObject timeline = context.value("event_timeline").toObject();
+    const QJsonArray evidenceSummary = context.value("evidence_summary").toArray();
 
     QStringList lines;
     lines << "AI Context";
@@ -1398,12 +1470,23 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
     lines << QString("Runtime: %1 seconds").arg(QString::number(session.value("elapsed_seconds").toDouble(), 'f', 1));
     lines << "";
     lines << "Data Sources";
-    lines << QString("QoS: %1 samples").arg(session.value("qos_sample_count").toInt());
-    lines << QString("GOP/NALU: %1 cached records").arg(gop.value("total_cached_nalus").toInt());
-    lines << QString("SDP: %1").arg(sdp.value("media_streams").toArray().isEmpty() ? "not available" : "available");
-    lines << QString("Packets: recent %1 scanned / %2 included")
-        .arg(packets.value("scan_window").toInt())
-        .arg(packets.value("recent_packets").toArray().size());
+    if (!evidenceSummary.isEmpty()) {
+        for (const QJsonValue& value : evidenceSummary) {
+            const QJsonObject item = value.toObject();
+            lines << QString("%1: %2 %3 (%4)")
+                .arg(item.value("title").toString(),
+                     QString::number(item.value("count").toInt()),
+                     item.value("unit").toString(),
+                     item.value("confidence").toString("unknown"));
+        }
+    } else {
+        lines << QString("QoS: %1 samples").arg(session.value("qos_sample_count").toInt());
+        lines << QString("GOP/NALU: %1 cached records").arg(gop.value("total_cached_nalus").toInt());
+        lines << QString("SDP: %1").arg(sdp.value("media_streams").toArray().isEmpty() ? "not available" : "available");
+        lines << QString("Packets: recent %1 scanned / %2 included")
+            .arg(packets.value("scan_window").toInt())
+            .arg(packets.value("recent_packets").toArray().size());
+    }
     lines << QString("Events: %1 recorded").arg(timeline.value("total_events").toInt());
     lines << "Audio: metadata only";
     lines << "";
