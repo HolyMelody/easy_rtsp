@@ -47,3 +47,12 @@ Commenting rules:
 - Comments are for intent/constraints/tradeoffs, not for line-by-line narration.
 - Default comment language is English in source code.
 - Keep comments short and stable; avoid verbose comments likely to drift from code.
+
+Document size and context control rules (mandatory):
+- Any governance/todo report file exceeding ~800 lines must be split into:
+  - `*_CURRENT.md` (execution view, concise)
+  - `*_HISTORY.md` (archived narrative)
+- Every long document must keep a top `TL;DR` section and a `Current Status` section.
+- Agent handoff must reference concise execution view first, not full history first.
+- Historical sections older than current execution cycle should be moved to archive/history files.
+- Keep file names and section headers stable to improve cache hit and retrieval accuracy.
