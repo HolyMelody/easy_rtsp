@@ -25,6 +25,7 @@ Entry must include:
 8. Production risk decision
 9. Reuse instruction for next run
 10. Related commit(s)
+11. Document compaction action (if long docs were affected)
 
 ## Agent Tool-Call Logging (Required)
 Record high-impact tool actions:
@@ -63,6 +64,7 @@ Task is not closed unless:
 - script
 - policy
 - checklist
+4. If documentation context grew significantly, compaction/split decision is recorded.
 
 ## Reuse Protocol For Next Agent
 Before coding, next agent must read:

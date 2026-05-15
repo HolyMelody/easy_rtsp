@@ -34,6 +34,7 @@ Traceability recommendation:
 - `scripts/check_docs_sync.ps1`
 - `scripts/doc_gardening.ps1`
 - `scripts/repo_size_check.ps1`
+- `scripts/doc_compaction_check.ps1`
 - `cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug`
 - Optional CI hook should run equivalent checks when available.
 

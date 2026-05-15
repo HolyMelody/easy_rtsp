@@ -49,6 +49,7 @@ For every agent execution cycle before final push/hand-off:
 - Run `scripts/check_docs_sync.ps1`
 - Run `scripts/doc_gardening.ps1`
 - Run `scripts/repo_size_check.ps1`
+- Run `scripts/doc_compaction_check.ps1`
 - Run Debug compile once for the modified scope
 - Update impacted docs in `docs_cowokr` in the same change scope
 - Append or update one lesson entry in `docs_cowokr/changelog/LESSONS_LEARNED.md` for non-trivial fixes/incidents
