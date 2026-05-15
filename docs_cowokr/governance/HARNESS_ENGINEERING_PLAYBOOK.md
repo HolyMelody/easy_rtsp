@@ -26,6 +26,9 @@ Chinese version:
 2. Define mandatory pre-commit commands.
 3. Define UI evidence policy (screenshots/logs/metrics/traces).
 4. Link canonical docs and governance policy.
+5. Define commenting policy:
+- comments for intent/constraints/tradeoffs only
+- source-code comments default to English
 
 ## Step 3: Add Sync/Check Scripts
 1. `sync_architecture.ps1`: regenerate architecture manifest/index.
@@ -61,6 +64,7 @@ Run this on every agent execution cycle before final commit/push:
 4. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/doc_gardening.ps1`
 5. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/repo_size_check.ps1`
 6. Update impacted docs under `docs_cowokr` in the same change scope.
+7. Append incident/fix feedback into `docs_cowokr/changelog/LESSONS_LEARNED.md` following `OPS_FEEDBACK_CLOSED_LOOP.md`.
 
 ## Practical Rule Set (Code vs Docs)
 1. If a change is implementation-only and does not alter external behavior:
@@ -84,6 +88,8 @@ Run this on every agent execution cycle before final commit/push:
 - [ ] Doc gardening report can be generated.
 - [ ] Per-run maintenance checks are executed before each push.
 - [ ] Task completion follows `docs_cowokr/governance/ACCEPTANCE_GATE.md`.
+- [ ] Feedback closed loop is recorded (`LESSONS_LEARNED.md` + tool-call/environment/risk notes).
+- [ ] Commenting policy is enforced (intent-first, English-by-default).
 
 ## Minimal Command Set (Windows)
 - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install_hooks.ps1`

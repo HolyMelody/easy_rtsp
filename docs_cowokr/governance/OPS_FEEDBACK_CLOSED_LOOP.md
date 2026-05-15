@@ -1,0 +1,75 @@
+# Ops Feedback Closed Loop
+
+## Purpose
+Turn every incident/fix into reusable execution intelligence so the next agent run is faster and safer.
+
+## Scope
+This applies to:
+- agent tool calls
+- environment judgment (dev/staging/prod-like)
+- risk decisions and rollbacks
+- post-fix prevention rules
+
+## Mandatory Records Per Task
+For every non-trivial task, append one entry in:
+- `docs_cowokr/changelog/LESSONS_LEARNED.md`
+
+Entry must include:
+1. Symptom
+2. Root cause
+3. Fix applied
+4. New guardrail (script/policy/checklist)
+5. Verification evidence
+6. Agent tool-call notes
+7. Environment judgment
+8. Production risk decision
+9. Reuse instruction for next run
+10. Related commit(s)
+
+## Agent Tool-Call Logging (Required)
+Record high-impact tool actions:
+- Git history rewrite / force-push
+- hook bypass (`--no-verify`)
+- large filesystem operations
+- build system regeneration
+- dependency changes
+
+Minimum log fields:
+- action
+- reason
+- risk
+- fallback/rollback
+- result
+
+## Environment Judgment (Required)
+Agent must classify run context before risky actions:
+- `DEV_LOCAL`
+- `PROD_LIKE_REPO` (main branch + shared remote)
+- `PROD_ENV` (real runtime systems, if applicable)
+
+If not `DEV_LOCAL`, high-risk actions require explicit risk note in task output and lesson entry.
+
+## Production Risk Decision Matrix
+1. Low risk: normal commit/push.
+2. Medium risk: isolate by small commit + verification proof.
+3. High risk: backup branch + explicit rollback plan + post-action validation.
+
+## Closure Definition (Extended DoD)
+Task is not closed unless:
+1. Functional DoD passes (`ACCEPTANCE_GATE.md`).
+2. Lessons entry is written.
+3. New prevention rule is mapped to at least one artifact:
+- hook
+- script
+- policy
+- checklist
+
+## Reuse Protocol For Next Agent
+Before coding, next agent must read:
+1. latest 5 entries of `LESSONS_LEARNED.md`
+2. `ACCEPTANCE_GATE.md`
+3. `DOC_POLICY.md`
+
+Then state:
+- which prior failure patterns are relevant
+- which guardrails will be enforced in this run

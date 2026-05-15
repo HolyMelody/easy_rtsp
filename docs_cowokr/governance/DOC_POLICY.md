@@ -34,4 +34,16 @@ Traceability recommendation:
 - `scripts/check_docs_sync.ps1`
 - `scripts/doc_gardening.ps1`
 - `scripts/repo_size_check.ps1`
+- `cmake --build D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\build --config Debug`
 - Optional CI hook should run equivalent checks when available.
+
+Commit and push hard rules:
+- One commit = one business theme (no multi-theme mixed commits).
+- If any required check fails, commit/push is forbidden.
+- For non-trivial incidents/fixes, a lessons entry is mandatory in `docs_cowokr/changelog/LESSONS_LEARNED.md`.
+- Lessons entries must include tool-call notes, environment judgment, and production risk decision.
+
+Commenting rules:
+- Comments are for intent/constraints/tradeoffs, not for line-by-line narration.
+- Default comment language is English in source code.
+- Keep comments short and stable; avoid verbose comments likely to drift from code.

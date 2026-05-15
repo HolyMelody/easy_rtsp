@@ -32,6 +32,14 @@ A task is considered "Done" only if all items below are true:
 - One commit = one business theme.
 - Changes are committed and pushed to `origin/master`.
 
+7. Feedback closure discipline
+- A lessons entry is added/updated in `docs_cowokr/changelog/LESSONS_LEARNED.md`.
+- Agent tool-call and environment/risk judgment are recorded per `OPS_FEEDBACK_CLOSED_LOOP.md`.
+
+8. Commenting discipline
+- New/updated source comments follow intent-first policy (no obvious narration).
+- Source-code comments are English-by-default.
+
 ## Result Levels
 - PASS: all hard-gate items satisfied.
 - CONDITIONAL PASS: only non-blocking doc polish missing (no build/gate/function failures).
@@ -55,6 +63,7 @@ Evidence: <artifact paths>
 Commit(s): <hash list>
 Push: PASS/FAIL
 Residual Risks: <if any>
+Lessons Entry: <lesson id/path>
 ```
 
 ## Fail-Fast Rule

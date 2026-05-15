@@ -21,6 +21,12 @@ Commit granularity gate:
 - `docs_cowokr` is the active documentation root (SSOT).
 - `docs_cowokr/Architecture/file_manifest.json` must be kept in sync with source changes.
 
+## Commenting Policy (Mandatory)
+- Comments are required only for non-obvious decisions, constraints, or tradeoffs.
+- Do not write comments that merely restate obvious code behavior.
+- Code comments must use English by default to avoid encoding issues and improve cross-agent reuse.
+- Prefer short intent comments (1-3 lines) before complex blocks.
+
 ## Required Evidence For UI-impacting Changes
 For UI-related edits under `RTSP-Analyzer/src/ui/**`:
 - Attach at least one screenshot artifact under `artifacts/ui/` (manual or automated).
@@ -32,6 +38,8 @@ For UI-related edits under `RTSP-Analyzer/src/ui/**`:
 - `docs_cowokr/governance/HIGH_CACHE_POLICY.md`
 - `docs_cowokr/governance/templates/TASK_INPUT_TEMPLATE.md`
 - `docs_cowokr/governance/ACCEPTANCE_GATE.md`
+- `docs_cowokr/governance/OPS_FEEDBACK_CLOSED_LOOP.md`
+- `docs_cowokr/changelog/LESSONS_LEARNED.md`
 - `artifacts/README.md`
 
 ## Mandatory Per-Run Maintenance
@@ -43,3 +51,4 @@ For every agent execution cycle before final push/hand-off:
 - Run `scripts/repo_size_check.ps1`
 - Run Debug compile once for the modified scope
 - Update impacted docs in `docs_cowokr` in the same change scope
+- Append or update one lesson entry in `docs_cowokr/changelog/LESSONS_LEARNED.md` for non-trivial fixes/incidents
