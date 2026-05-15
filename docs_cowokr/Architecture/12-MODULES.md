@@ -6,6 +6,7 @@
 Responsibility:
 - Owns main window, tabs, widgets, interactions, and rendering.
 - Aggregates incoming analysis/probe data into UI presentation.
+- Assessment Compliance Matrix supports row and multi-row copy through row selection, `Ctrl+C`, and the table context menu.
 
 Representative files:
 - `RTSPAnalysisPage.*`: page lifecycle and orchestration.

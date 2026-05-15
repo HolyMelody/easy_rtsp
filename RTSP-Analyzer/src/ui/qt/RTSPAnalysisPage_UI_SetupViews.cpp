@@ -1,8 +1,11 @@
 #include "RTSPAnalysisPage.h"
 
+#include <QAction>
+#include <QClipboard>
 #include <QDateTime>
 #include <QFileDialog>
 #include <QFrame>
+#include <QGuiApplication>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHeaderView>
@@ -13,6 +16,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QTableWidget>
 #include <QTextEdit>
 #include <QVBoxLayout>
@@ -221,13 +225,102 @@ void RTSPAnalysisPage::setupScoreDashboard()
     m_complianceTable->setShowGrid(false);
     m_complianceTable->setAlternatingRowColors(false);
     m_complianceTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_complianceTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_complianceTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_complianceTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_complianceTable->setContextMenuPolicy(Qt::CustomContextMenu);
     m_complianceTable->verticalHeader()->setVisible(false);
     m_complianceTable->horizontalHeader()->setStretchLastSection(true);
     m_complianceTable->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_complianceTable->setWordWrap(true);
     m_complianceTable->setMaximumHeight(540);
+
+    auto selectedMatrixRowsText = [this]() {
+        if (!m_complianceTable || !m_complianceTable->selectionModel()) {
+            return QString();
+        }
+
+        QVector<int> rows;
+        const QModelIndexList selectedRows = m_complianceTable->selectionModel()->selectedRows();
+        for (const QModelIndex& index : selectedRows) {
+            if (index.isValid() && !rows.contains(index.row())) {
+                rows.append(index.row());
+            }
+        }
+        if (rows.isEmpty()) {
+            const QList<QTableWidgetItem*> selectedItems = m_complianceTable->selectedItems();
+            for (QTableWidgetItem* item : selectedItems) {
+                if (item && !rows.contains(item->row())) {
+                    rows.append(item->row());
+                }
+            }
+        }
+        if (rows.isEmpty() && m_complianceTable->currentRow() >= 0) {
+            rows.append(m_complianceTable->currentRow());
+        }
+        std::sort(rows.begin(), rows.end());
+
+        QStringList lines;
+        QStringList headers;
+        for (int col = 0; col < m_complianceTable->columnCount(); ++col) {
+            const QTableWidgetItem* header = m_complianceTable->horizontalHeaderItem(col);
+            headers << (header ? header->text() : QString("Column %1").arg(col + 1));
+        }
+        lines << headers.join('\t');
+
+        for (int row : rows) {
+            QStringList cells;
+            for (int col = 0; col < m_complianceTable->columnCount(); ++col) {
+                const QTableWidgetItem* item = m_complianceTable->item(row, col);
+                QString text = item ? item->text() : QString();
+                text.replace('\n', ' ');
+                text.replace('\r', ' ');
+                cells << text;
+            }
+            lines << cells.join('\t');
+        }
+        return lines.size() > 1 ? lines.join('\n') : QString();
+    };
+
+    auto copySelectedMatrixRows = [selectedMatrixRowsText]() {
+        const QString text = selectedMatrixRowsText();
+        if (!text.isEmpty()) {
+            QGuiApplication::clipboard()->setText(text);
+        }
+    };
+
+    auto* copyShortcut = new QShortcut(QKeySequence::Copy, m_complianceTable);
+    copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(copyShortcut, &QShortcut::activated, this, copySelectedMatrixRows);
+
+    connect(m_complianceTable, &QWidget::customContextMenuRequested, this,
+            [this, copySelectedMatrixRows](const QPoint& pos) {
+        if (!m_complianceTable || !m_complianceTable->selectionModel()) {
+            return;
+        }
+        const QModelIndex clicked = m_complianceTable->indexAt(pos);
+        if (clicked.isValid()) {
+            bool clickedAlreadySelected = false;
+            const QModelIndexList selectedRows = m_complianceTable->selectionModel()->selectedRows();
+            for (const QModelIndex& selected : selectedRows) {
+                if (selected.row() == clicked.row()) {
+                    clickedAlreadySelected = true;
+                    break;
+                }
+            }
+            if (!clickedAlreadySelected) {
+                m_complianceTable->clearSelection();
+                m_complianceTable->selectRow(clicked.row());
+            }
+        }
+
+        QMenu menu(m_complianceTable);
+        QAction* copyAction = menu.addAction("Copy Selected Row(s)");
+        copyAction->setEnabled(!m_complianceTable->selectionModel()->selectedRows().isEmpty()
+                               || m_complianceTable->currentRow() >= 0);
+        if (menu.exec(m_complianceTable->viewport()->mapToGlobal(pos)) == copyAction) {
+            copySelectedMatrixRows();
+        }
+    });
     matrixLayout->addWidget(m_complianceTable, 1);
     mainLayout->addWidget(matrixCard, 1);
 
