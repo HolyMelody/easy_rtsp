@@ -1,6 +1,7 @@
 ﻿#include "TSharkProcess.h"
 #include "TSharkBatchDispatcher.h"
 #include "TSharkCommandBuilder.h"
+#include "TSharkProcessRunner.h"
 #include "TSharkParserWorker.h"
 #include <QDebug>
 #include <QFileInfo>
@@ -93,10 +94,9 @@ bool TSharkProcess::analyzePcap(const QString& filePath, const QString& filter)
     const QStringList arguments = TSharkCommandBuilder::offlineAnalysisArgs(filePath, filter);
 
     qDebug() << "[TShark] Starting offline analysis:" << arguments.join(" ");
-    m_process->start(m_tsharkPath, arguments);
-    
-    if (!m_process->waitForStarted()) {
-        emit errorOccurred("Failed to start TShark process at: " + m_tsharkPath);
+    QString error;
+    if (!TSharkProcessRunner::start(m_process, m_tsharkPath, arguments, &error)) {
+        emit errorOccurred(error);
         return false;
     }
 
@@ -270,9 +270,9 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     const QStringList arguments = TSharkCommandBuilder::liveCaptureArgs(interfaceName, filter, m_tsharkBufferSize);
 
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
-    m_process->start(m_tsharkPath, arguments);
-    if (!m_process->waitForStarted()) {
-        emit errorOccurred("Failed to start live TShark capture at: " + m_tsharkPath);
+    QString error;
+    if (!TSharkProcessRunner::start(m_process, m_tsharkPath, arguments, &error)) {
+        emit errorOccurred(error);
         return false;
     }
     return true;
@@ -286,8 +286,7 @@ QString TSharkProcess::getPacketDetail(int frameNumber) {
     QProcess proc;
     const QStringList args = TSharkCommandBuilder::packetDetailArgs(m_lastPcapPath, frameNumber);
 
-    proc.start(m_tsharkPath, args);
-    if (!proc.waitForStarted() || !proc.waitForFinished(5000)) {
+    if (!TSharkProcessRunner::start(&proc, m_tsharkPath, args, nullptr) || !proc.waitForFinished(5000)) {
         return "{\"error\": \"TShark timeout or failed to start\"}";
     }
 
@@ -309,12 +308,7 @@ void TSharkProcess::stopCapture()
     if (m_process->state() != QProcess::NotRunning) {
         m_userStopped = true; 
         m_batchDispatcher->setStopped(true);
-        m_process->terminate();
-        // Synchronous wait: must ensure tshark exits before we proceed
-        if (!m_process->waitForFinished(3000)) {
-            m_process->kill();
-            m_process->waitForFinished(1000);
-        }
+        TSharkProcessRunner::stop(m_process);
     }
 }
 
