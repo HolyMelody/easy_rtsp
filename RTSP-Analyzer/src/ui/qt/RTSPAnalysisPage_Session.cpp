@@ -111,12 +111,15 @@ void collectTreeLines(QTreeWidgetItem* item, int depth, QStringList& lines, int 
     }
 }
 
-QVariantMap chatMessage(const QString& role, const QString& content)
+QVariantMap chatMessage(const QString& role, const QString& content, const QVariantMap& metadata = QVariantMap())
 {
     QVariantMap message;
     message["role"] = role;
     message["content"] = content;
     message["timestamp"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+    if (!metadata.isEmpty()) {
+        message["metadata"] = metadata;
+    }
     return message;
 }
 
@@ -131,10 +134,89 @@ QString chatRoleLabel(const QString& role)
     return "System";
 }
 
+QVariantMap diagnosisCardMetadata(const QJsonObject& context, const QString& statusText)
+{
+    QVariantMap metadata;
+    metadata["card_type"] = "diagnosis_result";
+    metadata["confidence_label"] = "Evidence-bound";
+    metadata["confidence_note"] =
+        "AI output is an explanation layer. Deterministic scores and captured evidence remain authoritative.";
+    metadata["status"] = statusText;
+
+    QVariantList sources;
+    const QJsonArray evidenceSummary = context.value("evidence_summary").toArray();
+    for (const QJsonValue& value : evidenceSummary) {
+        const QJsonObject item = value.toObject();
+        QVariantMap source;
+        source["title"] = item.value("title").toString();
+        source["source_type"] = item.value("source_type").toString();
+        source["source_id"] = item.value("source_id").toString();
+        source["confidence"] = item.value("confidence").toString();
+        source["count"] = item.value("count").toInt();
+        source["unit"] = item.value("unit").toString();
+        sources.append(source);
+    }
+    metadata["sources"] = sources;
+    return metadata;
+}
+
+QString diagnosisCardHtml(const QVariantMap& metadata)
+{
+    if (metadata.value("card_type").toString() != "diagnosis_result") {
+        return QString();
+    }
+
+    QString html;
+    html += "<div style='margin-top:10px;border-top:1px solid #E5E7EB;padding-top:8px;'>";
+    html += "<div style='font-size:12px;font-weight:700;color:#374151;margin-bottom:4px;'>Confidence</div>";
+    html += QString(
+        "<div style='background:#EEF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:7px 8px;color:#1F2937;'>"
+        "<b>%1</b><br><span style='color:#4B5563;'>%2</span></div>")
+        .arg(metadata.value("confidence_label").toString().toHtmlEscaped(),
+             metadata.value("confidence_note").toString().toHtmlEscaped());
+
+    const QString status = metadata.value("status").toString();
+    if (!status.isEmpty()) {
+        html += QString("<div style='font-size:12px;color:#6B7280;margin-top:6px;'>%1</div>")
+            .arg(status.toHtmlEscaped());
+    }
+
+    const QVariantList sources = metadata.value("sources").toList();
+    html += "<div style='font-size:12px;font-weight:700;color:#374151;margin:9px 0 4px 0;'>Sources</div>";
+    if (sources.isEmpty()) {
+        html += "<div style='color:#6B7280;'>No bounded evidence source was attached.</div>";
+    } else {
+        html += "<div style='display:block;'>";
+        const int maxSources = qMin(6, sources.size());
+        for (int i = 0; i < maxSources; ++i) {
+            const QVariantMap source = sources.at(i).toMap();
+            html += QString(
+                "<div style='border:1px solid #E5E7EB;border-radius:6px;padding:6px 8px;margin:4px 0;background:#FFFFFF;'>"
+                "<div style='font-weight:600;color:#111827;'>%1</div>"
+                "<div style='font-size:11px;color:#6B7280;'>%2 · %3 · %4 %5 · confidence %6</div>"
+                "</div>")
+                .arg(source.value("title").toString().toHtmlEscaped(),
+                     source.value("source_type").toString().toHtmlEscaped(),
+                     source.value("source_id").toString().toHtmlEscaped(),
+                     source.value("count").toString().toHtmlEscaped(),
+                     source.value("unit").toString().toHtmlEscaped(),
+                     source.value("confidence").toString().toHtmlEscaped());
+        }
+        if (sources.size() > maxSources) {
+            html += QString("<div style='font-size:11px;color:#6B7280;'>+%1 more bounded sources in AI Context.</div>")
+                .arg(sources.size() - maxSources);
+        }
+        html += "</div>";
+    }
+    html += "</div>";
+    return html;
+}
+
 QString chatBubbleHtml(const QVariantMap& message)
 {
     const QString role = message.value("role").toString();
     const QString content = message.value("content").toString().toHtmlEscaped().replace("\n", "<br>");
+    const QString metadataHtml = diagnosisCardHtml(message.value("metadata").toMap());
     const QString timestamp = message.value("timestamp").toString().toHtmlEscaped();
     const QString align = role == "user" ? "right" : "left";
     const QString bubbleBg = role == "user" ? "#E8F2FF" : (role == "assistant" ? "#F9FAFB" : "#FFF7ED");
@@ -146,10 +228,10 @@ QString chatBubbleHtml(const QVariantMap& message)
         "<div style='margin:10px 0;text-align:%1;'>"
         "<div style='display:inline-block;max-width:%2;text-align:left;'>"
         "<div style='font-size:11px;color:%3;font-weight:600;margin:0 6px 4px 6px;'>%4 <span style='color:#9CA3AF;font-weight:400;'>%5</span></div>"
-        "<div style='background:%6;border:1px solid %7;border-radius:10px;padding:10px 12px;line-height:1.45;color:#111827;'>%8</div>"
+        "<div style='background:%6;border:1px solid %7;border-radius:10px;padding:10px 12px;line-height:1.45;color:#111827;'>%8%9</div>"
         "</div>"
         "</div>")
-        .arg(align, width, labelColor, chatRoleLabel(role).toHtmlEscaped(), timestamp, bubbleBg, border, content);
+        .arg(align, width, labelColor, chatRoleLabel(role).toHtmlEscaped(), timestamp, bubbleBg, border, content, metadataHtml);
 }
 
 } // namespace
@@ -405,6 +487,10 @@ void RTSPAnalysisPage::loadAiChatHistory()
         message["role"] = role;
         message["content"] = content;
         message["timestamp"] = obj.value("timestamp").toString();
+        const QJsonObject metadata = obj.value("metadata").toObject();
+        if (!metadata.isEmpty()) {
+            message["metadata"] = metadata.toVariantMap();
+        }
         m_aiChatMessages.push_back(message);
     }
 }
@@ -418,6 +504,10 @@ void RTSPAnalysisPage::saveAiChatHistory() const
         obj["role"] = message.value("role").toString();
         obj["content"] = message.value("content").toString();
         obj["timestamp"] = message.value("timestamp").toString();
+        const QVariantMap metadata = message.value("metadata").toMap();
+        if (!metadata.isEmpty()) {
+            obj["metadata"] = QJsonObject::fromVariantMap(metadata);
+        }
         messages.append(obj);
     }
 
@@ -425,12 +515,15 @@ void RTSPAnalysisPage::saveAiChatHistory() const
     settings.setValue("ai/chat_history_json", QJsonDocument(messages).toJson(QJsonDocument::Compact));
 }
 
-void RTSPAnalysisPage::appendAiChatMessage(const QString& role, const QString& content, bool persist)
+void RTSPAnalysisPage::appendAiChatMessage(const QString& role,
+                                           const QString& content,
+                                           bool persist,
+                                           const QVariantMap& metadata)
 {
     if (content.trimmed().isEmpty()) {
         return;
     }
-    m_aiChatMessages.push_back(chatMessage(role, content));
+    m_aiChatMessages.push_back(chatMessage(role, content, metadata));
     renderAiChatHistory();
     if (persist) {
         saveAiChatHistory();
@@ -998,7 +1091,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
         if (thinkingMessageIndex >= 0 && thinkingMessageIndex < m_aiChatMessages.size()) {
             m_aiChatMessages.removeAt(thinkingMessageIndex);
         }
-        appendAiChatMessage("assistant", resultText);
+        appendAiChatMessage("assistant", resultText, true, diagnosisCardMetadata(contextDoc.object(), summary));
         if (m_aiRunBtn) {
             m_aiRunBtn->setEnabled(true);
             m_aiRunBtn->setText("Send");

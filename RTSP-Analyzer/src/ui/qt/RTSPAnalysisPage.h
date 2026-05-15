@@ -200,7 +200,10 @@ private:
     QString redactRtspUrl(const QString& url) const;
     void loadAiChatHistory();
     void saveAiChatHistory() const;
-    void appendAiChatMessage(const QString& role, const QString& content, bool persist = true);
+    void appendAiChatMessage(const QString& role,
+                             const QString& content,
+                             bool persist = true,
+                             const QVariantMap& metadata = QVariantMap());
     void renderAiChatHistory();
     void applyAiChatImmersiveMode(bool enabled);
 
