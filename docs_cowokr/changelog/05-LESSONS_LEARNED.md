@@ -156,3 +156,19 @@ Use one entry per incident/fix so future agent runs avoid repeat failures.
 - Production Risk Decision: Low
 - Reuse Instruction for Next Agent: when cost seems high, first check whether the task changed paths, headings, theme count, or doc length before assuming model issues
 - Related Commit(s): pending
+
+---
+
+- Lesson ID: LL-20260515-010
+- Date: 2026-05-15
+- Task/Scope: add low-cost theory set and multi-thread routing strategy to reusable/governance docs
+- Symptom: cost-control concepts existed but were scattered, and multi-thread routing was not codified as an executable policy
+- Root Cause: playbooks lacked a consolidated low-cost theory section and project-specific parallel routing guidance
+- Fix: added a 12-point low-cost theory set to the reusable English playbook and added project-fit routing/budget/hotset/static-base rules to the Chinese playbook
+- New Guardrail Added: enforce single-theme runs, hotset-first loading, context budget, and thread-tag routing across UI/backend/docs/governance domains
+- Verification Evidence (paths): docs_cowokr/governance/04-HARNESS_ENGINEERING_PLAYBOOK.md; docs_cowokr/governance/05-HARNESS_ENGINEERING_PLAYBOOK_ZH.md
+- Agent Tool-Call Notes: aligned generic and project-level policies so future agents can apply the same cost-control method with different granularity
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: start every task by picking one domain tag and loading only that domain hotset plus shared static base
+- Related Commit(s): pending

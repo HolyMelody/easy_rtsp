@@ -129,3 +129,54 @@ Run this on every agent execution cycle before final commit/push:
 - Adjust file-match rules in `check_docs_sync.ps1` first.
 - Keep manifest schema stable across projects.
 - Prefer deterministic script output for CI diffing.
+
+## Low-Cost Theory Set (Token and Time)
+Use this set when cost control is a first-class goal.
+
+1. Single-theme task and single-theme commit:
+- keep one task domain per run (for example UI-only or docs-only)
+- avoid cross-domain mixed edits in one commit
+
+2. Stable path and stable heading:
+- keep doc locations and headings stable
+- avoid unnecessary renames that reduce retrieval/cache hit
+
+3. SSOT plus progressive disclosure:
+- keep a short entry document that links to deeper docs
+- do not inject full corpus into every run
+
+4. CURRENT/HISTORY split:
+- keep execution view short in `*_CURRENT.md`
+- move narrative/background to `*_HISTORY.md`
+
+5. Parallel-first maintenance execution:
+- run independent checks in parallel
+- serialize only true dependency steps
+
+6. Minimal task input:
+- provide only goal, delta, constraints, and acceptance
+- avoid long historical prompt payloads
+
+7. Mechanical invariants over prose:
+- encode critical guardrails in scripts/lint/tests
+- include actionable failure hints for self-correction
+
+8. Lesson-driven anti-regression:
+- record incidents and reuse instructions in `LESSONS_LEARNED.md`
+- treat recurring mistakes as pattern debt and remove the pattern
+
+9. Context budget:
+- set a max context budget per run
+- compact before execution if budget is exceeded
+
+10. Hotset loading:
+- keep a small task-domain file hotset
+- load hotset first, expand only when blocked
+
+11. Artifact-first debugging:
+- inspect screenshot/log/metrics/traces before broad code scans
+- turn raw artifacts into bounded facts
+
+12. Two-stage model pipeline:
+- use small/cheap models for routing, retrieval, and compaction
+- reserve expensive model calls for final reasoning and edits
