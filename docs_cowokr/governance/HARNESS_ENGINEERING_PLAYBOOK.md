@@ -3,6 +3,9 @@
 ## Purpose
 Use this playbook to bootstrap an AI-operable engineering harness in any repository.
 
+Chinese version:
+- `docs_cowokr/governance/HARNESS_ENGINEERING_PLAYBOOK_ZH.md`
+
 ## Target Outcome
 - AI and humans follow one workflow.
 - Code changes cannot bypass architecture/doc synchronization.
@@ -50,11 +53,14 @@ Minimum artifacts for non-trivial changes:
 - If available, traces/span snapshots
 Store under a predictable path (example: `artifacts/`).
 
-## Step 7: Lifecycle Management
-1. Weekly or milestone cadence: run doc gardening report.
-2. Remove stale docs or mark archived.
-3. Consolidate duplicate docs and update indices.
-4. Record key architecture changes as ADRs.
+## Step 7: Mandatory Per-Run Maintenance
+Run this on every agent execution cycle before final commit/push:
+1. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_large_files.ps1`
+2. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync_architecture.ps1`
+3. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_docs_sync.ps1`
+4. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/doc_gardening.ps1`
+5. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/repo_size_check.ps1`
+6. Update impacted docs under `docs_cowokr` in the same change scope.
 
 ## Practical Rule Set (Code vs Docs)
 1. If a change is implementation-only and does not alter external behavior:
@@ -76,6 +82,7 @@ Store under a predictable path (example: `artifacts/`).
 - [ ] Hooks installed and active.
 - [ ] CI gate configured and required.
 - [ ] Doc gardening report can be generated.
+- [ ] Per-run maintenance checks are executed before each push.
 
 ## Minimal Command Set (Windows)
 - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install_hooks.ps1`

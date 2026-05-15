@@ -28,6 +28,10 @@ Traceability recommendation:
 - Optionally record key commit id(s) in docs.
 
 ## Enforcement
-- Run `scripts/check_docs_sync.ps1` before commit.
-- Run `scripts/check_large_files.ps1` before commit.
-- Optional CI hook should run the same script.
+- On every agent run before commit/push, must run:
+- `scripts/check_large_files.ps1`
+- `scripts/sync_architecture.ps1`
+- `scripts/check_docs_sync.ps1`
+- `scripts/doc_gardening.ps1`
+- `scripts/repo_size_check.ps1`
+- Optional CI hook should run equivalent checks when available.

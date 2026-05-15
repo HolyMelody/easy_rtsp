@@ -26,7 +26,11 @@ For UI-related edits under `RTSP-Analyzer/src/ui/**`:
 - `docs_cowokr/governance/templates/TASK_INPUT_TEMPLATE.md`
 - `artifacts/README.md`
 
-## Weekly/Milestone Maintenance
-- Run `doc_gardening.ps1` (when available) to detect stale/duplicate docs.
-- Run `repo_size_check.ps1` to monitor pack size and capacity risk.
-- Keep architecture docs concise and current.
+## Mandatory Per-Run Maintenance
+For every agent execution cycle before final push/hand-off:
+- Run `scripts/check_large_files.ps1`
+- Run `scripts/sync_architecture.ps1`
+- Run `scripts/check_docs_sync.ps1`
+- Run `scripts/doc_gardening.ps1`
+- Run `scripts/repo_size_check.ps1`
+- Update impacted docs in `docs_cowokr` in the same change scope
