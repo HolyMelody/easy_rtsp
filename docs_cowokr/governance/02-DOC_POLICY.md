@@ -79,6 +79,7 @@ Document size and context control rules (mandatory):
 - Agent handoff must reference concise execution view first, not full history first.
 - Historical sections older than current execution cycle should be moved to archive/history files.
 - Keep file names and section headers stable to improve cache hit and retrieval accuracy.
+- `scripts/doc_compaction_check.ps1` ignores already-split `*_CURRENT.md` and `*_HISTORY.md` files and only flags active unsplit long docs.
 
 Non-compressible content rule:
 - Do not compress away governance, acceptance, and traceability facts.

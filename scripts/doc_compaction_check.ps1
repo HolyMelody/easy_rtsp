@@ -11,6 +11,10 @@ $mds = Get-ChildItem $docsRoot -Recurse -File -Filter *.md
 $oversized = @()
 
 foreach ($f in $mds) {
+  $name = $f.Name
+  if ($name -like '*_CURRENT.md' -or $name -like '*_HISTORY.md') {
+    continue
+  }
   $count = (Get-Content -LiteralPath $f.FullName | Measure-Object -Line).Lines
   if ($count -gt $MaxLines) {
     $oversized += [pscustomobject]@{ path = $f.FullName.Replace($RepoRoot + '\\',''); lines = $count }
