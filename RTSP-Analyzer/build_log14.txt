@@ -1,0 +1,67 @@
+﻿閫傜敤浜?.NET Framework MSBuild 鐗堟湰 17.14.40+3e7442088
+
+  Automatic MOC and UIC for target rtsp_analyzer_core
+  mocs_compilation_Release.cpp
+  ProtocolPieWidget.cpp
+  RTSPAnalysisPage.cpp
+  姝ｅ湪鐢熸垚浠ｇ爜...
+  rtsp_analyzer_core.vcxproj -> D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\RTSP-Analyzer\build\Release\rtsp_analyzer_core.lib
+  Automatic MOC and UIC for target RTSPAnalyzer
+  RTSPAnalyzer.vcxproj -> D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\RTSP-Analyzer\build\Release\RTSPAnalyzer.exe
+  'pwsh.exe' 涓嶆槸鍐呴儴鎴栧閮ㄥ懡浠わ紝涔熶笉鏄彲杩愯鐨勭▼搴?
+  鎴栨壒澶勭悊鏂囦欢銆?
+  Copying FFmpeg DLLs to output directory	Deploying Qt runtime (windeployqt) for RTSPAnalyzer
+  Adding local dependencyD:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSP-Analyzer/build/Release/avcodec-62.dll
+  Adding local dependencyD:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSP-Analyzer/build/Release/avformat-62.dll
+  Adding local dependencyD:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSP-Analyzer/build/Release/avutil-60.dll
+  Adding local dependencyD:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSP-Analyzer/build/Release/swscale-9.dll
+  Adding local dependencyD:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSP-Analyzer/build/Release/icuuc.dll
+  Adding local dependencyD:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSP-Analyzer/build/Release/swresample-6.dll
+  D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\RTSP-Analyzer\build\Release\RTSPAnalyzer.exe 64 bit, release executable
+  Adding in plugin type generic for module: Qt6Gui
+  Adding in plugin type iconengines for module: Qt6Gui
+  Adding Qt6Svg for qsvgicon.dll from plugin type: iconengines
+  Adding in plugin type imageformats for module: Qt6Gui
+EXEC : warning : Cannot find Visual Studio installation directory, VCINSTALLDIR is not set. [D:\WJH\Learn\EasyPlayer\EasyPlayer-RTSP-Win\RTSP-Analyzer\build\RTSPAnalyzer.vcxproj]
+  Adding in plugin type networkinformation for module: Qt6Network
+  Adding in plugin type platforms for module: Qt6Gui
+  Adding in plugin type styles for module: Qt6Widgets
+  Adding in plugin type tls for module: Qt6Network
+  Skipping plugin qopensslbackend.dll. Use -force-openssl or specify -openssl-root if you want to use it.
+  Performing additional pass of finding Qt plugins due to updated Qt module list: Qt6Core Qt6Gui Qt6Network Qt6Svg Qt6Widgets
+  Adding in plugin type generic for module: Qt6Gui
+  Adding in plugin type iconengines for module: Qt6Gui
+  Adding in plugin type imageformats for module: Qt6Gui
+  Adding in plugin type networkinformation for module: Qt6Network
+  Adding in plugin type platforms for module: Qt6Gui
+  Adding in plugin type styles for module: Qt6Widgets
+  Adding in plugin type tls for module: Qt6Network
+  Skipping plugin qopensslbackend.dll. Use -force-openssl or specify -openssl-root if you want to use it.
+  Direct dependencies: Qt6Core Qt6Gui Qt6Network Qt6Widgets
+  All dependencies   : Qt6Core Qt6Gui Qt6Network Qt6Widgets
+  To be deployed     : Qt6Core Qt6Gui Qt6Network Qt6Svg Qt6Widgets
+  icuuc.dll is up to date.
+  Qt6Core.dll is up to date.
+  Qt6Gui.dll is up to date.
+  Qt6Network.dll is up to date.
+  Qt6Svg.dll is up to date.
+  Qt6Widgets.dll is up to date.
+  opengl32sw.dll is up to date.
+  dxcompiler.dll is up to date.
+  dxil.dll is up to date.
+  qtuiotouchplugin.dll is up to date.
+  qsvgicon.dll is up to date.
+  qgif.dll is up to date.
+  qicns.dll is up to date.
+  qico.dll is up to date.
+  qjpeg.dll is up to date.
+  qsvg.dll is up to date.
+  qtga.dll is up to date.
+  qtiff.dll is up to date.
+  qwbmp.dll is up to date.
+  qwebp.dll is up to date.
+  qnetworklistmanager.dll is up to date.
+  qwindows.dll is up to date.
+  qmodernwindowsstyle.dll is up to date.
+  qcertonlybackend.dll is up to date.
+  qschannelbackend.dll is up to date.

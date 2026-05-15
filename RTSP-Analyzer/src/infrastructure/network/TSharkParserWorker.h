@@ -1,0 +1,37 @@
+﻿#pragma once
+
+#include <QObject>
+#include <QThread>
+#include <QByteArray>
+#include <QVector>
+#include <QMap>
+#include <QJsonObject>
+#include "TSharkProcess.h"
+
+namespace nccs {
+
+class TSharkParserWorker : public QObject {
+    Q_OBJECT
+public:
+    explicit TSharkParserWorker(QObject* parent = nullptr);
+
+public slots:
+    void processData(const QByteArray& data);
+    void reset();
+
+signals:
+    void packetParsed(const nccs::TSharkPacket& packet);
+    void errorOccurred(const QString& error);
+
+private:
+    TSharkPacket parseSingleJsonObj(const QJsonObject& obj);
+    QByteArray m_lineBuffer;
+
+    struct RtpState {
+        uint32_t lastSeq = 0;
+        bool initialized = false;
+    };
+    QMap<quint64, RtpState> m_rtpStates;
+};
+
+} // namespace nccs

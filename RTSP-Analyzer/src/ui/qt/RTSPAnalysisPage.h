@@ -1,0 +1,432 @@
+#pragma once
+
+#include <QWidget>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QGridLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QLineEdit>
+#include <QComboBox>
+#include <QTabWidget>
+#include <QSplitter>
+#include <QGroupBox>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QHeaderView>
+#include <QTreeWidget>
+#include <QTextEdit>
+#include <QTextBrowser>
+#include <QScrollArea>
+#include <QCheckBox>
+#include <QTimer>
+#include <QElapsedTimer>
+#include <QDateTime>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QVariantMap>
+#include <QPointer>
+#include <QMap>
+#include <QVector>
+#include <QSet>
+#include <QListWidget>
+
+#include "analysis/RTSPDataModels.h"
+#include "analysis/NALUParser.h"
+#include "analysis/CodecScorer.h"
+#include "analysis/ComplianceScorer.h"
+#include "analysis/MermaidGenerator.h"
+#include "analysis/PacketIndexManager.h"
+#include "analysis/RTSPAnalyzerThread.h"
+#include "analysis/TransportHealthScorer.h"
+#include "infrastructure/network/ProbeClient.h"
+#include "infrastructure/network/TSharkProcess.h"
+#include "ui/qt/ExpertTableModel.h"
+#include "ui/qt/GopBarWidget.h"
+#include "ui/qt/JitterWaterLevelWidget.h"
+#include "ui/qt/NativeFlowWidget.h"
+#include "ui/qt/ProtocolPieWidget.h"
+#include "ui/qt/SequenceDiagramWidget.h"
+#include "ui/qt/VideoRenderWidget.h"
+
+class QCustomPlot;
+class QCPGraph;
+class QTreeView;
+class QStandardItemModel;
+class QTextEdit;
+
+namespace nccs {
+
+struct TSharkPacket;
+class PacketDetailPresenter;
+class VideoRenderWidget;
+class SDPParser;
+class SDPTranslator;
+class ComplianceScorer;
+class TransportHealthScorer;
+class CodecScorer;
+class SequenceDiagramWidget;
+class NativeFlowWidget;
+class ProbeClient;
+class ProtocolPieWidget;
+class ExpertTableModel;
+class PacketIndexManager;
+class RTSPAnalyzerThread;
+class TSharkProcess;
+
+// Shared across UI units: last selected frame id for detailed info view
+extern uint64_t s_lastSelectedFrameForInfo;
+
+class RTSPAnalysisPage : public QWidget
+{
+    Q_OBJECT
+    friend class GopBarWidget;
+
+public:
+    explicit RTSPAnalysisPage(QWidget* parent = nullptr);
+    ~RTSPAnalysisPage() override;
+
+    void startWithUrl(const QString& url);
+    void proceedWithPlay(const QString& url, const QString& selectedIface = "AUTO");
+    void reconnectProbeSignals();
+
+    PacketIndexManager* packetManager() const { return m_packetManager; }
+
+private slots:
+    // UI Control
+    void onPlayClicked();
+    void onPauseClicked();
+    void onExportJson();
+    void onExportMarkdown();
+    void onRefreshEnvironment();
+    void onNaluAutoScrollToggled();
+    void onNaluTabChanged(int index);
+    void onToggleProbeLinkage(bool enabled);
+    void onProbeCommandRequested();
+    void updateRefreshCountdown();
+    void onAutoReconnectTick();
+    void onAiSaveConfig();
+    void onAiDeleteConfig();
+    void onAiProviderSelectionChanged(int index);
+    void onAiTestConnection();
+    void onAiRefreshModels();
+    void onAiRunAnalysis();
+    void onAiExportContext();
+    void onAiCopyContext();
+    void onAiExportChatHistory();
+    void onAiClearChatHistory();
+    void onAiToggleImmersiveChat();
+    void onRtspHistorySelected(int index);
+    void onRtspHistoryClearRequested();
+
+    // Data Processing
+    void onSignalingRecordCaptured(const SignalingRecord& record);
+    void onSignalingRecordSelected(const SignalingRecord& record);
+    void onAnomalyDetected(const QString& type, const QString& description);
+    void onSdpParsed(const SDPInfo& sdpInfo);
+    void onRtpStatsUpdated(const RTPStats& stats);
+    void onNaluCaptured(const NALUInfo& info);
+    void onGopMetricsUpdated(const nccs::GOPMetrics& metrics);
+    void onMetadataReady(int channelId, const nccs::StreamMetadata& metadata);
+    void onConnectionStatusChanged(const QString& status);
+    void onErrorOccurred(const QString& error);
+
+    // Internal Updates
+    void onNaluBatchTimeout();
+    void checkNaluAutoScrollState();
+    void updateGopBar();
+    void onProbeSummaryReceived(const nccs::ProbeSummary& summary);
+    void onProbeConnectionChanged(bool connected);
+    void onProbeLogMessage(const QString& msg, const QString& type);
+    void onExpertRowChanged(const QModelIndex& current, const QModelIndex& previous);
+    void onLogFileTailTimeout();
+    void updateProtocolPie();
+
+private:
+    // UI Setup
+    void setupUi();
+    void setupControlBar();
+    void setupDashboardPage();
+    void setupVideoArea();
+    void setupAnalysisArea();
+    void setupSequenceDiagramArea();
+    void setupSignalingView();
+    void setupSDPTranslationView();
+    void setupQoSCharts();
+    void setupScoreDashboard();
+    void setupNaluTimelineArea();
+    void setupDeepDiagnosisArea();
+    void setupAiAnalysisArea();
+    void setupDeductionContextMenu();
+    void setupConnections();
+    void initializeLogTailer();
+
+    // Helpers
+    void applyModernStyle();
+    void updateEnvironmentStatus();
+    void updateTabVisibility();
+    void addSignalingToTable(const SignalingRecord& record);
+    void updateSDPTranslation(const SDPInfo& sdpInfo);
+    void updateQoSDisplay(const RTPStats& stats);
+    void updateLossLabels(const RTPStats& stats);
+    void updateSequenceDiagram();
+    void updateScores();
+    void setDeductions(const QMap<QString, QString>& activeDeductions);
+    void copyDeductionsToClipboard();
+    void exportDashboardMarkdown();
+    void enterSilentMode();
+    void exitSilentMode();
+    // `generateMermaidScript` 已提取到 analysis/MermaidGenerator.h
+    int getTabIndexByPriority(int priority);
+    void generateDemoData();
+    void loadPersistentSettings();
+    void loadRtspHistory();
+    void saveRtspHistory();
+    void addRtspHistoryEntry(const QString& url);
+    void rebuildRtspHistoryUi();
+    void loadAiProviderConfigs();
+    void saveAiProviderConfigs();
+    void rebuildAiProviderSelector();
+    QJsonObject buildAiContextSnapshot(bool includeSensitive) const;
+    QString buildAiContextPreviewText(const QJsonObject& context) const;
+    void markAiContextDirty();
+    void appendAiContextEvent(const QString& type,
+                              const QString& source,
+                              const QString& summary,
+                              const QString& severity = "info",
+                              const QJsonObject& evidence = QJsonObject());
+    void refreshAiContextPreview(bool force = false);
+    QString redactRtspUrl(const QString& url) const;
+    void loadAiChatHistory();
+    void saveAiChatHistory() const;
+    void appendAiChatMessage(const QString& role, const QString& content, bool persist = true);
+    void renderAiChatHistory();
+    void applyAiChatImmersiveMode(bool enabled);
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void changeEvent(QEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+
+private:
+    // Environment & State
+    bool m_isAnalyzing = false;
+    bool m_silentMode = false;
+    bool m_useBackendTruth = false;
+    bool m_shouldBeConnected = false;
+    bool m_isShuttingDown = false;
+    bool m_naluAutoScroll = true;
+    qint64 m_sessionStartTimeMs = 0;
+    qint64 m_lastBackendDataTime = 0;
+    double m_lastRealPacketTimestamp = 0.0;
+    SDPInfo m_lastSdpInfo;
+
+    // Core Components
+    RTSPAnalyzerThread* m_analyzer = nullptr;
+    TSharkProcess* m_tshark = nullptr;
+    ProbeClient* m_probeClient = nullptr;
+    PacketIndexManager* m_packetManager = nullptr;
+    ExpertTableModel* m_expertModel = nullptr;
+
+    // Scorers
+    ComplianceScorer* m_complianceScorer = nullptr;
+    TransportHealthScorer* m_transportScorer = nullptr;
+    CodecScorer* m_codecScorer = nullptr;
+
+    // Layout
+    QWidget* m_controlPanel = nullptr;
+    QSplitter* m_mainSplitter = nullptr;
+    QSplitter* m_analysisSplitter = nullptr;
+    QWidget* m_videoContainer = nullptr;
+    QTabWidget* m_analysisTabs = nullptr;
+    QSplitter* m_logSplitter = nullptr;
+
+    // Widgets
+    VideoRenderWidget* m_videoWidget = nullptr;
+    NativeFlowWidget* m_nativeFlowWidget = nullptr;
+    QWidget* m_sequenceDiagramWidget = nullptr;
+    QWidget* m_signalingViewWidget = nullptr;
+    QWidget* m_sdpTranslationWidget = nullptr;
+    QWidget* m_qosChartsWidget = nullptr;
+    QWidget* m_scoreDashboardWidget = nullptr;
+    QWidget* m_naluTimelineWidget = nullptr;
+    QWidget* m_deepDiagnosisWidget = nullptr;
+    QWidget* m_dashboardWidget = nullptr;
+    GopBarWidget* m_gopBarWidget = nullptr;
+    JitterWaterLevelWidget* m_jitterWaterLevel = nullptr;
+    ProtocolPieWidget* m_protocolPieWidget = nullptr;
+
+    // Controls
+    QLineEdit* m_urlInput = nullptr;
+    class QComboBox* m_interfaceCombo = nullptr;
+    QPushButton* m_playButton = nullptr;
+    QPushButton* m_pauseButton = nullptr;
+    QPushButton* m_exportJsonButton = nullptr;
+    QPushButton* m_exportMarkdownButton = nullptr;
+    QPushButton* m_naluAutoScrollBtn = nullptr;
+    QPushButton* m_probeLinkageToggle = nullptr;
+    QPushButton* m_probeRefreshBtn = nullptr;
+    QPushButton* m_freezeBtn = nullptr;
+    QPushButton* m_autoScrollBtn = nullptr;
+    QPushButton* m_rtspHistoryClearBtn = nullptr;
+    QPushButton* m_aiSaveConfigBtn = nullptr;
+    QPushButton* m_aiDeleteConfigBtn = nullptr;
+    QPushButton* m_aiTestConnectionBtn = nullptr;
+    QPushButton* m_aiRefreshModelsBtn = nullptr;
+    QPushButton* m_aiExportContextBtn = nullptr;
+    QPushButton* m_aiCopyContextBtn = nullptr;
+    QPushButton* m_aiExportChatBtn = nullptr;
+    QPushButton* m_aiClearChatBtn = nullptr;
+    QPushButton* m_aiImmersiveChatBtn = nullptr;
+    QPushButton* m_aiRunBtn = nullptr;
+
+    // Labels
+    QLabel* m_statusLabel = nullptr;
+    QLabel* m_ppsValLabel = nullptr;
+    QLabel* m_bitrateValLabel = nullptr;
+    QLabel* m_lossValLabel = nullptr;
+    QLabel* m_jitterValLabel = nullptr;
+    QLabel* m_sessionRuntimeLabel = nullptr;
+    QLabel* m_tsharkStatusLabel = nullptr;
+    QLabel* m_npcapStatusLabel = nullptr;
+    QLabel* m_gopHealthLabel = nullptr;
+    QLabel* m_naluComplianceLabel = nullptr;
+    QLabel* m_gopIntervalLabel = nullptr;
+    QLabel* m_gopCountLabel = nullptr;
+    QLabel* m_gopPatternLabel = nullptr;
+    QLabel* m_metadataLabel = nullptr;
+    QLabel* m_lossDetailsLabel = nullptr;
+    QLabel* m_gopStatsLabel = nullptr;
+    QLabel* m_probeConnectionStatus = nullptr;
+    QLabel* m_probeSummaryLabel = nullptr;
+    QLabel* m_overallScoreLabel = nullptr;
+    QLabel* m_scoreCategoryLabel = nullptr;
+    QLabel* m_complianceScoreLabel = nullptr;
+    QLabel* m_transportScoreLabel = nullptr;
+    QLabel* m_transportConfidenceLabel = nullptr;
+    QLabel* m_codecScoreLabel = nullptr;
+    QLabel* m_codecScoreLabel2 = nullptr;
+    QLabel* m_codecDetailsLabel = nullptr;
+    QLabel* m_treeTitle = nullptr;
+    QLabel* m_hexTitle = nullptr;
+    QLabel* m_packetCountLabel = nullptr;
+    QLabel* m_totalGlobalCountLabel = nullptr;
+    QLabel* m_batchCountdownLabel = nullptr;
+
+    // Views
+    QTableWidget* m_signalingTable = nullptr;
+    QTableWidget* m_naluTable = nullptr;
+    QTextEdit* m_sdpTranslationText = nullptr;
+    QTextEdit* m_liveFingerprintText = nullptr;
+    QTextEdit* m_probeLogView = nullptr;
+    QTextEdit* m_backendLogView = nullptr;
+    QListWidget* m_deductionList = nullptr;
+    QTableWidget* m_complianceTable = nullptr;
+    QTableView* m_packetTableView = nullptr;
+    QTreeWidget* m_protocolTree = nullptr;
+    QTextEdit* m_hexView = nullptr;
+    QTextEdit* m_infoDetailView = nullptr;
+    QTextEdit* m_aiQuestionInput = nullptr;
+    QTextEdit* m_aiContextPreview = nullptr;
+    QTextBrowser* m_aiResultView = nullptr;
+    QLabel* m_aiStatusLabel = nullptr;
+    QWidget* m_aiAnalysisWidget = nullptr;
+    QWidget* m_aiSidebarWidget = nullptr;
+    QComboBox* m_rtspHistoryCombo = nullptr;
+    QComboBox* m_aiProviderCombo = nullptr;
+    QComboBox* m_aiModelCombo = nullptr;
+    QLineEdit* m_aiBaseUrlInput = nullptr;
+    QLineEdit* m_aiApiKeyInput = nullptr;
+    QLineEdit* m_aiTimeoutInput = nullptr;
+    QLineEdit* m_aiTemperatureInput = nullptr;
+
+    // Charts
+    QCustomPlot* m_lossChart = nullptr;
+    QCustomPlot* m_bitrateChart = nullptr;
+    QCustomPlot* m_jitterChart = nullptr;
+    QCPGraph* m_lossGraph = nullptr;
+    QCPGraph* m_bitrateGraph = nullptr;
+    QCPGraph* m_jitterGraph = nullptr;
+
+    // Engine Controls
+    QWidget* m_envPanel = nullptr;
+    QCheckBox* m_enableSignalingCheck = nullptr;
+    QCheckBox* m_enableExpertCheck = nullptr;
+    QCheckBox* m_enablePerformanceCheck = nullptr;
+    QCheckBox* m_hideKeepAliveCheck = nullptr;
+    QCheckBox* m_enableGopCheck = nullptr;
+    QCheckBox* m_enableQosCheck = nullptr;
+    QCheckBox* m_enableSdpCheck = nullptr;
+    QCheckBox* m_enableAiCheck = nullptr;
+
+    // Filter Components
+    QLineEdit* m_filterSource = nullptr;
+    QLineEdit* m_filterDest = nullptr;
+    QLineEdit* m_filterProtocol = nullptr;
+
+    // Data Storage
+    QVector<NALUInfo> m_naluPendingQueue;
+    QVector<NALUInfo> m_gopHistory;
+    QVector<RTPStats> m_qosSamples;
+    QSet<QString> m_historicalDeductionKeys;
+    QMap<QString, QString> m_historicalDeductionDetails;
+    QMap<uint64_t, uint64_t> m_uiFrameToBackendFrame;
+    QSet<QString> m_discoveredProtocols;
+    QString m_signalingShadowLog;
+    QString m_activeSessionUrl;
+    QVector<QString> m_anomalySnapshots;
+    PacketDetailPresenter* m_packetDetailPresenter = nullptr;
+    QStringList m_rtspHistory;
+    QVariantList m_aiProviderConfigs;
+    QVariantList m_aiChatMessages;
+    QVariantList m_aiContextEvents;
+    QMap<QString, qint64> m_lastAiContextEventByTypeMs;
+    bool m_aiContextDirty = true;
+    bool m_aiChatImmersive = false;
+    qint64 m_lastAiContextPreviewRefreshMs = 0;
+    int m_activeAiProviderIndex = -1;
+
+    // GOP Metrics
+    int m_gopIdrCount = 0;
+    int m_gopSliceCount = 0;
+    int m_gopPCount = 0;
+    int m_gopBCount = 0;
+    int m_gopSpsCount = 0;
+    int m_gopPpsCount = 0;
+    qint64 m_lastIdrTimeMs = 0;
+    qint64 m_minIdrIntervalMs = 0;
+    qint64 m_maxIdrIntervalMs = 0;
+    qint64 m_sumIdrIntervalMs = 0;
+    int m_idrIntervalCount = 0;
+
+    // Protocol Stats
+    int m_countRtp = 0;
+    int m_countRtsp = 0;
+    int m_countRtcp = 0;
+    int m_countOther = 0;
+
+    // Timers & Performance
+    QTimer* m_naluBatchTimer = nullptr;
+    QTimer* m_periodicUpdateTimer = nullptr;
+    QTimer* m_probeReconnectTimer = nullptr;
+    QTimer* m_logFileTailer = nullptr;
+    QTimer* m_uiRefreshTimer = nullptr;
+    QElapsedTimer m_lastStatTimer;
+    QElapsedTimer m_batchElapsedTimer;
+    qint64 m_logFilePos = 0;
+    int m_targetBatchInterval = 200;
+
+    struct TabInfo {
+        QWidget* widget;
+        QString name;
+        int priority;
+        QCheckBox* controller;
+        bool isStatic = false;
+    };
+    QList<TabInfo> m_tabRegistry;
+};
+
+} // namespace nccs

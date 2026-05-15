@@ -1,0 +1,107 @@
+﻿#pragma once
+
+#include <QString>
+#include <QProcess>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QObject>
+#include <QVector>
+#include <QMap>
+#include <QTimer>
+#include <QMutex>
+#include <QNetworkInterface>
+
+#include <QThread>
+
+namespace nccs {
+
+struct TSharkPacket {
+    int frameNumber;
+    double relativeTime;
+    QString protocol;
+    QString source;
+    QString destination;
+    uint32_t length;
+    QString info;
+    QJsonObject rawDetails;
+    
+    // RTP specific metadata (Phase 3)
+    bool hasRtp = false;
+    uint32_t rtpSeq = 0;
+    uint32_t rtpSsrc = 0;
+    uint32_t srcPort = 0; // Sprint 4: For stream identification
+    bool isLoss = false;
+    bool isDisorder = false;
+};
+
+class TSharkParserWorker;
+
+class TSharkProcess : public QObject {
+    Q_OBJECT
+
+public:
+    explicit TSharkProcess(QObject* parent = nullptr);
+    ~TSharkProcess() override;
+    
+    // Set custom tshark path (from EnvironmentChecker)
+    void setTSharkPath(const QString& path);
+    
+    // Run tshark on a pcap file to get JSON output
+    bool analyzePcap(const QString& filePath, const QString& filter = "");
+    
+    // Live capture (Phase 3 Enhancement)
+    bool startLiveCapture(const QString& interfaceName, const QString& filter = "", const QString& savePath = "", int rtpPort = 0);
+    void stopCapture();
+    bool isRunning() const;
+
+    void setBatchInterval(int ms);
+
+    // Auto-detect the capture interface for a given target host IP
+    // Returns tshark interface index (e.g. "5") or empty if not found
+    // Must be called after setTSharkPath()
+    QString detectInterfaceForHost(const QString& hostIp);
+
+    // Cache tshark -D output for interface lookup
+    void cacheInterfaceList();
+    QStringList getInterfaceList() const { return m_interfaceList; }
+    QMap<QString, QString> m_ifaceMacToIndex; // MAC (lower, no colons) -> tshark index
+
+signals:
+    void dataReceivedForWorker(const QByteArray& data);
+    void resetWorker();
+
+    void packetReceived(const TSharkPacket& packet);
+    void packetsReceivedBatch(const QVector<TSharkPacket>& packets);
+    void analysisFinished(const QVector<TSharkPacket>& packets);
+    void errorOccurred(const QString& error);
+    void progressUpdated(int percentage);
+
+private slots:
+    void onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
+    void onReadyReadStandardOutput();
+    void onReadyReadStandardError();
+
+private:
+    QString m_tsharkPath;
+    QProcess* m_process;
+    QByteArray m_outputBuffer;
+    bool m_isLiveCapture = false;
+    bool m_userStopped = false;
+    QByteArray m_liveLineBuffer;
+    
+    TSharkPacket parseSingleJsonObj(const QJsonObject& obj);
+    QVector<TSharkPacket> parseJsonArray(const QByteArray& data);
+
+    QStringList m_interfaceList;
+    void flushPending();
+    QVector<TSharkPacket> m_pendingPackets;
+    QMutex m_pendingMutex;
+    QTimer m_batchTimer;
+    quint64 m_dropCount = 0;
+
+    TSharkParserWorker* m_worker;
+    QThread m_workerThread;
+};
+
+} // namespace nccs
