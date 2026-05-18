@@ -1,0 +1,325 @@
+#include "AiAnalysisOrchestrator.h"
+
+#include <QJsonParseError>
+
+namespace nccs {
+
+namespace {
+
+QJsonObject parseJsonObjectLoose(const QString& text, bool* ok = nullptr)
+{
+    QJsonParseError error;
+    const QJsonDocument doc = QJsonDocument::fromJson(text.toUtf8(), &error);
+    const bool success = error.error == QJsonParseError::NoError && doc.isObject();
+    if (ok) {
+        *ok = success;
+    }
+    return success ? doc.object() : QJsonObject();
+}
+
+QJsonObject extractJsonObjectFromText(const QString& text, bool* ok = nullptr)
+{
+    const QString trimmed = text.trimmed();
+    bool parsed = false;
+    QJsonObject obj = parseJsonObjectLoose(trimmed, &parsed);
+    if (parsed) {
+        if (ok) {
+            *ok = true;
+        }
+        return obj;
+    }
+
+    const int firstBrace = trimmed.indexOf('{');
+    const int lastBrace = trimmed.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+        obj = parseJsonObjectLoose(trimmed.mid(firstBrace, lastBrace - firstBrace + 1), &parsed);
+        if (parsed) {
+            if (ok) {
+                *ok = true;
+            }
+            return obj;
+        }
+    }
+
+    if (ok) {
+        *ok = false;
+    }
+    return QJsonObject();
+}
+
+QJsonObject buildToolSchema(const QString& type, const QJsonObject& extras = QJsonObject())
+{
+    QJsonObject schema;
+    schema["type"] = type;
+    for (auto it = extras.begin(); it != extras.end(); ++it) {
+        schema[it.key()] = it.value();
+    }
+    return schema;
+}
+
+} // namespace
+
+QString AiAnalysisOrchestrator::buildSystemPrompt()
+{
+    return
+        "You are an RTSP diagnostics assistant. Use local diagnostic context first. "
+        "If you need more detail, return JSON only in the form "
+        "{\"tool_calls\":[{\"tool_name\":\"...\",\"arguments\":{...}}],\"final\":false,\"reason\":\"...\"}. "
+        "When enough evidence is available, return final markdown with sections: Conclusion, Evidence, Suggested Actions, Limitations.";
+}
+
+QJsonObject AiAnalysisOrchestrator::buildToolCatalog(bool includeSensitive)
+{
+    QJsonArray tools;
+    auto addTool = [&tools](const QString& name,
+                            const QString& description,
+                            const QJsonObject& argumentsSchema,
+                            const QStringList& whenToUse) {
+        QJsonObject tool;
+        tool["name"] = name;
+        tool["description"] = description;
+        tool["arguments_schema"] = argumentsSchema;
+        tool["when_to_use"] = QJsonArray::fromStringList(whenToUse);
+        tools.append(tool);
+    };
+
+    addTool("deep_analysis_protocol_tree",
+            "Return a bounded protocol tree excerpt and discovered protocol list.",
+            QJsonObject{
+                {"max_lines", buildToolSchema("integer", {{"default", 80}, {"minimum", 1}, {"maximum", 200}})},
+                {"include_sensitive", buildToolSchema("boolean", {{"default", false}})},
+                {"reason", buildToolSchema("string", {{"required", true}})}
+            },
+            {"Need the protocol tree path", "Need to inspect transport/protocol nesting", "Need a bounded deep-analysis excerpt"});
+
+    addTool("signaling_window",
+            "Return a bounded signaling window with optional method/status filters.",
+            QJsonObject{
+                {"start_offset", buildToolSchema("integer", {{"default", -40}, {"minimum", -2000}, {"maximum", 0}})},
+                {"limit", buildToolSchema("integer", {{"default", 40}, {"minimum", 1}, {"maximum", 200}})},
+                {"method", buildToolSchema("string", {{"default", ""}})},
+                {"status_min", buildToolSchema("integer", {{"default", 0}, {"minimum", 0}, {"maximum", 999}})},
+                {"status_max", buildToolSchema("integer", {{"default", 999}, {"minimum", 0}, {"maximum", 999}})},
+                {"include_sensitive", buildToolSchema("boolean", {{"default", false}})},
+                {"reason", buildToolSchema("string", {{"required", true}})}
+            },
+            {"Need the raw signaling sequence", "Need method/status timing detail", "Need to inspect RTSP negotiation issues"});
+
+    addTool("packet_window",
+            "Return a bounded packet/RTP summary window with optional filters.",
+            QJsonObject{
+                {"start_offset", buildToolSchema("integer", {{"default", -30}, {"minimum", -5000}, {"maximum", 0}})},
+                {"limit", buildToolSchema("integer", {{"default", 30}, {"minimum", 1}, {"maximum", 120}})},
+                {"protocol", buildToolSchema("string", {{"default", ""}})},
+                {"health_only", buildToolSchema("boolean", {{"default", false}})},
+                {"include_sensitive", buildToolSchema("boolean", {{"default", false}})},
+                {"reason", buildToolSchema("string", {{"required", true}})}
+            },
+            {"Need packet-level transport evidence", "Need recent RTP/packet gaps", "Need loss/disorder/critical packet detail"});
+
+    addTool("gop_nalu_window",
+            "Return a bounded GOP/NALU sequence with compliance flags and optional payload excerpts.",
+            QJsonObject{
+                {"start_offset", buildToolSchema("integer", {{"default", -40}, {"minimum", -5000}, {"maximum", 0}})},
+                {"limit", buildToolSchema("integer", {{"default", 40}, {"minimum", 1}, {"maximum", 120}})},
+                {"include_payload_excerpt", buildToolSchema("boolean", {{"default", false}})},
+                {"include_sensitive", buildToolSchema("boolean", {{"default", false}})},
+                {"reason", buildToolSchema("string", {{"required", true}})}
+            },
+            {"Need raw GOP/NALU detail", "Need IDR/SPS/PPS/NALU drift evidence", "Need to inspect codec abnormality"});
+
+    addTool("assessment_details",
+            "Return bounded assessment deductions, matrix rows, and source references.",
+            QJsonObject{
+                {"max_deductions", buildToolSchema("integer", {{"default", 24}, {"minimum", 1}, {"maximum", 64}})},
+                {"max_matrix_rows", buildToolSchema("integer", {{"default", 12}, {"minimum", 1}, {"maximum", 32}})},
+                {"include_sensitive", buildToolSchema("boolean", {{"default", false}})},
+                {"reason", buildToolSchema("string", {{"required", true}})}
+            },
+            {"Need the deduction logic behind a score", "Need ownership/source_path detail", "Need to explain why the score moved"});
+
+    addTool("sdp_semantic_diff",
+            "Return SDP raw excerpt plus semantic fields and warning-focused diff hints.",
+            QJsonObject{
+                {"max_lines", buildToolSchema("integer", {{"default", 80}, {"minimum", 1}, {"maximum", 160}})},
+                {"include_sensitive", buildToolSchema("boolean", {{"default", false}})},
+                {"reason", buildToolSchema("string", {{"required", true}})}
+            },
+            {"Need SDP raw text", "Need SDP semantic mismatch hints", "Need to compare declared media against live fingerprint"});
+
+    addTool("event_timeline",
+            "Return the bounded AI event timeline and warnings.",
+            QJsonObject{
+                {"max_events", buildToolSchema("integer", {{"default", 20}, {"minimum", 1}, {"maximum", 100}})},
+                {"include_sensitive", buildToolSchema("boolean", {{"default", false}})},
+                {"reason", buildToolSchema("string", {{"required", true}})}
+            },
+            {"Need recent state transitions", "Need warnings around the session", "Need to anchor deductions to events"});
+
+    QJsonObject catalog;
+    catalog["mode"] = "local_tool_catalog.v1";
+    catalog["include_sensitive"] = includeSensitive;
+    catalog["bounded"] = true;
+    catalog["tools"] = tools;
+    return catalog;
+}
+
+QVector<AiAnalysisOrchestrator::ToolSuggestion> AiAnalysisOrchestrator::suggestTools(const QString& question, const QJsonObject& contextSnapshot)
+{
+    Q_UNUSED(contextSnapshot);
+    const QString q = question.toLower();
+    QVector<ToolSuggestion> suggestions;
+    auto push = [&suggestions](const QString& tool, const QString& reason, int priority) {
+        suggestions.push_back({tool, reason, priority});
+    };
+
+    if (q.contains("sdp") || q.contains("declared") || q.contains("profile") || q.contains("fmtp")) {
+        push("sdp_semantic_diff", "Question points to SDP declaration or semantic mismatch", 90);
+    }
+    if (q.contains("signaling") || q.contains("handshake") || q.contains("setup") || q.contains("describe") || q.contains("play")) {
+        push("signaling_window", "Question needs RTSP negotiation evidence", 85);
+    }
+    if (q.contains("packet") || q.contains("loss") || q.contains("jitter") || q.contains("rtt") || q.contains("transport")) {
+        push("packet_window", "Question needs packet/RTP transport evidence", 80);
+    }
+    if (q.contains("gop") || q.contains("nalu") || q.contains("idr") || q.contains("sps") || q.contains("pps") || q.contains("codec")) {
+        push("gop_nalu_window", "Question needs video bitstream evidence", 88);
+    }
+    if (q.contains("score") || q.contains("deduction") || q.contains("assessment") || q.contains("why")) {
+        push("assessment_details", "Question asks for deterministic deduction reasoning", 92);
+    }
+    if (q.contains("timeline") || q.contains("warning") || q.contains("event")) {
+        push("event_timeline", "Question needs recent state transitions", 70);
+    }
+    if (q.contains("tree") || q.contains("protocol")) {
+        push("deep_analysis_protocol_tree", "Question needs the protocol tree path", 65);
+    }
+    return suggestions;
+}
+
+QString AiAnalysisOrchestrator::buildStrategyHint(const QString& question, const QJsonObject& contextSnapshot)
+{
+    const QVector<ToolSuggestion> suggestions = suggestTools(question, contextSnapshot);
+    if (suggestions.isEmpty()) {
+        return "Start from the compact AI context and only expand if the summary cannot explain the issue.";
+    }
+    return QString("Likely tools: %1").arg(suggestions.first().toolName);
+}
+
+QString AiAnalysisOrchestrator::buildToolSelectionPrompt(const QString& question, const QJsonObject& contextSnapshot)
+{
+    const QVector<ToolSuggestion> suggestions = suggestTools(question, contextSnapshot);
+    if (suggestions.isEmpty()) {
+        return "No obvious local tool is required. Answer from the compact AI context first, and expand only if needed.";
+    }
+
+    QStringList lines;
+    lines << "Local expansion candidates:";
+    for (const ToolSuggestion& suggestion : suggestions) {
+        lines << QString("- %1: %2").arg(suggestion.toolName, suggestion.reason);
+    }
+    lines << "Use at most one or two tools first. Keep every call bounded and include a short reason.";
+    return lines.join("\n");
+}
+
+QString AiAnalysisOrchestrator::buildUserContent(const QString& question,
+                                                 const QJsonDocument& contextDoc,
+                                                 const QJsonObject& toolCatalog,
+                                                 const QStringList& priorToolNotes)
+{
+    QString userContent = question;
+    userContent += "\n\nDiagnostic context JSON:\n";
+    userContent += QString::fromUtf8(contextDoc.toJson(QJsonDocument::Compact)).left(12000);
+    userContent += "\n\nLocal tool catalog JSON:\n";
+    userContent += QString::fromUtf8(QJsonDocument(toolCatalog).toJson(QJsonDocument::Compact)).left(8000);
+    if (!priorToolNotes.isEmpty()) {
+        userContent += "\n\nPrior local tool results:\n";
+        userContent += priorToolNotes.join("\n\n").left(12000);
+    }
+    return userContent;
+}
+
+QJsonObject AiAnalysisOrchestrator::buildMessageBody(const QString& model,
+                                                     double temperature,
+                                                     const QString& systemPrompt,
+                                                     const QString& userContent)
+{
+    QJsonArray messages;
+    messages.append(QJsonObject{{"role", "system"}, {"content", systemPrompt}});
+    messages.append(QJsonObject{{"role", "user"}, {"content", userContent}});
+
+    QJsonObject body;
+    body["model"] = model;
+    body["messages"] = messages;
+    body["temperature"] = temperature;
+    body["max_tokens"] = 1100;
+    return body;
+}
+
+QString AiAnalysisOrchestrator::extractCompletionText(const QByteArray& payload)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(payload);
+    const QJsonArray choices = doc.object().value("choices").toArray();
+    QString text;
+    if (!choices.isEmpty()) {
+        text = choices.first().toObject().value("message").toObject().value("content").toString().trimmed();
+    }
+    if (text.isEmpty()) {
+        text = QString::fromUtf8(payload).left(8000);
+    }
+    return text;
+}
+
+bool AiAnalysisOrchestrator::parseToolRequest(const QString& assistantText,
+                                              QJsonArray* toolCalls,
+                                              bool* finalFlag,
+                                              QString* reason)
+{
+    bool ok = false;
+    const QJsonObject obj = extractJsonObjectFromText(assistantText, &ok);
+    if (!ok) {
+        if (toolCalls) {
+            *toolCalls = QJsonArray();
+        }
+        if (finalFlag) {
+            *finalFlag = true;
+        }
+        if (reason) {
+            reason->clear();
+        }
+        return false;
+    }
+    if (toolCalls) {
+        *toolCalls = obj.value("tool_calls").toArray();
+    }
+    if (finalFlag) {
+        *finalFlag = obj.value("final").toBool(true);
+    }
+    if (reason) {
+        *reason = obj.value("reason").toString().trimmed();
+    }
+    return true;
+}
+
+QJsonObject AiAnalysisOrchestrator::normalizeToolEnvelope(const QString& toolName,
+                                                           const QJsonObject& arguments,
+                                                           const QJsonObject& result,
+                                                           const QString& error,
+                                                           const QString& reason,
+                                                           bool includeSensitive)
+{
+    QJsonObject envelope;
+    envelope["tool_name"] = toolName;
+    envelope["arguments"] = arguments;
+    envelope["reason"] = reason.left(300);
+    envelope["include_sensitive"] = includeSensitive;
+    envelope["status"] = error.isEmpty() ? "ok" : "error";
+    if (!error.isEmpty()) {
+        envelope["error"] = error;
+    } else {
+        envelope["result"] = result;
+    }
+    return envelope;
+}
+
+} // namespace nccs

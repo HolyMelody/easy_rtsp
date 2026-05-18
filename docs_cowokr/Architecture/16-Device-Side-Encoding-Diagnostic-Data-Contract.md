@@ -84,7 +84,7 @@ Trigger guidance:
 - Use `signaling_window` when the RTSP handshake or status transitions need proof.
 - Use `packet_window` when packet loss, disorder, or transport damage needs packet-level evidence.
 - Use `gop_nalu_window` when the issue is codec, GOP, IDR, SPS/PPS/VPS, or NALU compliance related.
-- Use `assessment_details` when the question is “why is the score/deduction this way?”
+- Use `assessment_details` when the question is "why is the score/deduction this way?"
 - Use `sdp_semantic_diff` when SDP text and live bitstream semantics must be compared.
 - Use `deep_analysis_protocol_tree` when the user needs protocol nesting or deep tree navigation.
 - Use `event_timeline` when the explanation needs recent state transitions or warning anchors.
@@ -137,3 +137,4 @@ Forward path:
 ## Acceptance
 - Keep this file compact.
 - Put long narrative in the history companion.
+

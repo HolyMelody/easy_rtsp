@@ -1184,6 +1184,22 @@
         "ignore_by_default":  false
     },
     {
+        "path":  "RTSP-Analyzer/src\\ui\\qt\\AiAnalysisOrchestrator.cpp",
+        "project":  "frontend",
+        "module":  "misc",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src\\ui\\qt\\AiAnalysisOrchestrator.h",
+        "project":  "frontend",
+        "module":  "misc",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
         "path":  "RTSP-Analyzer/src\\ui\\qt\\ColorHintDelegate.h",
         "project":  "frontend",
         "module":  "misc",

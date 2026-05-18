@@ -73,6 +73,33 @@ PacketSummary makeSummaryFromTSharkPacket(const TSharkPacket& packet, uint64_t u
     return summary;
 }
 
+QString semanticProtocolBucket(const PacketSummary& packet)
+{
+    const QString proto = packet.protocol.trimmed().toUpper();
+    if (packet.isKeepAlive) {
+        return "RTSP";
+    }
+    if (proto.contains("RTSP")) {
+        return "RTSP";
+    }
+    if (proto.contains("SDP")) {
+        return "SDP";
+    }
+    if (proto.contains("RTCP")) {
+        return "RTCP";
+    }
+    if (proto.contains("RTP")) {
+        if (packet.hasSeqGap || packet.healthStatus != PacketSummary::HEALTHY) {
+            return "RTP";
+        }
+        return packet.isKeyframe ? "RTP" : "data";
+    }
+    if (packet.naluType == 7 || packet.naluType == 8 || packet.naluType == 9) {
+        return "data";
+    }
+    return proto.isEmpty() ? QString("Other") : proto;
+}
+
 } // namespace
 
 void RTSPAnalysisPage::setupConnections()
@@ -306,6 +333,12 @@ QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
 
     const int window = qMax(1, maxWindow);
     const int startRow = qMax(0, rowCount - window);
+    int signalingCount = 0;
+    int sdpCount = 0;
+    int rtcpCount = 0;
+    int rtpRiskCount = 0;
+    int parameterSetCount = 0;
+    int otherCount = 0;
     for (int row = startRow; row < rowCount; ++row) {
         const PacketSummary pkt = m_expertModel->getPacket(row);
         if (pkt.truthSource == PacketSummary::SHADOW) {
@@ -325,9 +358,51 @@ QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
             && !pkt.protocol.contains(filterProto.trimmed(), Qt::CaseInsensitive)) {
             continue;
         }
-        const QString displayProtocol = normalizeDisplayProtocol(pkt.protocol);
-        stats[displayProtocol] = stats.value(displayProtocol, 0.0) + 1.0;
+
+        const QString bucket = semanticProtocolBucket(pkt);
+        if (bucket == "RTSP") {
+            ++signalingCount;
+            continue;
+        }
+        if (bucket == "SDP") {
+            ++sdpCount;
+            continue;
+        }
+        if (bucket == "RTCP") {
+            ++rtcpCount;
+            continue;
+        }
+        if (bucket == "RTP") {
+            if (pkt.hasSeqGap || pkt.healthStatus != PacketSummary::HEALTHY || pkt.isKeyframe) {
+                ++rtpRiskCount;
+            }
+            continue;
+        }
+        if (bucket == "data") {
+            ++parameterSetCount;
+            continue;
+        }
+        ++otherCount;
     }
+
+    if (m_signalingTable && m_signalingTable->rowCount() > 0) {
+        signalingCount = qMax(signalingCount, m_signalingTable->rowCount());
+    }
+    if (m_lastSdpInfo.mediaStreams.size() > 0) {
+        sdpCount = qMax(sdpCount, m_lastSdpInfo.mediaStreams.size());
+    }
+    for (const auto& nalu : m_gopHistory) {
+        if (nalu.type == NALUType::SPS || nalu.type == NALUType::PPS || nalu.type == NALUType::VPS) {
+            ++parameterSetCount;
+        }
+    }
+
+    stats["RTSP"] = qMax(1, signalingCount);
+    stats["SDP"] = qMax(1, sdpCount);
+    stats["RTCP"] = qMax(1, rtcpCount);
+    stats["RTP"] = qMax(1, rtpRiskCount);
+    stats["data"] = qMax(1, parameterSetCount);
+    stats["Other"] = otherCount;
     return stats;
 }
 

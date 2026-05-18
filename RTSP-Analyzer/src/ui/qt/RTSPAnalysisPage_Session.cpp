@@ -26,6 +26,7 @@
 #include "analysis/ScoresUpdater.h"
 #include "infrastructure/EnvironmentChecker.h"
 #include "infrastructure/settings/AiProviderSettingsStore.h"
+#include "ui/qt/AiAnalysisOrchestrator.h"
 #include "ui/qt/PacketDetailPresenter.h"
 
 namespace nccs {
@@ -1104,7 +1105,6 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     const QString displayQuestion = question.isEmpty()
         ? QString("Analyze the current RTSP diagnostic context.")
         : question;
-    const bool includeSensitive = false;
 
     appendAiChatMessage("user", displayQuestion);
     appendAiContextEvent("ai_request_sent", "ai",
@@ -1147,8 +1147,10 @@ void RTSPAnalysisPage::onAiRunAnalysis()
         m_aiContextDirty = false;
     }
 
-    const QJsonObject toolCatalog = buildAiToolCatalog(includeSensitive);
+    const QJsonObject toolCatalog = buildAiToolCatalog(false);
     const QString systemPrompt = buildAiAnalysisSystemPrompt();
+    const QString toolSelectionPrompt = AiAnalysisOrchestrator::buildToolSelectionPrompt(displayQuestion, contextDoc.object());
+    const QString analysisQuestion = displayQuestion + "\n\n" + toolSelectionPrompt;
 
     QNetworkRequest request(baseUrl);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
@@ -1173,7 +1175,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
 
     auto runRound = std::make_shared<std::function<void(QStringList)>>();
     *runRound = [=](QStringList priorToolNotes) mutable {
-        const QString userContent = buildAiAnalysisUserContent(displayQuestion, contextDoc, toolCatalog, priorToolNotes);
+        const QString userContent = buildAiAnalysisUserContent(analysisQuestion, contextDoc, toolCatalog, priorToolNotes);
         const QJsonObject body = buildAiAnalysisMessageBody(model, temperature, systemPrompt, userContent);
         QNetworkReply* reply = manager->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
 
@@ -1198,12 +1200,12 @@ void RTSPAnalysisPage::onAiRunAnalysis()
             QStringList nextToolNotes;
 
             if (reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300) {
-                resultText = extractAiCompletionText(payload);
+                resultText = AiAnalysisOrchestrator::extractCompletionText(payload);
 
                 QJsonArray toolCalls;
                 bool finalFlag = true;
                 QString toolReason;
-                const bool parsedOk = parseAiToolRequest(resultText, &toolCalls, &finalFlag, &toolReason);
+                const bool parsedOk = AiAnalysisOrchestrator::parseToolRequest(resultText, &toolCalls, &finalFlag, &toolReason);
                 const bool wantsTools = parsedOk && !toolCalls.isEmpty() && !finalFlag;
 
                 if (wantsTools && *roundCounter < 2) {
@@ -1213,23 +1215,23 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                         const QString toolName = callObj.value("tool_name").toString().trimmed();
                         const QJsonObject args = callObj.value("arguments").toObject();
                         QString toolError;
-                        const QJsonObject toolResult = executeLocalAiToolCall(toolName, args, includeSensitive, &toolError);
-                        QJsonObject note;
-                        note["tool_name"] = toolName;
-                        note["arguments"] = args;
-                        note["reason"] = boundedString(args, "reason");
-                        note["status"] = toolError.isEmpty() ? "ok" : "error";
-                        if (!toolError.isEmpty()) {
-                            note["error"] = toolError;
-                        } else {
-                            note["result"] = toolResult;
-                        }
+                        const QJsonObject toolResult = executeLocalAiToolCall(toolName, args, false, &toolError);
+                        const QJsonObject note = AiAnalysisOrchestrator::normalizeToolEnvelope(
+                            toolName,
+                            args,
+                            toolResult,
+                            toolError,
+                            boundedString(args, "reason"),
+                            false);
                         nextToolNotes.append(QString::fromUtf8(QJsonDocument(note).toJson(QJsonDocument::Compact)));
                     }
                     shouldContinue = true;
                     appendAiContextEvent("ai_tool_call", "ai",
                                          QString("AI requested local tools: %1").arg(toolCalls.size()),
                                          "info");
+                    if (m_aiStatusLabel) {
+                        m_aiStatusLabel->setText(toolSelectionPrompt);
+                    }
                 } else {
                     summary = QString("AI analysis complete: HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
                     appendAiContextEvent("ai_response_received", "ai", summary, "info");
@@ -1292,12 +1294,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
 
 QString RTSPAnalysisPage::buildAiAnalysisSystemPrompt() const
 {
-    return
-        "You are an RTSP diagnostics assistant. Use only local diagnostic context and local tools before you speculate. "
-        "First answer from the supplied summary. If more detail is needed, return JSON only in the form "
-        "{\"tool_calls\":[{\"tool_name\":\"...\",\"arguments\":{...}}],\"final\":false,\"reason\":\"...\"}. "
-        "When enough evidence is available, return final markdown with sections: Conclusion, Evidence, Suggested Actions, Limitations. "
-        "Tool arguments must include a short reason and stay within the catalog bounds.";
+    return AiAnalysisOrchestrator::buildSystemPrompt();
 }
 
 QString RTSPAnalysisPage::buildAiAnalysisUserContent(const QString& question,
@@ -1305,16 +1302,7 @@ QString RTSPAnalysisPage::buildAiAnalysisUserContent(const QString& question,
                                                     const QJsonObject& toolCatalog,
                                                     const QStringList& priorToolNotes) const
 {
-    QString userContent = question;
-    userContent += "\n\nDiagnostic context JSON:\n";
-    userContent += QString::fromUtf8(contextDoc.toJson(QJsonDocument::Compact)).left(12000);
-    userContent += "\n\nLocal tool catalog JSON:\n";
-    userContent += QString::fromUtf8(QJsonDocument(toolCatalog).toJson(QJsonDocument::Compact)).left(8000);
-    if (!priorToolNotes.isEmpty()) {
-        userContent += "\n\nPrior local tool results:\n";
-        userContent += priorToolNotes.join("\n\n").left(12000);
-    }
-    return userContent;
+    return AiAnalysisOrchestrator::buildUserContent(question, contextDoc, toolCatalog, priorToolNotes);
 }
 
 QJsonObject RTSPAnalysisPage::buildAiAnalysisMessageBody(const QString& model,
@@ -1322,30 +1310,12 @@ QJsonObject RTSPAnalysisPage::buildAiAnalysisMessageBody(const QString& model,
                                                          const QString& systemPrompt,
                                                          const QString& userContent) const
 {
-    QJsonArray messages;
-    messages.append(QJsonObject{{"role", "system"}, {"content", systemPrompt}});
-    messages.append(QJsonObject{{"role", "user"}, {"content", userContent}});
-
-    QJsonObject body;
-    body["model"] = model;
-    body["messages"] = messages;
-    body["temperature"] = temperature;
-    body["max_tokens"] = 1100;
-    return body;
+    return AiAnalysisOrchestrator::buildMessageBody(model, temperature, systemPrompt, userContent);
 }
 
 QString RTSPAnalysisPage::extractAiCompletionText(const QByteArray& payload) const
 {
-    const QJsonDocument doc = QJsonDocument::fromJson(payload);
-    const QJsonArray choices = doc.object().value("choices").toArray();
-    QString text;
-    if (!choices.isEmpty()) {
-        text = choices.first().toObject().value("message").toObject().value("content").toString().trimmed();
-    }
-    if (text.isEmpty()) {
-        text = QString::fromUtf8(payload).left(8000);
-    }
-    return text;
+    return AiAnalysisOrchestrator::extractCompletionText(payload);
 }
 
 bool RTSPAnalysisPage::parseAiToolRequest(const QString& assistantText,
@@ -1353,30 +1323,7 @@ bool RTSPAnalysisPage::parseAiToolRequest(const QString& assistantText,
                                           bool* finalFlag,
                                           QString* reason) const
 {
-    bool ok = false;
-    const QJsonObject obj = extractJsonObjectFromText(assistantText, &ok);
-    if (!ok) {
-        if (toolCalls) {
-            *toolCalls = QJsonArray();
-        }
-        if (finalFlag) {
-            *finalFlag = true;
-        }
-        if (reason) {
-            reason->clear();
-        }
-        return false;
-    }
-    if (toolCalls) {
-        *toolCalls = obj.value("tool_calls").toArray();
-    }
-    if (finalFlag) {
-        *finalFlag = obj.value("final").toBool(true);
-    }
-    if (reason) {
-        *reason = obj.value("reason").toString().trimmed();
-    }
-    return true;
+    return AiAnalysisOrchestrator::parseToolRequest(assistantText, toolCalls, finalFlag, reason);
 }
 
 QString RTSPAnalysisPage::redactRtspUrl(const QString& url) const
@@ -1445,99 +1392,7 @@ bool RTSPAnalysisPage::isKeepAliveRecord(const SignalingRecord& record)
 
 QJsonObject RTSPAnalysisPage::buildAiToolCatalog(bool includeSensitive) const
 {
-    QJsonArray tools;
-
-    auto addTool = [&tools](const QString& name,
-                            const QString& description,
-                            const QJsonObject& argumentsSchema,
-                            const QStringList& whenToUse) {
-        QJsonObject tool;
-        tool["name"] = name;
-        tool["description"] = description;
-        tool["arguments_schema"] = argumentsSchema;
-        tool["when_to_use"] = QJsonArray::fromStringList(whenToUse);
-        tools.append(tool);
-    };
-
-    addTool("deep_analysis_protocol_tree",
-            "Return a bounded protocol tree excerpt and discovered protocol list.",
-            QJsonObject{
-                {"max_lines", QJsonObject{{"type", "integer"}, {"default", 80}, {"minimum", 1}, {"maximum", 200}}},
-                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
-                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
-            },
-            {"Need the protocol tree path", "Need to inspect transport/protocol nesting", "Need a bounded deep-analysis excerpt"});
-
-    addTool("signaling_window",
-            "Return a bounded signaling window with optional method/status filters.",
-            QJsonObject{
-                {"start_offset", QJsonObject{{"type", "integer"}, {"default", -40}, {"minimum", -2000}, {"maximum", 0}}},
-                {"limit", QJsonObject{{"type", "integer"}, {"default", 40}, {"minimum", 1}, {"maximum", 200}}},
-                {"method", QJsonObject{{"type", "string"}, {"default", ""}}},
-                {"status_min", QJsonObject{{"type", "integer"}, {"default", 0}, {"minimum", 0}, {"maximum", 999}}},
-                {"status_max", QJsonObject{{"type", "integer"}, {"default", 999}, {"minimum", 0}, {"maximum", 999}}},
-                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
-                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
-            },
-            {"Need the raw signaling sequence", "Need method/status timing detail", "Need to inspect RTSP negotiation issues"});
-
-    addTool("packet_window",
-            "Return a bounded packet/RTP summary window with optional filters.",
-            QJsonObject{
-                {"start_offset", QJsonObject{{"type", "integer"}, {"default", -30}, {"minimum", -5000}, {"maximum", 0}}},
-                {"limit", QJsonObject{{"type", "integer"}, {"default", 30}, {"minimum", 1}, {"maximum", 120}}},
-                {"protocol", QJsonObject{{"type", "string"}, {"default", ""}}},
-                {"health_only", QJsonObject{{"type", "boolean"}, {"default", false}}},
-                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
-                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
-            },
-            {"Need packet-level transport evidence", "Need recent RTP/packet gaps", "Need loss/disorder/critical packet detail"});
-
-    addTool("gop_nalu_window",
-            "Return a bounded GOP/NALU sequence with compliance flags and optional payload excerpts.",
-            QJsonObject{
-                {"start_offset", QJsonObject{{"type", "integer"}, {"default", -40}, {"minimum", -5000}, {"maximum", 0}}},
-                {"limit", QJsonObject{{"type", "integer"}, {"default", 40}, {"minimum", 1}, {"maximum", 120}}},
-                {"include_payload_excerpt", QJsonObject{{"type", "boolean"}, {"default", false}}},
-                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
-                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
-            },
-            {"Need raw GOP/NALU detail", "Need IDR/SPS/PPS/NALU drift evidence", "Need to inspect codec abnormality"});
-
-    addTool("assessment_details",
-            "Return bounded assessment deductions, matrix rows, and source references.",
-            QJsonObject{
-                {"max_deductions", QJsonObject{{"type", "integer"}, {"default", 24}, {"minimum", 1}, {"maximum", 64}}},
-                {"max_matrix_rows", QJsonObject{{"type", "integer"}, {"default", 12}, {"minimum", 1}, {"maximum", 32}}},
-                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
-                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
-            },
-            {"Need the deduction logic behind a score", "Need ownership/source_path detail", "Need to explain why the score moved"});
-
-    addTool("sdp_semantic_diff",
-            "Return SDP raw excerpt plus semantic fields and warning-focused diff hints.",
-            QJsonObject{
-                {"max_lines", QJsonObject{{"type", "integer"}, {"default", 80}, {"minimum", 1}, {"maximum", 160}}},
-                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
-                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
-            },
-            {"Need SDP raw text", "Need SDP semantic mismatch hints", "Need to compare declared media against live fingerprint"});
-
-    addTool("event_timeline",
-            "Return the bounded AI event timeline and warnings.",
-            QJsonObject{
-                {"max_events", QJsonObject{{"type", "integer"}, {"default", 20}, {"minimum", 1}, {"maximum", 100}}},
-                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
-                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
-            },
-            {"Need recent state transitions", "Need warnings around the session", "Need to anchor deductions to events"});
-
-    QJsonObject catalog;
-    catalog["mode"] = "local_tool_catalog.v1";
-    catalog["include_sensitive"] = includeSensitive;
-    catalog["bounded"] = true;
-    catalog["tools"] = tools;
-    return catalog;
+    return AiAnalysisOrchestrator::buildToolCatalog(includeSensitive);
 }
 
 QJsonObject RTSPAnalysisPage::executeLocalAiToolCall(const QString& toolName,
@@ -1862,11 +1717,9 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     summary["elapsed_ms"] = QString::number(elapsedMs);
     summary["elapsed_seconds"] = elapsedMs / 1000.0;
     summary["status"] = m_statusLabel ? m_statusLabel->text() : "unknown";
-    summary["rtsp_state"] = describeRtspState(m_isAnalyzing ? "active" : "waiting");
     summary["qos_sample_count"] = m_qosSamples.size();
     summary["gop_sample_count"] = m_gopHistory.size();
     summary["packet_window_count"] = m_packetManager ? static_cast<int>(qMin<size_t>(m_packetManager->count(), kPacketScanWindow)) : 0;
-    root["session_summary"] = summary;
 
     ScoresContext scoresCtx;
     scoresCtx.analyzer = m_analyzer;
@@ -1908,6 +1761,9 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     signalingSummary["latest_status_code"] = latestStatusCode;
     signalingSummary["latest_latency_ms"] = latestLatencyMs;
     root["signaling_summary"] = signalingSummary;
+    summary["rtsp_state"] = signalingSummary.value("latest_state_label").toString("waiting");
+    summary["rtsp_state_raw"] = signalingSummary.value("latest_state").toString("waiting");
+    root["session_summary"] = summary;
 
     QJsonObject scoreSummary;
     scoreSummary["overall"] = m_overallScoreLabel ? m_overallScoreLabel->text() : QString();

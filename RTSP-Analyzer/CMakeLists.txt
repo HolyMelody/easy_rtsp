@@ -79,6 +79,7 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_Assessment.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_Export.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RTSPAnalysisPage_Session.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AiAnalysisOrchestrator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/PacketDetailPresenter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/UiTheme.cpp
 )
