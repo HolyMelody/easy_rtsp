@@ -89,14 +89,17 @@ Task is not closed unless:
 - script
 - policy
 - checklist
-4. If documentation context grew significantly, compaction/split decision is recorded.
+4. UI evidence, when needed, is requested from the user and stored in `artifacts/ui/current/` or `artifacts/ui/baseline/`; agents do not need to auto-generate screenshots.
+5. If documentation context grew significantly, compaction/split decision is recorded.
 
 ## Reuse Protocol For Next Agent
 Before coding, next agent must read:
-1. latest 5 entries of `LESSONS_LEARNED.md`
-2. `ACCEPTANCE_GATE.md`
-3. `DOC_POLICY.md`
+1. `LESSONS_LEARNED.md`
+2. `TASK_NAVIGATION.md`
+3. `ACCEPTANCE_GATE.md`
+4. `DOC_POLICY.md`
 
 Then state:
 - which prior failure patterns are relevant
 - which guardrails will be enforced in this run
+- which snapshot should be kept short if the scope changes

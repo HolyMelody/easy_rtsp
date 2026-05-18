@@ -25,7 +25,7 @@ A task is considered "Done" only if all items below are true:
 - `docs_cowokr/Architecture/file_manifest.json` is updated when source/build boundaries changed.
 
 5. Evidence completeness
-- UI changes: screenshot evidence under `artifacts/ui/`.
+- UI changes: if screenshot evidence is needed, request the user to capture it and save it under `artifacts/ui/current/` or `artifacts/ui/baseline/`.
 - Network/perf/probe changes: logs/metrics/traces evidence under `artifacts/`.
 
 6. Commit/push discipline
@@ -35,6 +35,7 @@ A task is considered "Done" only if all items below are true:
 7. Feedback closure discipline
 - A lessons entry is added/updated in `docs_cowokr/changelog/LESSONS_LEARNED.md`.
 - Agent tool-call and environment/risk judgment are recorded per `OPS_FEEDBACK_CLOSED_LOOP.md`.
+- The next run can start from lessons and task navigation without reading long history first.
 
 8. Commenting discipline
 - New/updated source comments follow intent-first policy (no obvious narration).
@@ -43,6 +44,7 @@ A task is considered "Done" only if all items below are true:
 9. Document compaction discipline
 - Long docs follow context hygiene rules (`CURRENT + HISTORY` split when oversized).
 - Handoff points to concise execution view, not only full historical narrative.
+- Event snapshots replace repeated summary-style narration.
 
 ## Result Levels
 - PASS: all hard-gate items satisfied.

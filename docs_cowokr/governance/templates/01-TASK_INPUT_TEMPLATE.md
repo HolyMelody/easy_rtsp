@@ -32,7 +32,7 @@
 - [ ] `file_manifest.json` synced
 
 ## Evidence Required
-- UI screenshots (if UI changed)
+- UI screenshots only if the user is asked to capture them, saved under `artifacts/ui/current/` or `artifacts/ui/baseline/`
 - Logs
 - Metrics/traces (if performance/network/probe changed)
 

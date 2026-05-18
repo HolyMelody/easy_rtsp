@@ -1,226 +1,26 @@
 # Device-Side Encoding Diagnostic Data Contract
 
 ## TL;DR
-- This document defines what the RTSP-Analyzer client can realistically collect to diagnose device-side encoding issues.
-- The client can usually obtain signaling, SDP declarations, live SPS/PPS/VPS fingerprints, packet health, GOP cadence, and playback symptoms.
-- The client cannot directly inspect encoder internals such as rate-control policy, reference-frame planning, or firmware logic.
-- AI Analysis should consume bounded semantic facts, not raw packet dumps, and should clearly separate observed facts from inferred causes.
+- This document defines the bounded diagnostic contract for AI context, UI previews, and summary fields.
+- Semantic facts come first; raw wire data is evidence, not the primary presentation layer.
+- Keepalive is background state unless a task explicitly needs control-plane analysis.
 
 ## Current Status
-- The signaling / SDP / live SPS contract is now being treated as a diagnostic fact source, not just a UI display layer.
-- Keepalive traffic is folded into background state by default.
-- SDP translation and AI Context now receive bounded summaries that can support device-side encoding diagnosis.
-- The remaining work is to widen the evidence surface for edge cases such as codec switching, reinit events, and abnormal scene transitions.
+- This document is the source of truth for the AI context summary hierarchy and evidence priority.
+- The active contract is intentionally compact.
+- Detailed derivation, history, and fix narrative belong in the history companion.
 
 ## 1. Purpose
-
-The device-side encoding problem usually shows up in the client first:
-
-- video does not start
-- first frame is delayed
-- playback freezes after a scene change
-- decoder restarts unexpectedly
-- resolution, profile, or level do not match the SDP declaration
-- SPS / PPS changes across the session
-- black screen or broken image appears even though the RTSP session is established
-
-The client cannot see the encoder firmware directly, but it can still collect enough evidence to narrow the fault domain.
-This document defines the evidence boundary that the client can obtain with practical effort.
+- Define what the client can realistically collect for device-side encoding diagnosis.
+- Keep the contract bounded and directly usable by UI and AI context.
 
 ## 2. Diagnostic Principle
+- Raw wire data is evidence.
+- Normalized fields are facts.
+- State transitions are conclusions.
+- Root cause is an inference.
 
-The right contract is:
-
-- raw wire data is evidence
-- normalized fields are facts
-- state transitions are conclusions
-- root cause is an inference
-
-That means the client should not present only:
-
-- `waiting`
-- `GET_PARAMETER`
-- raw SDP text
-- SPS hash
-
-Instead, the client should expose:
-
-- what happened
-- when it happened
-- whether it changed
-- whether it matches SDP
-- whether it likely affected decoding or playback
-
-## 3. Client-Collectable Data
-
-This section lists the data that the client can usually obtain by its own effort.
-
-### 3.1 RTSP Signaling Facts
-
-The client can collect:
-
-- request method
-- response status code
-- response status text
-- CSeq / request-response pairing
-- round-trip latency
-- direction
-- occurrence count
-- state transition before and after the event
-- keepalive frequency
-- abnormal retry or timeout patterns
-
-This is enough to tell whether the stream is stuck in:
-
-- `waiting_for_describe_response`
-- `waiting_for_setup_response`
-- `waiting_for_play_response`
-- `waiting_for_first_rtp`
-- `keepalive`
-- `error`
-
-What this helps diagnose:
-
-- server never returns SDP
-- SETUP/PLAY is accepted but RTP never arrives
-- keepalive is active but media is not progressing
-- the session entered an error path after a specific control exchange
-
-### 3.2 SDP Declaration Facts
-
-The client can collect:
-
-- media type
-- codec name
-- payload type
-- clock rate
-- control URL
-- profile-level-id
-- sprop-parameter-sets
-- sprop-sps / sprop-pps / sprop-vps if present
-- other fmtp attributes
-- SDP warnings
-- session name and connection address
-
-This is enough to detect:
-
-- declared codec mismatch
-- missing parameter sets
-- unsupported or suspicious profile / level combination
-- stream control URL anomalies
-- SDP change across reconnect or renegotiation
-
-### 3.3 Live Bitstream Facts
-
-The client can collect from received RTP payloads:
-
-- SPS / PPS / VPS payload fingerprint
-- fingerprint change type: `new`, `stable`, `changed`, `unknown`
-- parsed SPS resolution
-- parsed SPS profile and level
-- observed keyframe cadence
-- observed NALU type sequence
-- timestamp of appearance
-- best-effort match to SDP declaration
-
-This is the strongest client-side evidence for device-side encoding diagnosis.
-It can answer:
-
-- what the device actually sent
-- whether the bitstream matches the SDP promise
-- whether the stream changed during runtime
-- whether the change likely forced decoder reinitialization
-
-### 3.4 Packet and Transport Facts
-
-The client can collect:
-
-- packet loss
-- packet disorder
-- sequence gaps
-- jitter
-- RTT
-- bitrate trend
-- decode/demux packet loss
-- corrupt packet count
-- recent packet issues
-
-This is useful for separating:
-
-- encoder-side quality problems
-- transport-side packet damage
-- decoder-side fallout from a bad transport path
-
-### 3.5 Playback and Decoder Symptoms
-
-The client can collect:
-
-- first frame arrival time
-- render start delay
-- freeze / stall symptoms
-- GOP interval anomalies
-- IDR gap anomalies
-- decode health hints
-- black screen / no picture / frame starvation side effects
-- metadata availability
-
-This data does not prove encoder internals, but it helps locate the visible symptom boundary.
-
-### 3.6 Optional Probe Truth
-
-If the local probe or backend link is enabled, the client can also collect:
-
-- probe summary
-- packet index details
-- deeper packet truth source
-- shadow packet evidence
-
-This is auxiliary evidence, not the primary contract.
-
-## 4. What the Client Can Infer
-
-With the data above, the client can usually infer:
-
-- the session is blocked before media starts
-- the SDP declaration does not match live SPS
-- the live SPS changed after playback began
-- the stream probably needs decoder reinit
-- the stream is likely transport-damaged rather than device-broken
-- the stream is likely device-side encoding abnormal rather than transport-only
-
-These are still inferences, not direct device visibility.
-AI output should mark them as:
-
-- observed
-- likely
-- suspected
-- unsupported
-
-## 5. What the Client Cannot Directly Know
-
-The client generally cannot know directly:
-
-- encoder firmware logic
-- rate-control policy
-- scene-adaptive bitrate decisions
-- reference-frame planning
-- B-frame policy
-- internal GOP generation policy
-- why the encoder chose a specific SPS field
-- whether the device rebooted internally unless visible in the protocol
-
-So the client should never claim:
-
-- "the encoder definitely has a bug"
-
-It should claim:
-
-- "the observed SDP / SPS / playback evidence is consistent with an encoder-side mismatch"
-
-## 6. Evidence Hierarchy for AI Analysis
-
-AI Analysis should consume the data in this order:
-
+## 3. Evidence Priority
 1. session state
 2. signaling summary
 3. SDP semantic summary
@@ -230,38 +30,80 @@ AI Analysis should consume the data in this order:
 7. recent anomalies
 8. bounded evidence excerpts
 
-The AI should prefer:
+## 4. Summary Contract
+The active AI/UI contract uses these fields:
+- `session_summary`
+- `signaling_summary`
+- `sdp_summary`
+- `sps_summary`
+- `fingerprint_summary`
+- `qos_network_summary`
+- `packet_protocol_layer_summary`
 
-- current state
-- change type
-- match or mismatch
-- evidence timestamp
-- bounded history window
+Rules:
+- Use semantic summaries first.
+- Keep raw excerpts bounded and labeled.
+- Treat state changes as events.
+- Update this contract instead of expanding summary docs when semantics change.
 
-It should not prefer:
+## 5. Local Tool Contract
+AI analysis uses a bounded local tool layer before any network or external reasoning step.
 
-- raw packet payload blobs
-- unbounded logs
-- duplicated raw text
+Tool invocation rules:
+- Always start from the compact AI context snapshot.
+- Request a local tool only when the summary is insufficient to explain the question.
+- Every tool call must include a short `reason`.
+- Tool outputs must remain bounded by window size, line count, or field count.
+- Sensitive fields are opt-in and must stay redacted by default.
+- Local tool results are evidence, not new primary state.
 
-## 7. Device-Side Problem Patterns the Client Can Support
+Available local tools:
+- `deep_analysis_protocol_tree`
+  - Input: `max_lines`, `include_sensitive`, `reason`
+  - Output: discovered protocols and a bounded protocol-tree excerpt
+- `signaling_window`
+  - Input: `start_offset`, `limit`, `method`, `status_min`, `status_max`, `include_sensitive`, `reason`
+  - Output: bounded RTSP signaling rows with optional headers/body excerpt
+- `packet_window`
+  - Input: `start_offset`, `limit`, `protocol`, `health_only`, `include_sensitive`, `reason`
+  - Output: bounded packet/RTP rows with health and gap metadata
+- `gop_nalu_window`
+  - Input: `start_offset`, `limit`, `include_payload_excerpt`, `include_sensitive`, `reason`
+  - Output: bounded GOP/NALU rows with compliance and fingerprint metadata
+- `assessment_details`
+  - Input: `max_deductions`, `max_matrix_rows`, `include_sensitive`, `reason`
+  - Output: bounded deduction details and matrix rows
+- `sdp_semantic_diff`
+  - Input: `max_lines`, `include_sensitive`, `reason`
+  - Output: raw SDP excerpt plus media semantics and warning hints
+- `event_timeline`
+  - Input: `max_events`, `include_sensitive`, `reason`
+  - Output: bounded session event timeline and warnings
 
-The client can provide strong evidence for these device-side patterns:
+Trigger guidance:
+- Use `signaling_window` when the RTSP handshake or status transitions need proof.
+- Use `packet_window` when packet loss, disorder, or transport damage needs packet-level evidence.
+- Use `gop_nalu_window` when the issue is codec, GOP, IDR, SPS/PPS/VPS, or NALU compliance related.
+- Use `assessment_details` when the question is “why is the score/deduction this way?”
+- Use `sdp_semantic_diff` when SDP text and live bitstream semantics must be compared.
+- Use `deep_analysis_protocol_tree` when the user needs protocol nesting or deep tree navigation.
+- Use `event_timeline` when the explanation needs recent state transitions or warning anchors.
 
-- SDP says H.264 High Profile, but live SPS shows a different profile
-- SDP declares one resolution, live SPS reports another
-- SPS changes during the session and decoder behavior changes after that
-- keyframe cadence becomes abnormal after a device scene change
-- RTP starts flowing, but decode never stabilizes
-- keepalive is healthy while media remains stuck
-- packet health is acceptable, but decode still fails
+Forward path:
+- A future MCP wrapper can expose the same local tools without changing the bounded data contract.
 
-These patterns are enough to guide follow-up development.
+## 6. Client-Collectable Facts
+- RTSP signaling facts: method, status, latency, state transitions, keepalive, retry, timeout.
+- SDP facts: media type, codec, payload type, clock rate, control URL, fmtp fields, warnings.
+- Live bitstream facts: SPS/PPS/VPS fingerprint, change type, parsed resolution, profile, level, SDP match.
+- Packet and transport facts: loss, disorder, sequence gaps, jitter, RTT, bitrate trend.
+- Playback and decoder symptoms: first frame delay, freeze, GOP/IDR anomalies, black screen hints.
 
-## 8. Data Fields Recommended for Future Development
+## 7. Inference Boundary
+- The client can infer blocked setup, mismatch, reinit need, transport damage, or device-side encoding abnormality.
+- The client cannot directly know encoder firmware logic, rate-control policy, or internal GOP policy.
 
-### 8.1 Signaling Fact Fields
-
+## 8. Recommended Fields
 - `event_id`
 - `timestamp_ms`
 - `method`
@@ -271,64 +113,27 @@ These patterns are enough to guide follow-up development.
 - `state_before`
 - `state_after`
 - `is_keepalive`
-- `is_retry`
-- `is_timeout`
-
-### 8.2 SDP Fact Fields
-
 - `sdp_id`
-- `timestamp_ms`
 - `media_type`
 - `codec_name`
 - `payload_type`
-- `clock_rate`
 - `profile_level_id`
-- `resolution`
-- `control_url`
-- `fmtp_fields`
-- `diff_from_previous`
-- `impact_flags`
-
-### 8.3 Live SPS Fact Fields
-
 - `fingerprint_id`
-- `timestamp_ms`
-- `raw_fingerprint`
 - `change_type`
 - `matched_sdp_id`
-- `width`
-- `height`
-- `profile`
-- `level`
 - `decoder_action`
-- `impact_flags`
-
-### 8.4 AI Context Fields
-
-- `session_summary`
-- `signaling_summary`
-- `sdp_summary`
-- `sps_summary`
-- `fingerprint_summary`
-- `qos_network_summary`
-- `gop_video_diagnostics`
-- `packet_protocol_layer_summary`
-- `event_timeline`
 
 ## 9. Development Guidance
+- Normalize the state machine first.
+- Separate keepalive from business signaling.
+- Summarize live SPS and compare against SDP.
+- Feed bounded facts into AI context.
+- Keep raw data as evidence, not as the main presentation layer.
 
-For later implementation work, the priority order should be:
+## Read Next
+- [LESSONS_LEARNED](/D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/docs_cowokr/changelog/05-LESSONS_LEARNED.md)
+- [TASK_NAVIGATION](/D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/docs_cowokr/Architecture/15-TASK_NAVIGATION.md)
 
-1. normalize the state machine
-2. separate keepalive from business signaling
-3. normalize SDP declaration into semantic facts
-4. summarize live SPS and compare against SDP
-5. attach decoder-impact hints
-6. feed bounded facts into AI Context
-7. keep raw data available only as evidence, not as the main presentation layer
-
-If a future task adds a new diagnostic UI or AI field, it should answer one question:
-
-"Can the client really collect this, or is it only an inference?"
-
-If it is only an inference, the UI and AI contract should mark it as such.
+## Acceptance
+- Keep this file compact.
+- Put long narrative in the history companion.

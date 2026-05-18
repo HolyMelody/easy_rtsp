@@ -1,23 +1,26 @@
-﻿# AI Usage Guide
+# AI Usage Guide
 
 ## Goal
-This guide minimizes context cost when AI works in this repo.
+Minimize active context and make navigation deterministic.
 
-## Read Order
-1. Read `PROJECT_OVERVIEW.md` for architecture boundary.
-2. Read `PROJECT_MAP.md` for entry points and critical files.
-3. Read `TASK_NAVIGATION.md` for task-to-file routing.
-4. Read `CALL_CHAINS.md` for runtime flow.
-5. Open source files only after the above.
+## Entry Priority
+Read these first, in this order:
+1. `docs_cowokr/changelog/05-LESSONS_LEARNED.md`
+2. `docs_cowokr/Architecture/15-TASK_NAVIGATION.md`
+3. `docs_cowokr/Architecture/14-PROJECT_OVERVIEW.md`
+4. `docs_cowokr/Architecture/13-PROJECT_MAP.md`
+5. `docs_cowokr/Architecture/04-CALL_CHAINS.md` only when runtime flow is required
 
 ## Scope Strategy
-- First-pass scope: `RTSP-Analyzer/src` and `RTSP-Analyzer - back/src`.
-- Skip generated/vendor folders by default.
-- Prefer narrow file reads over whole-directory reads.
+- Prefer the smallest valid scope.
+- Read only the direct dependency chain.
+- Skip generated, vendor, and archive material by default.
 
-## Directory Policy
-- Use `DIRECTORY_WHITELIST.md` as default include list.
-- Use `DIRECTORY_BLACKLIST.md` as default exclude list.
+## Navigation Rules
+- Use lessons first for reusable guardrails and recent failure patterns.
+- Use task navigation second for file routing.
+- Use project overview/map only to confirm boundaries and entry points.
+- Open source files only after the navigation layer is clear.
 
 ## Fast Triage Rules
 - UI behavior issue: start from `RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage*.cpp`.
@@ -26,6 +29,7 @@ This guide minimizes context cost when AI works in this repo.
 - Build/run issue: check `BUILD_AND_DEBUG.md` and root `CMakeLists.txt`.
 
 ## Token Saving Practices
-- Do not read `build/`, logs, ffmpeg docs, old backup directories unless required.
-- Use `file_manifest.json` to select only `core=true` files.
-- Summarize findings into short bullets before opening more files.
+- Do not read `build/`, logs, FFmpeg docs, or backup directories unless required.
+- Prefer `core=true` files from `file_manifest.json` when selecting hot files.
+- Summaries must be event snapshots, not repeated narrative restatements.
+- If a task changes scope, refresh the snapshot instead of re-summarizing history.

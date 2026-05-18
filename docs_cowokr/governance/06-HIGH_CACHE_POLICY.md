@@ -1,46 +1,44 @@
-﻿# High Cache Policy
+# High Cache Policy
 
 ## Objective
 Maximize cache hit and context reuse for AI/harness workflows.
 
-## Rule 1: Stable Input Contract
-All implementation tasks should start from the same template:
-- `docs_cowokr/governance/templates/TASK_INPUT_TEMPLATE.md`
+## Stable Input Contract
+- Use `docs_cowokr/governance/templates/01-TASK_INPUT_TEMPLATE.md`.
+- Keep task requests short and structured.
+- Only describe goal, scope, affected paths, and acceptance criteria.
 
-Required fixed sections:
-- Background
-- Scope In/Out
-- Affected Paths
-- Acceptance Criteria
-- Evidence Required
-
-## Rule 2: Stable Artifact Paths and Names
-Store artifacts under fixed folders:
-- `artifacts/ui/baseline/`
-- `artifacts/ui/current/`
-- `artifacts/logs/`
-- `artifacts/metrics/`
-- `artifacts/traces/`
-
-Naming convention:
-- `YYYYMMDD_<taskid>_<type>_<name>.<ext>`
-Examples:
-- `20260515_task42_ui_home_after.png`
-- `20260515_task42_log_probe_start.txt`
-
-## Rule 3: Incremental Docs Update Only
-- Prefer patch/update existing docs instead of full rewrites.
-- Update only impacted sections and keep structure stable.
-- Always run `sync_architecture.ps1` after source changes.
-
-## Rule 4: Deterministic Read Order
-AI read order is fixed:
-1. `docs_cowokr/Architecture/AI_USAGE_GUIDE.md`
-2. `docs_cowokr/Architecture/PROJECT_OVERVIEW.md`
-3. `docs_cowokr/Architecture/PROJECT_MAP.md`
-4. `docs_cowokr/Architecture/TASK_NAVIGATION.md`
+## Stable Read Order
+1. `docs_cowokr/changelog/05-LESSONS_LEARNED.md`
+2. `docs_cowokr/Architecture/15-TASK_NAVIGATION.md`
+3. `docs_cowokr/Architecture/14-PROJECT_OVERVIEW.md`
+4. `docs_cowokr/Architecture/13-PROJECT_MAP.md`
 5. target source files
 
-## Rule 5: Lifecycle Hygiene
-- Weekly/milestone run `scripts/doc_gardening.ps1`.
-- Resolve stale or duplicate docs.
+## Stable Artifact Paths
+- Keep artifact locations predictable.
+- Prefer fixed folders under `artifacts/`.
+
+## Incremental Docs Rule
+- Update only impacted sections.
+- Keep file names and headings stable.
+- Avoid broad rewrites unless the structure itself changes.
+
+## Context Control
+- Use function chunks and direct dependencies, not full-file sweeps.
+- Do not inject historical narrative unless the task needs it.
+- Replace old history with a short snapshot when scope changes.
+
+## Snapshot Format
+- Goal
+- Loaded
+- Done
+- Blockers
+- Next
+- Evidence
+
+## Summary Rule
+- Summaries are event snapshots.
+- Do not repeatedly summarize unchanged state.
+- Summarize again only on scope change, blocker change, or handoff.
+- If the snapshot gets long, compress it instead of appending another summary.

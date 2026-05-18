@@ -27,9 +27,9 @@ Commit granularity gate:
 - Code comments must use English by default to avoid encoding issues and improve cross-agent reuse.
 - Prefer short intent comments (1-3 lines) before complex blocks.
 
-## Required Evidence For UI-impacting Changes
+## UI Evidence Flow
 For UI-related edits under `RTSP-Analyzer/src/ui/**`:
-- Attach at least one screenshot artifact under `artifacts/ui/` (manual or automated).
+- If screenshot evidence is useful for review, ask the user to capture it and save it under `artifacts/ui/current/` or `artifacts/ui/baseline/`.
 - Add a short note in architecture docs if interaction flow changed.
 
 ## Canonical Docs
