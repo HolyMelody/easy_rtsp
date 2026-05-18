@@ -1,9 +1,9 @@
 ﻿# Doc Gardening Report
 
-Generated: 2026-05-15 14:15:48
+Generated: 2026-05-18 09:54:33
 
 ## Summary
-- Total markdown files: 60
+- Total markdown files: 32
 - Duplicate filename groups: 3
 - Stale files (>30 days): 0
 
