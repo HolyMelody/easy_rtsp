@@ -116,6 +116,14 @@ QString TSharkInterfaceResolver::detectInterfaceForHost(const QString& hostIp)
                     }
                 }
 
+                const QString fallbackName = iface.name().trimmed();
+                if (!fallbackName.isEmpty()) {
+                    qWarning() << "[TShark] detectInterfaceForHost: tshark -D did not produce a stable match for"
+                               << iface.humanReadableName()
+                               << "- falling back to local interface name" << fallbackName;
+                    return fallbackName;
+                }
+
                 qDebug() << "[TShark] detectInterfaceForHost: no tshark interface match for" << iface.humanReadableName();
                 return QString();
             }
