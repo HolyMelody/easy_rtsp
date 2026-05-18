@@ -24,7 +24,7 @@ QStringList TSharkCommandBuilder::liveCaptureArgs(const QString& interfaceName, 
     QStringList args;
     QString iface = interfaceName.trimmed();
     if (iface.isEmpty()) {
-        iface = "1";
+        return QStringList();
     }
 
     args << "-i" << iface;

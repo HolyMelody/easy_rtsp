@@ -129,6 +129,11 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
 
 bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString& filter, const QString& savePath)
 {
+    if (interfaceName.trimmed().isEmpty()) {
+        emit errorOccurred("No capture interface selected for live capture.");
+        return false;
+    }
+
     m_batchDispatcher->clear();
     emit resetWorker();
 
@@ -148,6 +153,10 @@ bool TSharkProcess::startLiveCapture(const QString& interfaceName, const QString
     m_liveLineBuffer.clear();
 
     const QStringList arguments = TSharkCommandBuilder::liveCaptureArgs(interfaceName, filter, m_tsharkBufferSize);
+    if (arguments.isEmpty()) {
+        emit errorOccurred("Live capture arguments could not be built because the interface name is empty.");
+        return false;
+    }
     qDebug() << "[TShark] Starting live capture:" << arguments.join(" ");
 
     QString error;

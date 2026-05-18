@@ -67,7 +67,6 @@ QString packetHealthLabel(PacketSummary::Health health)
 QString truthSourceLabel(PacketSummary::TruthSource source)
 {
     switch (source) {
-    case PacketSummary::SHADOW: return "shadow";
     case PacketSummary::TSHARK: return "tshark";
     case PacketSummary::PROBE: return "probe";
     case PacketSummary::NONE:
@@ -489,6 +488,15 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
             const QString host = QUrl(url).host();
             m_tshark->cacheInterfaceList();
             iface = m_tshark->detectInterfaceForHost(host);
+            if (iface.isEmpty()) {
+                if (m_statusLabel) {
+                    m_statusLabel->setText("Probe interface auto-detection failed. Select a capture NIC manually.");
+                }
+                if (m_probeLogView) {
+                    m_probeLogView->append(QString("[WARN] Probe interface auto-detection failed for %1. Manual selection is required.").arg(host));
+                }
+                return;
+            }
         }
         m_probeClient->sendSubscribeDiagnosis();
         m_probeClient->sendStartCapture(url, iface);
@@ -1200,12 +1208,23 @@ void RTSPAnalysisPage::onAiRunAnalysis()
             QStringList nextToolNotes;
 
             if (reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300) {
+                QJsonArray payloadToolCalls;
+                bool payloadFinalFlag = true;
+                QString payloadReason;
+                const bool payloadRequestsTools = extractAiToolRequestFromPayload(payload, &payloadToolCalls, &payloadFinalFlag, &payloadReason);
                 resultText = AiAnalysisOrchestrator::extractCompletionText(payload);
 
                 QJsonArray toolCalls;
                 bool finalFlag = true;
                 QString toolReason;
-                const bool parsedOk = AiAnalysisOrchestrator::parseToolRequest(resultText, &toolCalls, &finalFlag, &toolReason);
+                bool parsedOk = AiAnalysisOrchestrator::parseToolRequest(resultText, &toolCalls, &finalFlag, &toolReason);
+                if ((!parsedOk || toolCalls.isEmpty()) && payloadRequestsTools) {
+                    toolCalls = payloadToolCalls;
+                    finalFlag = payloadFinalFlag;
+                    toolReason = payloadReason;
+                    parsedOk = true;
+                    resultText.clear();
+                }
                 const bool wantsTools = parsedOk && !toolCalls.isEmpty() && !finalFlag;
 
                 if (wantsTools && *roundCounter < 2) {
@@ -1230,7 +1249,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                                          QString("AI requested local tools: %1").arg(toolCalls.size()),
                                          "info");
                     if (m_aiStatusLabel) {
-                        m_aiStatusLabel->setText(toolSelectionPrompt);
+                        m_aiStatusLabel->setText(QString("AI requested local tools (%1)").arg(toolCalls.size()));
                     }
                 } else {
                     summary = QString("AI analysis complete: HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
@@ -1241,7 +1260,19 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                     if (thinkingMessageIndex >= 0 && thinkingMessageIndex < m_aiChatMessages.size()) {
                         m_aiChatMessages.removeAt(thinkingMessageIndex);
                     }
-                    appendAiChatMessage("assistant", resultText, true, diagnosisCardMetadata(contextDoc.object(), summary));
+                    if (!resultText.trimmed().isEmpty()) {
+                        appendAiChatMessage("assistant", resultText, true, diagnosisCardMetadata(contextDoc.object(), summary));
+                    } else if (payloadRequestsTools && !toolCalls.isEmpty()) {
+                        appendAiChatMessage("assistant",
+                                            QString("Tool request received for %1 call(s), but no final answer was returned. Local tool results were executed; please rerun analysis or inspect the tool outputs in the context preview.").arg(toolCalls.size()),
+                                            true,
+                                            diagnosisCardMetadata(contextDoc.object(), summary));
+                    } else {
+                        appendAiChatMessage("assistant",
+                                            "AI analysis complete: the provider returned no final answer text. The response was parsed successfully, but it contained only internal reasoning or an empty assistant message.",
+                                            true,
+                                            diagnosisCardMetadata(contextDoc.object(), summary));
+                    }
                 }
             } else {
                 if (*timedOut) {
@@ -1316,6 +1347,14 @@ QJsonObject RTSPAnalysisPage::buildAiAnalysisMessageBody(const QString& model,
 QString RTSPAnalysisPage::extractAiCompletionText(const QByteArray& payload) const
 {
     return AiAnalysisOrchestrator::extractCompletionText(payload);
+}
+
+bool RTSPAnalysisPage::extractAiToolRequestFromPayload(const QByteArray& payload,
+                                                       QJsonArray* toolCalls,
+                                                       bool* finalFlag,
+                                                       QString* reason) const
+{
+    return AiAnalysisOrchestrator::extractToolRequestFromPayload(payload, toolCalls, finalFlag, reason);
 }
 
 bool RTSPAnalysisPage::parseAiToolRequest(const QString& assistantText,
@@ -1878,8 +1917,10 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     sdpSummary["media_streams"] = mediaStreams;
     sdpSummary["raw_sdp_excerpt"] = m_lastSdpInfo.rawLines.join("\n").left(4000);
     root["sdp_summary"] = sdpSummary;
+    root["live_fingerprint_summary"] = summarizeLiveFingerprint();
     root["sps_summary"] = summarizeLiveFingerprint();
     root["fingerprint_summary"] = summarizeLiveFingerprint();
+    root["sdp_fingerprint_summary"] = summarizeSdpInfo(m_lastSdpInfo);
 
     int idrCount = 0;
     int pCount = 0;
@@ -2244,8 +2285,13 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
         .arg(signaling.value("record_count").toInt())
         .arg(signaling.value("keepalive_count").toInt())
         .arg(signaling.value("latest_state").toString("waiting"));
-    if (!context.value("sps_summary").toString().isEmpty()) {
-        lines << QString("- Live SPS: %1").arg(context.value("sps_summary").toString());
+    const QString liveFingerprintSummary = context.value("live_fingerprint_summary").toString();
+    if (!liveFingerprintSummary.isEmpty()) {
+        lines << QString("- Live in-band fingerprint: %1").arg(liveFingerprintSummary);
+    }
+    const QString sdpFingerprintSummary = context.value("sdp_fingerprint_summary").toString();
+    if (!sdpFingerprintSummary.isEmpty()) {
+        lines << QString("- SDP declaration summary: %1").arg(sdpFingerprintSummary);
     }
     if (qos.contains("latest")) {
         const QJsonObject latest = qos.value("latest").toObject();

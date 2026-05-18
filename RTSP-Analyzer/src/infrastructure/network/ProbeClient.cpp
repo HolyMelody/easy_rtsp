@@ -532,7 +532,12 @@ void ProbeClient::processMessage(ProbeMessageType type, const QByteArray& payloa
         }
         case ProbeMessageType::HEARTBEAT_ACK: {
             QString text;
-            if (!in.atEnd()) in >> text;
+            if (!in.atEnd()) {
+                in >> text;
+            }
+            if (text.isEmpty() && !payload.isEmpty()) {
+                text = QString::fromUtf8(payload);
+            }
             emit logMessage(QString("Heartbeat ACK received") + (text.isEmpty() ? "" : ": " + text), "DEBUG");
             break;
         }

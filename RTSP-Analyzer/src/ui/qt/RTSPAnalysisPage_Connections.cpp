@@ -192,23 +192,6 @@ void RTSPAnalysisPage::setupConnections()
         });
     }
 
-    if (m_analyzer) {
-        connect(m_analyzer, &RTSPAnalyzerThread::shadowPacketReceived, this, [this](PacketSummary packet) {
-            const bool probeLinked = m_probeClient && m_probeClient->isConnected() &&
-                m_probeLinkageToggle && m_probeLinkageToggle->isChecked();
-            const bool realCaptureActive = (m_tshark && m_tshark->isRunning()) || m_useBackendTruth || probeLinked;
-            if (!m_packetManager || realCaptureActive || m_isShuttingDown) {
-                return;
-            }
-
-            packet.frameNumber = m_packetManager->getNextSequence();
-            packet.truthSource = PacketSummary::SHADOW;
-            m_uiFrameToBackendFrame[packet.frameNumber] = packet.frameNumber;
-            m_packetManager->addPacket(packet);
-            m_discoveredProtocols.insert(packet.protocol);
-        });
-    }
-
     if (m_tshark) {
         connect(m_tshark, &TSharkProcess::errorOccurred, this, [this](const QString& error) {
             if (shouldSuppressRuntimeDialog(this)) {
@@ -281,6 +264,11 @@ void RTSPAnalysisPage::setupConnections()
         connect(m_probeClient, &ProbeClient::connectionStatusChanged, this, &RTSPAnalysisPage::onProbeConnectionChanged);
         connect(m_probeClient, &ProbeClient::summaryReceived, this, &RTSPAnalysisPage::onProbeSummaryReceived);
         connect(m_probeClient, &ProbeClient::logMessage, this, &RTSPAnalysisPage::onProbeLogMessage);
+        connect(m_probeClient, &ProbeClient::logMessage, this, [this](const QString& msg, const QString& type) {
+            if ((type == "WARN" || type == "ERROR") && m_statusLabel) {
+                m_statusLabel->setText(msg);
+            }
+        });
     }
 
     if (m_packetTableView && m_packetTableView->selectionModel()) {
@@ -341,9 +329,6 @@ QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
     int otherCount = 0;
     for (int row = startRow; row < rowCount; ++row) {
         const PacketSummary pkt = m_expertModel->getPacket(row);
-        if (pkt.truthSource == PacketSummary::SHADOW) {
-            continue;
-        }
         if (!filterSrc.trimmed().isEmpty()
             && pkt.srcIp != filterSrc.trimmed()
             && !pkt.srcIp.contains(filterSrc.trimmed(), Qt::CaseInsensitive)) {

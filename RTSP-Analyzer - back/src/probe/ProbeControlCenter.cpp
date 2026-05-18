@@ -26,6 +26,19 @@ extern "C" {
 
 namespace probe {
 
+namespace {
+
+QByteArray makeTextAckPayload(const QString& text)
+{
+    QByteArray data;
+    QDataStream out(&data, QIODevice::WriteOnly);
+    out.setVersion(QDataStream::Qt_6_0);
+    out << text;
+    return data;
+}
+
+} // namespace
+
 ProbeControlCenter::ProbeControlCenter(QObject* parent)
     : QObject(parent), 
       m_server(new QTcpServer(this)), 
@@ -344,8 +357,8 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             m_lastHeartbeat[client] = QDateTime::currentMSecsSinceEpoch();
             
             // 绔嬪嵆鍥炰紶涓€涓杩庡績璺筹紝纭閾捐矾宸叉縺娲?
-            sendFrame(client, protocol::MessageType::HEARTBEAT_ACK, 
-                QString("Diagnosis link activated. Waiting for data...").toUtf8());
+            sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
+                makeTextAckPayload(QString("Diagnosis link activated. Waiting for data...")));
 
             // If there are already active capture contexts, push current indices to new subscriber
             // IMPORTANT: Skip if client is no longer connected to avoid crash
@@ -414,7 +427,7 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             if (!requestedIface.isEmpty() && requestedIface.compare("AUTO", Qt::CaseInsensitive) != 0) {
                 targetInterface = requestedIface;
                 sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
-                          QString("Using user-selected interface: %1").arg(targetInterface).toUtf8());
+                          makeTextAckPayload(QString("Using user-selected interface: %1").arg(targetInterface)));
             } else {
                 QString hostIp = "127.0.0.1";
                 QUrl qurl(url);
@@ -424,21 +437,21 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
 
                 targetInterface = ctx->tshark()->detectInterfaceForHost(hostIp);
                 if (targetInterface.isEmpty()) {
-                    targetInterface = "1";
-                    qWarning() << "[PROBE] Interface detection failed for" << hostIp << ", falling back to index 1";
+                    qWarning() << "[PROBE] Interface detection failed for" << hostIp << "; not falling back to a guessed interface";
                     sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
-                              QString("Interface detection failed for %1, falling back to index 1").arg(hostIp).toUtf8());
+                              makeTextAckPayload(QString("Interface detection failed for %1. Please select the correct capture interface manually.").arg(hostIp)));
+                    break;
                 } else {
                     qInfo() << "[PROBE] Auto-detected interface" << targetInterface << "for host" << hostIp;
                     sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
-                              QString("Auto-detected interface %1 for host %2").arg(targetInterface).arg(hostIp).toUtf8());
+                              makeTextAckPayload(QString("Auto-detected interface %1 for host %2").arg(targetInterface).arg(hostIp)));
                 }
             }
 
             const bool ok = ctx->start(targetInterface);
             if (!ok) {
                 sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
-                          QString("ERROR: Failed to start capture. Check tshark installation/permissions/interface=%1").arg(targetInterface).toUtf8());
+                          makeTextAckPayload(QString("ERROR: Failed to start capture. Check tshark installation/permissions/interface=%1").arg(targetInterface)));
             }
             break;
         }
