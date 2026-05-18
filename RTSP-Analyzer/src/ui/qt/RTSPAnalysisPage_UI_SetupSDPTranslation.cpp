@@ -16,8 +16,8 @@ void RTSPAnalysisPage::setupSDPTranslationView()
     mainLayout->setContentsMargins(10, 10, 10, 10);
     mainLayout->setSpacing(15);
 
-    // Left Panel: Original SDP Translation
-    auto* leftGroup = new QGroupBox("SDP Session Declaration", m_sdpTranslationWidget);
+    // Left Panel: SDP semantic summary
+    auto* leftGroup = new QGroupBox("SDP Semantic Summary", m_sdpTranslationWidget);
     auto* leftLayout = new QVBoxLayout(leftGroup);
     m_sdpTranslationText = new QTextEdit(leftGroup);
     m_sdpTranslationText->setReadOnly(true);
@@ -29,7 +29,7 @@ void RTSPAnalysisPage::setupSDPTranslationView()
     mainLayout->addWidget(leftGroup, 3);
 
     // Right Panel: Live SPS Fingerprint
-    auto* rightGroup = new QGroupBox("Live SPS Fingerprint (from Bitstream)", m_sdpTranslationWidget);
+    auto* rightGroup = new QGroupBox("Live SPS Fingerprint", m_sdpTranslationWidget);
     auto* rightLayout = new QVBoxLayout(rightGroup);
     m_liveFingerprintText = new QTextEdit(rightGroup);
     m_liveFingerprintText->setReadOnly(true);
@@ -37,7 +37,7 @@ void RTSPAnalysisPage::setupSDPTranslationView()
     m_liveFingerprintText->setStyleSheet(
         "QTextEdit { background-color: #F8F9FA; color: #0066CC; border: 1px solid #E5E5E5; border-radius: 4px; padding: 5px; }"
     );
-    m_liveFingerprintText->setPlaceholderText("Waiting for in-stream SPS NALUs...");
+    m_liveFingerprintText->setPlaceholderText("Waiting for in-stream SPS / PPS / VPS...");
     rightLayout->addWidget(m_liveFingerprintText);
     mainLayout->addWidget(rightGroup, 2);
 }

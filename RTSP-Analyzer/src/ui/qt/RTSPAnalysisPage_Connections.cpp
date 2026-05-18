@@ -47,6 +47,12 @@ QString normalizeProtocolName(const QString& rawProtocol)
     return rawProtocol.trimmed().isEmpty() ? QString("OTHER") : rawProtocol.trimmed().toUpper();
 }
 
+QString normalizeDisplayProtocol(const QString& protocol)
+{
+    const QString trimmed = protocol.trimmed();
+    return trimmed.isEmpty() ? QString("OTHER") : trimmed.toUpper();
+}
+
 PacketSummary makeSummaryFromTSharkPacket(const TSharkPacket& packet, uint64_t uiFrameNumber)
 {
     PacketSummary summary;
@@ -277,20 +283,52 @@ void RTSPAnalysisPage::onExpertRowChanged(const QModelIndex& current, const QMod
 
 void RTSPAnalysisPage::updateProtocolPie()
 {
-    if (!m_expertModel || !m_protocolPieWidget) {
+    if (!m_protocolPieWidget) {
         return;
     }
+    m_protocolPieWidget->setData(buildProtocolDistribution(2000));
+}
 
+QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
+                                                                  const QString& filterSrc,
+                                                                  const QString& filterDst,
+                                                                  const QString& filterProto) const
+{
     QMap<QString, double> stats;
-    const int rowCount = m_expertModel->rowCount();
-    const int startRow = qMax(0, rowCount - 2000);
-    for (int i = startRow; i < rowCount; ++i) {
-        const QString protocol = m_expertModel->data(m_expertModel->index(i, 4)).toString();
-        if (!protocol.isEmpty()) {
-            stats[protocol] = stats.value(protocol, 0.0) + 1.0;
-        }
+    if (!m_expertModel) {
+        return stats;
     }
-    m_protocolPieWidget->setData(stats);
+
+    const int rowCount = m_expertModel->rowCount();
+    if (rowCount <= 0) {
+        return stats;
+    }
+
+    const int window = qMax(1, maxWindow);
+    const int startRow = qMax(0, rowCount - window);
+    for (int row = startRow; row < rowCount; ++row) {
+        const PacketSummary pkt = m_expertModel->getPacket(row);
+        if (pkt.truthSource == PacketSummary::SHADOW) {
+            continue;
+        }
+        if (!filterSrc.trimmed().isEmpty()
+            && pkt.srcIp != filterSrc.trimmed()
+            && !pkt.srcIp.contains(filterSrc.trimmed(), Qt::CaseInsensitive)) {
+            continue;
+        }
+        if (!filterDst.trimmed().isEmpty()
+            && pkt.dstIp != filterDst.trimmed()
+            && !pkt.dstIp.contains(filterDst.trimmed(), Qt::CaseInsensitive)) {
+            continue;
+        }
+        if (!filterProto.trimmed().isEmpty()
+            && !pkt.protocol.contains(filterProto.trimmed(), Qt::CaseInsensitive)) {
+            continue;
+        }
+        const QString displayProtocol = normalizeDisplayProtocol(pkt.protocol);
+        stats[displayProtocol] = stats.value(displayProtocol, 0.0) + 1.0;
+    }
+    return stats;
 }
 
 void RTSPAnalysisPage::initializeLogTailer()

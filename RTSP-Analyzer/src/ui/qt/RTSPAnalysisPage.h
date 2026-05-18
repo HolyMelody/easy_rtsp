@@ -142,6 +142,10 @@ private slots:
     void onExpertRowChanged(const QModelIndex& current, const QModelIndex& previous);
     void onLogFileTailTimeout();
     void updateProtocolPie();
+    QMap<QString, double> buildProtocolDistribution(int maxWindow,
+                                                    const QString& filterSrc = QString(),
+                                                    const QString& filterDst = QString(),
+                                                    const QString& filterProto = QString()) const;
 
 private:
     // UI Setup
@@ -168,6 +172,7 @@ private:
     void updateTabVisibility();
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);
+    void updateLiveFingerprint(const SDPInfo& sdpInfo);
     void updateQoSDisplay(const RTPStats& stats);
     void updateLossLabels(const RTPStats& stats);
     void updateSequenceDiagram();
@@ -206,6 +211,29 @@ private:
                              const QVariantMap& metadata = QVariantMap());
     void renderAiChatHistory();
     void applyAiChatImmersiveMode(bool enabled);
+    QJsonObject buildAiToolCatalog(bool includeSensitive) const;
+    QJsonObject executeLocalAiToolCall(const QString& toolName,
+                                       const QJsonObject& arguments,
+                                       bool includeSensitive,
+                                       QString* error = nullptr) const;
+    QString buildAiAnalysisSystemPrompt() const;
+    QString buildAiAnalysisUserContent(const QString& question,
+                                       const QJsonDocument& contextDoc,
+                                       const QJsonObject& toolCatalog,
+                                       const QStringList& priorToolNotes) const;
+    QJsonObject buildAiAnalysisMessageBody(const QString& model,
+                                           double temperature,
+                                           const QString& systemPrompt,
+                                           const QString& userContent) const;
+    QString extractAiCompletionText(const QByteArray& payload) const;
+    bool parseAiToolRequest(const QString& assistantText,
+                            QJsonArray* toolCalls,
+                            bool* finalFlag,
+                            QString* reason = nullptr) const;
+    QString describeRtspState(const QString& rawStatus) const;
+    QString summarizeSdpInfo(const SDPInfo& sdpInfo) const;
+    QString summarizeLiveFingerprint() const;
+    static bool isKeepAliveRecord(const SignalingRecord& record);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -381,6 +409,8 @@ private:
     QString m_signalingShadowLog;
     QString m_activeSessionUrl;
     QVector<QString> m_anomalySnapshots;
+    QString m_lastLiveFingerprint;
+    QString m_lastLiveFingerprintSummary;
     PacketDetailPresenter* m_packetDetailPresenter = nullptr;
     QStringList m_rtspHistory;
     QVariantList m_aiProviderConfigs;

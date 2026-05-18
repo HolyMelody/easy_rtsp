@@ -4,6 +4,8 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QJsonDocument>
+#include <QJsonParseError>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QClipboard>
@@ -18,7 +20,10 @@
 #include <QTimer>
 
 #include <climits>
+#include <functional>
+#include <memory>
 
+#include "analysis/ScoresUpdater.h"
 #include "infrastructure/EnvironmentChecker.h"
 #include "infrastructure/settings/AiProviderSettingsStore.h"
 #include "ui/qt/PacketDetailPresenter.h"
@@ -68,6 +73,153 @@ QString truthSourceLabel(PacketSummary::TruthSource source)
     default:
         return "none";
     }
+}
+
+QString rtspStateFromRecord(const SignalingRecord& record)
+{
+    const QString method = record.method.trimmed().toUpper();
+    if (method == "GET_PARAMETER") return "keepalive";
+    if (record.statusCode >= 400) return "error";
+    if (method == "OPTIONS") return "waiting_for_describe_response";
+    if (method == "DESCRIBE" && record.statusCode >= 200 && record.statusCode < 300) return "waiting_for_setup_response";
+    if (method == "SETUP" && record.statusCode >= 200 && record.statusCode < 300) return "waiting_for_play_response";
+    if (method == "PLAY" && record.statusCode >= 200 && record.statusCode < 300) return "waiting_for_first_rtp";
+    return "active";
+}
+
+QString confidenceLevelLabel(ConfidenceLevel level)
+{
+    switch (level) {
+    case ConfidenceLevel::LevelA: return "level_a";
+    case ConfidenceLevel::LevelB: return "level_b";
+    case ConfidenceLevel::LevelC: return "level_c";
+    default:
+        return "unknown";
+    }
+}
+
+QString deductionOwnershipLabel(const QString& key, const QString& detail)
+{
+    const QString composite = (key + " " + detail).toLower();
+    if (composite.contains("transport") || composite.contains("packet") || composite.contains("jitter") || composite.contains("rtt")) {
+        return "network_side";
+    }
+    if (composite.contains("gop") || composite.contains("nalu") || composite.contains("idr") || composite.contains("sps") ||
+        composite.contains("pps") || composite.contains("vps") || composite.contains("codec")) {
+        return "device_side";
+    }
+    if (composite.contains("rtsp") || composite.contains("sdp") || composite.contains("cseq") || composite.contains("session") ||
+        composite.contains("options") || composite.contains("describe") || composite.contains("setup") ||
+        composite.contains("play") || composite.contains("teardown")) {
+        return "protocol_side";
+    }
+    return "mixed_or_unknown";
+}
+
+QString parameterSetModeLabel(ParameterSetMode mode)
+{
+    switch (mode) {
+    case ParameterSetMode::InBand: return "in_band";
+    case ParameterSetMode::OutOfBand: return "out_of_band";
+    case ParameterSetMode::Hybrid: return "hybrid";
+    case ParameterSetMode::Unknown:
+    default:
+        return "unknown";
+    }
+}
+
+int boundedInt(const QJsonObject& object, const QString& key, int defaultValue, int minValue, int maxValue)
+{
+    const QJsonValue value = object.value(key);
+    if (!value.isDouble()) {
+        return defaultValue;
+    }
+    return qBound(minValue, value.toInt(defaultValue), maxValue);
+}
+
+bool boundedBool(const QJsonObject& object, const QString& key, bool defaultValue)
+{
+    const QJsonValue value = object.value(key);
+    return value.isBool() ? value.toBool(defaultValue) : defaultValue;
+}
+
+QString boundedString(const QJsonObject& object, const QString& key, const QString& defaultValue = QString())
+{
+    const QJsonValue value = object.value(key);
+    return value.isString() ? value.toString().trimmed() : defaultValue;
+}
+
+QJsonArray limitedArray(const QJsonArray& input, int limit)
+{
+    QJsonArray out;
+    const int safeLimit = qMax(0, limit);
+    for (int i = 0; i < input.size() && i < safeLimit; ++i) {
+        out.append(input.at(i));
+    }
+    return out;
+}
+
+QJsonObject parseJsonObjectLoose(const QString& text, bool* ok = nullptr)
+{
+    QJsonParseError error;
+    const QJsonDocument doc = QJsonDocument::fromJson(text.toUtf8(), &error);
+    const bool success = error.error == QJsonParseError::NoError && doc.isObject();
+    if (ok) {
+        *ok = success;
+    }
+    return success ? doc.object() : QJsonObject();
+}
+
+QJsonObject extractJsonObjectFromText(const QString& text, bool* ok = nullptr)
+{
+    const QString trimmed = text.trimmed();
+    bool parsed = false;
+    QJsonObject obj = parseJsonObjectLoose(trimmed, &parsed);
+    if (parsed) {
+        if (ok) {
+            *ok = true;
+        }
+        return obj;
+    }
+
+    const int firstBrace = trimmed.indexOf('{');
+    const int lastBrace = trimmed.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+        obj = parseJsonObjectLoose(trimmed.mid(firstBrace, lastBrace - firstBrace + 1), &parsed);
+        if (parsed) {
+            if (ok) {
+                *ok = true;
+            }
+            return obj;
+        }
+    }
+
+    if (ok) {
+        *ok = false;
+    }
+    return QJsonObject();
+}
+
+QString jsonArrayToCompactText(const QJsonArray& array)
+{
+    return QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact));
+}
+
+QJsonObject deductionToJson(const QString& key, const QString& detail, const ComplianceScore& compliance)
+{
+    const int separator = key.indexOf(": ");
+    const QString category = separator > 0 ? key.left(separator) : key;
+    const QString reason = separator > 0 ? key.mid(separator + 2) : key;
+    QJsonObject obj;
+    obj["key"] = key;
+    obj["category"] = category;
+    obj["reason"] = reason;
+    obj["detail"] = detail;
+    obj["confidence"] = confidenceLevelLabel(compliance.confidenceLevels.value(key, ConfidenceLevel::LevelC));
+    obj["ownership"] = deductionOwnershipLabel(category, reason);
+    obj["source_path"] = QString("assessment.compliance.deductionDetails.%1").arg(key);
+    obj["source_hint"] = "ComplianceScorer::addDeduction";
+    return obj;
 }
 
 QJsonObject qosSampleToJson(const RTPStats& stats)
@@ -952,6 +1104,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     const QString displayQuestion = question.isEmpty()
         ? QString("Analyze the current RTSP diagnostic context.")
         : question;
+    const bool includeSensitive = false;
 
     appendAiChatMessage("user", displayQuestion);
     appendAiContextEvent("ai_request_sent", "ai",
@@ -994,25 +1147,8 @@ void RTSPAnalysisPage::onAiRunAnalysis()
         m_aiContextDirty = false;
     }
 
-    QJsonObject systemMessage;
-    systemMessage["role"] = "system";
-    systemMessage["content"] =
-        "You are an RTSP diagnostics assistant. Use only the supplied diagnostic context. "
-        "Return concise sections: Conclusion, Evidence, Suggested Actions, Limitations.";
-
-    QString userContent = displayQuestion;
-    userContent += "\n\nDiagnostic context JSON:\n";
-    userContent += QString::fromUtf8(contextDoc.toJson(QJsonDocument::Compact)).left(12000);
-
-    QJsonObject userMessage;
-    userMessage["role"] = "user";
-    userMessage["content"] = userContent;
-
-    QJsonObject body;
-    body["model"] = model;
-    body["messages"] = QJsonArray{systemMessage, userMessage};
-    body["temperature"] = temperature;
-    body["max_tokens"] = 900;
+    const QJsonObject toolCatalog = buildAiToolCatalog(includeSensitive);
+    const QString systemPrompt = buildAiAnalysisSystemPrompt();
 
     QNetworkRequest request(baseUrl);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
@@ -1032,76 +1168,215 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     auto* manager = new QNetworkAccessManager(this);
     auto* elapsed = new QElapsedTimer();
     elapsed->start();
-    QNetworkReply* reply = manager->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    auto timedOut = std::make_shared<bool>(false);
+    auto roundCounter = std::make_shared<int>(0);
 
-    auto* timeout = new QTimer(reply);
-    auto* timedOut = new bool(false);
-    timeout->setSingleShot(true);
-    connect(timeout, &QTimer::timeout, reply, [reply, timedOut]() {
-        *timedOut = true;
-        reply->abort();
-    });
-    timeout->start(timeoutMs);
+    auto runRound = std::make_shared<std::function<void(QStringList)>>();
+    *runRound = [=](QStringList priorToolNotes) mutable {
+        const QString userContent = buildAiAnalysisUserContent(displayQuestion, contextDoc, toolCatalog, priorToolNotes);
+        const QJsonObject body = buildAiAnalysisMessageBody(model, temperature, systemPrompt, userContent);
+        QNetworkReply* reply = manager->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
 
-    connect(reply, &QNetworkReply::finished, this, [=]() {
-        const qint64 ms = elapsed->elapsed();
-        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QString reason = reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
-        const QString errorText = reply->error() == QNetworkReply::NoError ? QString() : reply->errorString();
-        const QByteArray payload = reply->readAll();
+        auto* timeout = new QTimer(reply);
+        timeout->setSingleShot(true);
+        connect(timeout, &QTimer::timeout, reply, [reply, timedOut]() {
+            *timedOut = true;
+            reply->abort();
+        });
+        timeout->start(timeoutMs);
 
-        QString resultText;
-        QString summary;
-        if (reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300) {
-            const QJsonDocument doc = QJsonDocument::fromJson(payload);
-            const QJsonArray choices = doc.object().value("choices").toArray();
-            if (!choices.isEmpty()) {
-                resultText = choices.first().toObject().value("message").toObject().value("content").toString().trimmed();
-            }
-            if (resultText.isEmpty()) {
-                resultText = QString::fromUtf8(payload).left(8000);
-            }
-            summary = QString("AI analysis complete: HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
-            appendAiContextEvent("ai_response_received", "ai", summary, "info");
-        } else {
-            if (*timedOut) {
-                summary = QString("AI analysis timed out after %1 ms").arg(timeoutMs);
+        connect(reply, &QNetworkReply::finished, this, [=]() mutable {
+            const qint64 ms = elapsed->elapsed();
+            const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const QString reason = reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
+            const QString errorText = reply->error() == QNetworkReply::NoError ? QString() : reply->errorString();
+            const QByteArray payload = reply->readAll();
+
+            QString resultText;
+            QString summary;
+            bool shouldContinue = false;
+            QStringList nextToolNotes;
+
+            if (reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300) {
+                resultText = extractAiCompletionText(payload);
+
+                QJsonArray toolCalls;
+                bool finalFlag = true;
+                QString toolReason;
+                const bool parsedOk = parseAiToolRequest(resultText, &toolCalls, &finalFlag, &toolReason);
+                const bool wantsTools = parsedOk && !toolCalls.isEmpty() && !finalFlag;
+
+                if (wantsTools && *roundCounter < 2) {
+                    ++(*roundCounter);
+                    for (const QJsonValue& callValue : toolCalls) {
+                        const QJsonObject callObj = callValue.toObject();
+                        const QString toolName = callObj.value("tool_name").toString().trimmed();
+                        const QJsonObject args = callObj.value("arguments").toObject();
+                        QString toolError;
+                        const QJsonObject toolResult = executeLocalAiToolCall(toolName, args, includeSensitive, &toolError);
+                        QJsonObject note;
+                        note["tool_name"] = toolName;
+                        note["arguments"] = args;
+                        note["reason"] = boundedString(args, "reason");
+                        note["status"] = toolError.isEmpty() ? "ok" : "error";
+                        if (!toolError.isEmpty()) {
+                            note["error"] = toolError;
+                        } else {
+                            note["result"] = toolResult;
+                        }
+                        nextToolNotes.append(QString::fromUtf8(QJsonDocument(note).toJson(QJsonDocument::Compact)));
+                    }
+                    shouldContinue = true;
+                    appendAiContextEvent("ai_tool_call", "ai",
+                                         QString("AI requested local tools: %1").arg(toolCalls.size()),
+                                         "info");
+                } else {
+                    summary = QString("AI analysis complete: HTTP %1 in %2 ms").arg(httpStatus).arg(ms);
+                    appendAiContextEvent("ai_response_received", "ai", summary, "info");
+                    if (m_aiStatusLabel) {
+                        m_aiStatusLabel->setText(summary);
+                    }
+                    if (thinkingMessageIndex >= 0 && thinkingMessageIndex < m_aiChatMessages.size()) {
+                        m_aiChatMessages.removeAt(thinkingMessageIndex);
+                    }
+                    appendAiChatMessage("assistant", resultText, true, diagnosisCardMetadata(contextDoc.object(), summary));
+                }
             } else {
-                summary = httpStatus > 0
-                    ? QString("AI analysis failed: HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms)
-                    : QString("AI analysis failed: %1 in %2 ms").arg(errorText).arg(ms);
+                if (*timedOut) {
+                    summary = QString("AI analysis timed out after %1 ms").arg(timeoutMs);
+                } else {
+                    summary = httpStatus > 0
+                        ? QString("AI analysis failed: HTTP %1 %2 in %3 ms").arg(httpStatus).arg(reason).arg(ms)
+                        : QString("AI analysis failed: %1 in %2 ms").arg(errorText).arg(ms);
+                }
+                resultText = summary;
+                resultText += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
+                if (*timedOut) {
+                    resultText += "\nHint: the provider accepted the request path before, but this analysis response exceeded the local timeout. Try again or increase Timeout above 60000 ms for slower models.";
+                }
+                if (!errorText.isEmpty()) {
+                    resultText += QString("\nNetwork error: %1").arg(errorText);
+                }
+                if (!payload.isEmpty()) {
+                    resultText += QString("\nResponse: %1").arg(QString::fromUtf8(payload).left(4000));
+                }
+                appendAiContextEvent("ai_request_failed", "ai", summary, "error");
+                if (m_aiStatusLabel) {
+                    m_aiStatusLabel->setText(summary);
+                }
+                if (thinkingMessageIndex >= 0 && thinkingMessageIndex < m_aiChatMessages.size()) {
+                    m_aiChatMessages.removeAt(thinkingMessageIndex);
+                }
+                appendAiChatMessage("assistant", resultText, true, diagnosisCardMetadata(contextDoc.object(), summary));
             }
-            resultText = summary;
-            resultText += QString("\nEndpoint: %1").arg(reply->url().toString(QUrl::RemoveUserInfo));
-            if (*timedOut) {
-                resultText += "\nHint: the provider accepted the request path before, but this analysis response exceeded the local timeout. Try again or increase Timeout above 60000 ms for slower models.";
-            }
-            if (!errorText.isEmpty()) {
-                resultText += QString("\nNetwork error: %1").arg(errorText);
-            }
-            if (!payload.isEmpty()) {
-                resultText += QString("\nResponse: %1").arg(QString::fromUtf8(payload).left(4000));
-            }
-            appendAiContextEvent("ai_request_failed", "ai", summary, "error");
-        }
 
-        if (m_aiStatusLabel) {
-            m_aiStatusLabel->setText(summary);
-        }
-        if (thinkingMessageIndex >= 0 && thinkingMessageIndex < m_aiChatMessages.size()) {
-            m_aiChatMessages.removeAt(thinkingMessageIndex);
-        }
-        appendAiChatMessage("assistant", resultText, true, diagnosisCardMetadata(contextDoc.object(), summary));
-        if (m_aiRunBtn) {
-            m_aiRunBtn->setEnabled(true);
-            m_aiRunBtn->setText("Send");
-        }
+            if (shouldContinue) {
+                reply->deleteLater();
+                (*runRound)(nextToolNotes);
+                return;
+            }
 
-        delete elapsed;
-        delete timedOut;
-        reply->deleteLater();
-        manager->deleteLater();
-    });
+            if (m_aiRunBtn) {
+                m_aiRunBtn->setEnabled(true);
+                m_aiRunBtn->setText("Send");
+            }
+
+            delete elapsed;
+            reply->deleteLater();
+            manager->deleteLater();
+        });
+    };
+
+    (*runRound)(QStringList());
+}
+
+QString RTSPAnalysisPage::buildAiAnalysisSystemPrompt() const
+{
+    return
+        "You are an RTSP diagnostics assistant. Use only local diagnostic context and local tools before you speculate. "
+        "First answer from the supplied summary. If more detail is needed, return JSON only in the form "
+        "{\"tool_calls\":[{\"tool_name\":\"...\",\"arguments\":{...}}],\"final\":false,\"reason\":\"...\"}. "
+        "When enough evidence is available, return final markdown with sections: Conclusion, Evidence, Suggested Actions, Limitations. "
+        "Tool arguments must include a short reason and stay within the catalog bounds.";
+}
+
+QString RTSPAnalysisPage::buildAiAnalysisUserContent(const QString& question,
+                                                    const QJsonDocument& contextDoc,
+                                                    const QJsonObject& toolCatalog,
+                                                    const QStringList& priorToolNotes) const
+{
+    QString userContent = question;
+    userContent += "\n\nDiagnostic context JSON:\n";
+    userContent += QString::fromUtf8(contextDoc.toJson(QJsonDocument::Compact)).left(12000);
+    userContent += "\n\nLocal tool catalog JSON:\n";
+    userContent += QString::fromUtf8(QJsonDocument(toolCatalog).toJson(QJsonDocument::Compact)).left(8000);
+    if (!priorToolNotes.isEmpty()) {
+        userContent += "\n\nPrior local tool results:\n";
+        userContent += priorToolNotes.join("\n\n").left(12000);
+    }
+    return userContent;
+}
+
+QJsonObject RTSPAnalysisPage::buildAiAnalysisMessageBody(const QString& model,
+                                                         double temperature,
+                                                         const QString& systemPrompt,
+                                                         const QString& userContent) const
+{
+    QJsonArray messages;
+    messages.append(QJsonObject{{"role", "system"}, {"content", systemPrompt}});
+    messages.append(QJsonObject{{"role", "user"}, {"content", userContent}});
+
+    QJsonObject body;
+    body["model"] = model;
+    body["messages"] = messages;
+    body["temperature"] = temperature;
+    body["max_tokens"] = 1100;
+    return body;
+}
+
+QString RTSPAnalysisPage::extractAiCompletionText(const QByteArray& payload) const
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(payload);
+    const QJsonArray choices = doc.object().value("choices").toArray();
+    QString text;
+    if (!choices.isEmpty()) {
+        text = choices.first().toObject().value("message").toObject().value("content").toString().trimmed();
+    }
+    if (text.isEmpty()) {
+        text = QString::fromUtf8(payload).left(8000);
+    }
+    return text;
+}
+
+bool RTSPAnalysisPage::parseAiToolRequest(const QString& assistantText,
+                                          QJsonArray* toolCalls,
+                                          bool* finalFlag,
+                                          QString* reason) const
+{
+    bool ok = false;
+    const QJsonObject obj = extractJsonObjectFromText(assistantText, &ok);
+    if (!ok) {
+        if (toolCalls) {
+            *toolCalls = QJsonArray();
+        }
+        if (finalFlag) {
+            *finalFlag = true;
+        }
+        if (reason) {
+            reason->clear();
+        }
+        return false;
+    }
+    if (toolCalls) {
+        *toolCalls = obj.value("tool_calls").toArray();
+    }
+    if (finalFlag) {
+        *finalFlag = obj.value("final").toBool(true);
+    }
+    if (reason) {
+        *reason = obj.value("reason").toString().trimmed();
+    }
+    return true;
 }
 
 QString RTSPAnalysisPage::redactRtspUrl(const QString& url) const
@@ -1117,6 +1392,439 @@ QString RTSPAnalysisPage::redactRtspUrl(const QString& url) const
         parsed.setPassword("***");
     }
     return parsed.toString();
+}
+
+QString RTSPAnalysisPage::describeRtspState(const QString& rawStatus) const
+{
+    QString state = rawStatus.trimmed().toLower();
+    if (state.isEmpty()) return "waiting";
+    if (state == "waiting_for_describe_response") return "waiting for DESCRIBE response";
+    if (state == "waiting_for_setup_response") return "waiting for SETUP response";
+    if (state == "waiting_for_play_response") return "waiting for PLAY response";
+    if (state == "waiting_for_first_rtp") return "waiting for first RTP";
+    if (state == "keepalive") return "keepalive";
+    if (state == "active") return "active";
+    if (state == "error") return "error";
+    return state.replace('_', ' ');
+}
+
+QString RTSPAnalysisPage::summarizeSdpInfo(const SDPInfo& sdpInfo) const
+{
+    QStringList parts;
+    if (!sdpInfo.sessionName.isEmpty()) {
+        parts << sdpInfo.sessionName;
+    }
+    const int maxStreams = qMin(3, sdpInfo.mediaStreams.size());
+    for (int i = 0; i < maxStreams; ++i) {
+        const auto& media = sdpInfo.mediaStreams.at(i);
+        QString stream = media.mediaType.isEmpty() ? QString("media%1").arg(i + 1) : media.mediaType;
+        if (!media.codec.isEmpty()) stream += QString(" %1").arg(media.codec);
+        if (media.payloadType > 0) stream += QString(" pt=%1").arg(media.payloadType);
+        if (!media.profileLevelId.isEmpty()) stream += QString(" profile-level=%1").arg(media.profileLevelId);
+        parts << stream;
+    }
+    if (sdpInfo.mediaStreams.size() > maxStreams) {
+        parts << QString("+%1 more streams").arg(sdpInfo.mediaStreams.size() - maxStreams);
+    }
+    if (sdpInfo.hasWarnings) {
+        parts << QString("warnings=%1").arg(sdpInfo.warnings.size());
+    }
+    return parts.isEmpty() ? QString("no SDP yet") : parts.join(" | ");
+}
+
+QString RTSPAnalysisPage::summarizeLiveFingerprint() const
+{
+    return m_lastLiveFingerprintSummary.isEmpty() ? QString("waiting for live SPS fingerprint") : m_lastLiveFingerprintSummary;
+}
+
+bool RTSPAnalysisPage::isKeepAliveRecord(const SignalingRecord& record)
+{
+    const QString method = record.method.trimmed().toUpper();
+    return method == "GET_PARAMETER" || (method == "OPTIONS" && record.statusCode == 0 && record.rawBody.isEmpty());
+}
+
+QJsonObject RTSPAnalysisPage::buildAiToolCatalog(bool includeSensitive) const
+{
+    QJsonArray tools;
+
+    auto addTool = [&tools](const QString& name,
+                            const QString& description,
+                            const QJsonObject& argumentsSchema,
+                            const QStringList& whenToUse) {
+        QJsonObject tool;
+        tool["name"] = name;
+        tool["description"] = description;
+        tool["arguments_schema"] = argumentsSchema;
+        tool["when_to_use"] = QJsonArray::fromStringList(whenToUse);
+        tools.append(tool);
+    };
+
+    addTool("deep_analysis_protocol_tree",
+            "Return a bounded protocol tree excerpt and discovered protocol list.",
+            QJsonObject{
+                {"max_lines", QJsonObject{{"type", "integer"}, {"default", 80}, {"minimum", 1}, {"maximum", 200}}},
+                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
+                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
+            },
+            {"Need the protocol tree path", "Need to inspect transport/protocol nesting", "Need a bounded deep-analysis excerpt"});
+
+    addTool("signaling_window",
+            "Return a bounded signaling window with optional method/status filters.",
+            QJsonObject{
+                {"start_offset", QJsonObject{{"type", "integer"}, {"default", -40}, {"minimum", -2000}, {"maximum", 0}}},
+                {"limit", QJsonObject{{"type", "integer"}, {"default", 40}, {"minimum", 1}, {"maximum", 200}}},
+                {"method", QJsonObject{{"type", "string"}, {"default", ""}}},
+                {"status_min", QJsonObject{{"type", "integer"}, {"default", 0}, {"minimum", 0}, {"maximum", 999}}},
+                {"status_max", QJsonObject{{"type", "integer"}, {"default", 999}, {"minimum", 0}, {"maximum", 999}}},
+                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
+                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
+            },
+            {"Need the raw signaling sequence", "Need method/status timing detail", "Need to inspect RTSP negotiation issues"});
+
+    addTool("packet_window",
+            "Return a bounded packet/RTP summary window with optional filters.",
+            QJsonObject{
+                {"start_offset", QJsonObject{{"type", "integer"}, {"default", -30}, {"minimum", -5000}, {"maximum", 0}}},
+                {"limit", QJsonObject{{"type", "integer"}, {"default", 30}, {"minimum", 1}, {"maximum", 120}}},
+                {"protocol", QJsonObject{{"type", "string"}, {"default", ""}}},
+                {"health_only", QJsonObject{{"type", "boolean"}, {"default", false}}},
+                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
+                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
+            },
+            {"Need packet-level transport evidence", "Need recent RTP/packet gaps", "Need loss/disorder/critical packet detail"});
+
+    addTool("gop_nalu_window",
+            "Return a bounded GOP/NALU sequence with compliance flags and optional payload excerpts.",
+            QJsonObject{
+                {"start_offset", QJsonObject{{"type", "integer"}, {"default", -40}, {"minimum", -5000}, {"maximum", 0}}},
+                {"limit", QJsonObject{{"type", "integer"}, {"default", 40}, {"minimum", 1}, {"maximum", 120}}},
+                {"include_payload_excerpt", QJsonObject{{"type", "boolean"}, {"default", false}}},
+                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
+                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
+            },
+            {"Need raw GOP/NALU detail", "Need IDR/SPS/PPS/NALU drift evidence", "Need to inspect codec abnormality"});
+
+    addTool("assessment_details",
+            "Return bounded assessment deductions, matrix rows, and source references.",
+            QJsonObject{
+                {"max_deductions", QJsonObject{{"type", "integer"}, {"default", 24}, {"minimum", 1}, {"maximum", 64}}},
+                {"max_matrix_rows", QJsonObject{{"type", "integer"}, {"default", 12}, {"minimum", 1}, {"maximum", 32}}},
+                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
+                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
+            },
+            {"Need the deduction logic behind a score", "Need ownership/source_path detail", "Need to explain why the score moved"});
+
+    addTool("sdp_semantic_diff",
+            "Return SDP raw excerpt plus semantic fields and warning-focused diff hints.",
+            QJsonObject{
+                {"max_lines", QJsonObject{{"type", "integer"}, {"default", 80}, {"minimum", 1}, {"maximum", 160}}},
+                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
+                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
+            },
+            {"Need SDP raw text", "Need SDP semantic mismatch hints", "Need to compare declared media against live fingerprint"});
+
+    addTool("event_timeline",
+            "Return the bounded AI event timeline and warnings.",
+            QJsonObject{
+                {"max_events", QJsonObject{{"type", "integer"}, {"default", 20}, {"minimum", 1}, {"maximum", 100}}},
+                {"include_sensitive", QJsonObject{{"type", "boolean"}, {"default", false}}},
+                {"reason", QJsonObject{{"type", "string"}, {"required", true}}}
+            },
+            {"Need recent state transitions", "Need warnings around the session", "Need to anchor deductions to events"});
+
+    QJsonObject catalog;
+    catalog["mode"] = "local_tool_catalog.v1";
+    catalog["include_sensitive"] = includeSensitive;
+    catalog["bounded"] = true;
+    catalog["tools"] = tools;
+    return catalog;
+}
+
+QJsonObject RTSPAnalysisPage::executeLocalAiToolCall(const QString& toolName,
+                                                     const QJsonObject& arguments,
+                                                     bool includeSensitive,
+                                                     QString* error) const
+{
+    auto fail = [error](const QString& message) {
+        if (error) {
+            *error = message;
+        }
+        return QJsonObject();
+    };
+
+    const QString reason = boundedString(arguments, "reason");
+    if (reason.isEmpty()) {
+        return fail("tool call rejected: reason is required");
+    }
+
+    const bool requestSensitive = boundedBool(arguments, "include_sensitive", false) && includeSensitive;
+
+    if (toolName == "deep_analysis_protocol_tree") {
+        const int maxLines = boundedInt(arguments, "max_lines", 80, 1, 200);
+        QStringList lines;
+        if (m_protocolTree && m_protocolTree->topLevelItemCount() > 0) {
+            for (int i = 0; i < m_protocolTree->topLevelItemCount() && lines.size() < maxLines; ++i) {
+                collectTreeLines(m_protocolTree->topLevelItem(i), 0, lines, maxLines);
+            }
+        }
+        QJsonObject result;
+        result["tool_name"] = toolName;
+        result["reason"] = reason.left(300);
+        result["source_id"] = "deep_analysis.protocol_tree";
+        result["bounded"] = true;
+        result["max_lines"] = maxLines;
+        result["discovered_protocols"] = QJsonArray::fromStringList(QStringList(m_discoveredProtocols.begin(), m_discoveredProtocols.end()));
+        result["protocol_tree_excerpt"] = lines.join("\n");
+        result["sensitive_fields"] = requestSensitive ? "included" : "redacted";
+        return result;
+    }
+
+    if (toolName == "signaling_window") {
+        const int limit = boundedInt(arguments, "limit", 40, 1, 200);
+        const int startOffset = boundedInt(arguments, "start_offset", -40, -2000, 0);
+        const QString methodFilter = boundedString(arguments, "method").toUpper();
+        const int statusMin = boundedInt(arguments, "status_min", 0, 0, 999);
+        const int statusMax = boundedInt(arguments, "status_max", 999, 0, 999);
+        const QVector<SignalingRecord> records = m_analyzer ? m_analyzer->getSignalingRecords() : QVector<SignalingRecord>();
+        const int start = qBound(0, records.size() + startOffset, records.size());
+        const int end = qMin(records.size(), start + limit);
+        QJsonArray rows;
+        for (int i = start; i < end; ++i) {
+            const auto& rec = records.at(i);
+            if (!methodFilter.isEmpty() && rec.method.trimmed().toUpper() != methodFilter) {
+                continue;
+            }
+            if (rec.statusCode < statusMin || rec.statusCode > statusMax) {
+                continue;
+            }
+            QJsonObject row;
+            row["timestamp_ms"] = rec.timestampMs;
+            row["direction"] = rec.direction;
+            row["method"] = rec.method;
+            row["status_code"] = rec.statusCode;
+            row["status_text"] = rec.statusText;
+            row["latency_ms"] = rec.latencyMs;
+            row["state"] = rtspStateFromRecord(rec);
+            row["is_keepalive"] = isKeepAliveRecord(rec);
+            if (requestSensitive) {
+                QJsonObject headers;
+                for (auto it = rec.headers.constBegin(); it != rec.headers.constEnd(); ++it) {
+                    headers[it.key()] = it.value();
+                }
+                row["headers"] = headers;
+                row["raw_body_excerpt"] = QString::fromUtf8(rec.rawBody.left(1000));
+            }
+            rows.append(row);
+        }
+        QJsonObject result;
+        result["tool_name"] = toolName;
+        result["reason"] = reason.left(300);
+        result["bounded"] = true;
+        result["window_start"] = start;
+        result["window_end"] = end;
+        result["record_count"] = records.size();
+        result["rows"] = rows;
+        return result;
+    }
+
+    if (toolName == "packet_window") {
+        const int limit = boundedInt(arguments, "limit", 30, 1, 120);
+        const int startOffset = boundedInt(arguments, "start_offset", -30, -5000, 0);
+        const QString protocolFilter = boundedString(arguments, "protocol").toUpper();
+        const bool healthOnly = boundedBool(arguments, "health_only", false);
+        const size_t totalPackets = m_packetManager ? m_packetManager->count() : 0;
+        const size_t start = totalPackets > static_cast<size_t>(qAbs(startOffset))
+            ? totalPackets - static_cast<size_t>(qAbs(startOffset))
+            : 0;
+        const size_t begin = qMin(start, totalPackets);
+        const size_t end = qMin(totalPackets, begin + static_cast<size_t>(limit));
+        QJsonArray rows;
+        for (size_t i = begin; i < end; ++i) {
+            const PacketSummary packet = m_packetManager->getAt(i);
+            const QString protocol = packet.protocol.isEmpty() ? "Unknown" : packet.protocol;
+            if (!protocolFilter.isEmpty() && protocol.toUpper() != protocolFilter) {
+                continue;
+            }
+            if (healthOnly && packet.healthStatus == PacketSummary::HEALTHY && !packet.hasSeqGap) {
+                continue;
+            }
+            QJsonObject row;
+            row["frame_number"] = QString::number(packet.frameNumber);
+            row["timestamp_sec"] = packet.timestamp;
+            row["protocol"] = protocol;
+            row["length"] = static_cast<int>(packet.length);
+            row["rtp_seq"] = packet.rtpSeq;
+            row["video_frame_no"] = QString::number(packet.videoFrameNo);
+            row["nalu_type"] = packet.naluType;
+            row["keyframe"] = packet.isKeyframe;
+            row["fu_start"] = packet.fuStart;
+            row["fu_end"] = packet.fuEnd;
+            row["complete"] = packet.isComplete;
+            row["health"] = packetHealthLabel(packet.healthStatus);
+            row["truth_source"] = truthSourceLabel(packet.truthSource);
+            row["has_seq_gap"] = packet.hasSeqGap;
+            row["loss_count"] = packet.lossCount;
+            row["info"] = packet.info.left(500);
+            if (requestSensitive) {
+                row["src"] = packet.srcIp;
+                row["dst"] = packet.dstIp;
+            }
+            rows.append(row);
+        }
+        QJsonObject result;
+        result["tool_name"] = toolName;
+        result["reason"] = reason.left(300);
+        result["bounded"] = true;
+        result["window_start"] = static_cast<int>(begin);
+        result["window_end"] = static_cast<int>(end);
+        result["packet_count"] = static_cast<int>(totalPackets);
+        result["rows"] = rows;
+        return result;
+    }
+
+    if (toolName == "gop_nalu_window") {
+        const int limit = boundedInt(arguments, "limit", 40, 1, 120);
+        const int startOffset = boundedInt(arguments, "start_offset", -40, -5000, 0);
+        const bool includePayload = boundedBool(arguments, "include_payload_excerpt", false) && includeSensitive;
+        const int start = qBound(0, m_gopHistory.size() + startOffset, m_gopHistory.size());
+        const int end = qMin(m_gopHistory.size(), start + limit);
+        QJsonArray rows;
+        for (int i = start; i < end; ++i) {
+            const auto& info = m_gopHistory.at(i);
+            QJsonObject row;
+            row["pts_ms"] = QString::number(info.timestampMs);
+            row["type"] = naluTypeLabel(info);
+            row["size_bytes"] = info.size;
+            row["video_frame_no"] = QString::number(info.videoFrameNo);
+            row["keyframe"] = info.isKeyFrame;
+            row["compliance_valid"] = info.complianceValid;
+            row["change_type"] = info.changeType;
+            row["matched_sdp_id"] = info.matchedSdpId;
+            row["fingerprint"] = info.getFingerprint();
+            if (!info.complianceValid) {
+                row["compliance_error"] = info.complianceError.left(300);
+            }
+            if (includePayload) {
+                row["payload_excerpt_hex"] = QString(info.payload.left(48).toHex());
+            }
+            rows.append(row);
+        }
+        QJsonObject result;
+        result["tool_name"] = toolName;
+        result["reason"] = reason.left(300);
+        result["bounded"] = true;
+        result["window_start"] = start;
+        result["window_end"] = end;
+        result["nalu_count"] = m_gopHistory.size();
+        result["rows"] = rows;
+        return result;
+    }
+
+    if (toolName == "assessment_details") {
+        const int maxDeductions = boundedInt(arguments, "max_deductions", 24, 1, 64);
+        const int maxMatrixRows = boundedInt(arguments, "max_matrix_rows", 12, 1, 32);
+        ScoresContext scoresCtx;
+        scoresCtx.analyzer = m_analyzer;
+        scoresCtx.complianceScorer = m_complianceScorer;
+        scoresCtx.transportScorer = m_transportScorer;
+        scoresCtx.codecScorer = m_codecScorer;
+        scoresCtx.qosSamples = const_cast<QVector<RTPStats>*>(&m_qosSamples);
+        scoresCtx.gopHistory = const_cast<QVector<NALUInfo>*>(&m_gopHistory);
+        scoresCtx.lastSdpInfo = const_cast<SDPInfo*>(&m_lastSdpInfo);
+        const AssessmentSnapshot snapshot = buildAssessmentSnapshot(scoresCtx);
+        QJsonArray deductions;
+        int deductionCount = 0;
+        for (auto it = snapshot.compliance.deductionDetails.begin();
+             it != snapshot.compliance.deductionDetails.end() && deductionCount < maxDeductions; ++it, ++deductionCount) {
+            deductions.append(deductionToJson(it.key(), it.value(), snapshot.compliance));
+        }
+        QJsonArray matrixRows;
+        for (const auto& row : snapshot.matrixRows.mid(0, maxMatrixRows)) {
+            QJsonObject rowObj;
+            rowObj["failed"] = row.failed;
+            rowObj["dimension"] = row.dimension;
+            rowObj["checkpoint"] = row.checkpoint;
+            rowObj["standard"] = row.standard;
+            rowObj["evidence"] = row.evidence;
+            rowObj["score"] = row.score;
+            matrixRows.append(rowObj);
+        }
+        QJsonObject result;
+        result["tool_name"] = toolName;
+        result["reason"] = reason.left(300);
+        result["bounded"] = true;
+        result["overall_score"] = snapshot.overallScore;
+        result["category"] = snapshot.category;
+        result["category_color"] = snapshot.categoryColor;
+        result["deductions"] = deductions;
+        result["matrix_rows"] = matrixRows;
+        return result;
+    }
+
+    if (toolName == "sdp_semantic_diff") {
+        const int maxLines = boundedInt(arguments, "max_lines", 80, 1, 160);
+        QJsonArray mediaStreams;
+        for (const auto& media : m_lastSdpInfo.mediaStreams) {
+            QJsonObject mediaObj;
+            mediaObj["media_type"] = media.mediaType;
+            mediaObj["transport"] = media.transport;
+            mediaObj["payload_type"] = media.payloadType;
+            mediaObj["codec"] = media.codec;
+            mediaObj["clock_rate"] = media.clockRate;
+            mediaObj["profile_level_id"] = media.profileLevelId;
+            mediaObj["control_url"] = media.controlUrl;
+            mediaObj["has_sprop_parameter_sets"] = !media.spropParameterSets.isEmpty();
+            QJsonObject attrs;
+            int attrCount = 0;
+            for (auto it = media.attributes.constBegin(); it != media.attributes.constEnd() && attrCount < 16; ++it, ++attrCount) {
+                attrs[it.key()] = it.value().left(600);
+            }
+            mediaObj["attributes"] = attrs;
+            mediaStreams.append(mediaObj);
+        }
+        QJsonObject result;
+        result["tool_name"] = toolName;
+        result["reason"] = reason.left(300);
+        result["bounded"] = true;
+        result["version"] = m_lastSdpInfo.version;
+        result["session_name"] = m_lastSdpInfo.sessionName;
+        result["connection_addr"] = m_lastSdpInfo.connectionAddr;
+        result["warnings"] = QJsonArray::fromStringList(m_lastSdpInfo.warnings.mid(0, maxLines));
+        result["media_streams"] = mediaStreams;
+        result["raw_sdp_excerpt"] = m_lastSdpInfo.rawLines.join("\n").left(4000);
+        return result;
+    }
+
+    if (toolName == "event_timeline") {
+        const int maxEvents = boundedInt(arguments, "max_events", 20, 1, 100);
+        QJsonArray recentEvents;
+        QJsonArray recentWarnings;
+        QJsonObject eventCounts;
+        const int eventStart = qMax(0, m_aiContextEvents.size() - maxEvents);
+        for (int i = 0; i < m_aiContextEvents.size(); ++i) {
+            const QVariantMap event = m_aiContextEvents.at(i).toMap();
+            const QString type = event.value("event_type").toString();
+            eventCounts[type] = eventCounts.value(type).toInt() + 1;
+            if (i >= eventStart) {
+                recentEvents.append(QJsonObject::fromVariantMap(event));
+            }
+            const QString severity = event.value("severity").toString();
+            if ((severity == "warning" || severity == "error") && recentWarnings.size() < 10) {
+                recentWarnings.prepend(QJsonObject::fromVariantMap(event));
+            }
+        }
+        QJsonObject result;
+        result["tool_name"] = toolName;
+        result["reason"] = reason.left(300);
+        result["bounded"] = true;
+        result["total_events"] = m_aiContextEvents.size();
+        result["recent_events"] = recentEvents;
+        result["recent_warnings"] = recentWarnings;
+        result["event_counts"] = eventCounts;
+        return result;
+    }
+
+    return fail(QString("unknown local AI tool: %1").arg(toolName));
 }
 
 QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) const
@@ -1154,10 +1862,52 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     summary["elapsed_ms"] = QString::number(elapsedMs);
     summary["elapsed_seconds"] = elapsedMs / 1000.0;
     summary["status"] = m_statusLabel ? m_statusLabel->text() : "unknown";
+    summary["rtsp_state"] = describeRtspState(m_isAnalyzing ? "active" : "waiting");
     summary["qos_sample_count"] = m_qosSamples.size();
     summary["gop_sample_count"] = m_gopHistory.size();
     summary["packet_window_count"] = m_packetManager ? static_cast<int>(qMin<size_t>(m_packetManager->count(), kPacketScanWindow)) : 0;
     root["session_summary"] = summary;
+
+    ScoresContext scoresCtx;
+    scoresCtx.analyzer = m_analyzer;
+    scoresCtx.complianceScorer = m_complianceScorer;
+    scoresCtx.transportScorer = m_transportScorer;
+    scoresCtx.codecScorer = m_codecScorer;
+    scoresCtx.qosSamples = const_cast<QVector<RTPStats>*>(&m_qosSamples);
+    scoresCtx.gopHistory = const_cast<QVector<NALUInfo>*>(&m_gopHistory);
+    scoresCtx.lastSdpInfo = const_cast<SDPInfo*>(&m_lastSdpInfo);
+    const AssessmentSnapshot assessmentSnapshot = buildAssessmentSnapshot(scoresCtx);
+
+    QJsonObject signalingSummary;
+    const QVector<SignalingRecord> signalingRecords = m_analyzer ? m_analyzer->getSignalingRecords() : QVector<SignalingRecord>();
+    int keepaliveCount = 0;
+    int errorCount = 0;
+    int responseCount = 0;
+    QString latestState = m_isAnalyzing ? "waiting" : "idle";
+    QString latestMethod;
+    int latestStatusCode = 0;
+    qint64 latestLatencyMs = 0;
+    const int start = qMax(0, signalingRecords.size() - 120);
+    for (int i = start; i < signalingRecords.size(); ++i) {
+        const auto& rec = signalingRecords.at(i);
+        if (isKeepAliveRecord(rec)) ++keepaliveCount;
+        if (rec.statusCode >= 400) ++errorCount;
+        if (rec.statusCode > 0) ++responseCount;
+        latestState = rtspStateFromRecord(rec);
+        latestMethod = rec.method;
+        latestStatusCode = rec.statusCode;
+        latestLatencyMs = rec.latencyMs;
+    }
+    signalingSummary["record_count"] = signalingRecords.size();
+    signalingSummary["keepalive_count"] = keepaliveCount;
+    signalingSummary["error_count"] = errorCount;
+    signalingSummary["response_count"] = responseCount;
+    signalingSummary["latest_state"] = latestState;
+    signalingSummary["latest_state_label"] = describeRtspState(latestState);
+    signalingSummary["latest_method"] = latestMethod;
+    signalingSummary["latest_status_code"] = latestStatusCode;
+    signalingSummary["latest_latency_ms"] = latestLatencyMs;
+    root["signaling_summary"] = signalingSummary;
 
     QJsonObject scoreSummary;
     scoreSummary["overall"] = m_overallScoreLabel ? m_overallScoreLabel->text() : QString();
@@ -1167,6 +1917,40 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     scoreSummary["transport_confidence"] = m_transportConfidenceLabel ? m_transportConfidenceLabel->text() : QString();
     scoreSummary["codec"] = m_codecScoreLabel ? m_codecScoreLabel->text() : QString();
     root["score_summary"] = scoreSummary;
+
+    QJsonObject assessmentSummary;
+    assessmentSummary["overall_score"] = assessmentSnapshot.overallScore;
+    assessmentSummary["category"] = assessmentSnapshot.category;
+    assessmentSummary["category_color"] = assessmentSnapshot.categoryColor;
+    assessmentSummary["compliance_score"] = assessmentSnapshot.compliance.overallScore;
+    assessmentSummary["transport_score"] = assessmentSnapshot.transport.overallScore;
+    assessmentSummary["codec_score"] = assessmentSnapshot.codec.overallScore;
+    assessmentSummary["compliance_confidence"] = assessmentSnapshot.compliance.confidenceLevels.isEmpty()
+        ? QString("level_c")
+        : QString("mixed");
+    assessmentSummary["transport_confidence"] = confidenceLevelLabel(assessmentSnapshot.transport.confidence);
+    assessmentSummary["codec_has_sdp_parameters"] = assessmentSnapshot.codec.hasSdpParameters;
+    assessmentSummary["codec_transmission_mode"] = parameterSetModeLabel(assessmentSnapshot.codec.transmissionMode);
+
+    QJsonArray activeDeductions;
+    for (auto it = assessmentSnapshot.compliance.deductionDetails.begin(); it != assessmentSnapshot.compliance.deductionDetails.end(); ++it) {
+        activeDeductions.append(deductionToJson(it.key(), it.value(), assessmentSnapshot.compliance));
+    }
+    assessmentSummary["active_deductions"] = activeDeductions;
+
+    QJsonArray matrixRows;
+    for (const auto& row : assessmentSnapshot.matrixRows) {
+        QJsonObject rowObj;
+        rowObj["failed"] = row.failed;
+        rowObj["dimension"] = row.dimension;
+        rowObj["checkpoint"] = row.checkpoint;
+        rowObj["standard"] = row.standard;
+        rowObj["evidence"] = row.evidence;
+        rowObj["score"] = row.score;
+        matrixRows.append(rowObj);
+    }
+    assessmentSummary["matrix_rows"] = matrixRows;
+    root["assessment_summary"] = assessmentSummary;
 
     QJsonObject qosSummary;
     QJsonArray qosSamples;
@@ -1215,6 +1999,7 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     sdpSummary["connection_addr"] = m_lastSdpInfo.connectionAddr;
     sdpSummary["has_warnings"] = m_lastSdpInfo.hasWarnings;
     sdpSummary["warnings"] = QJsonArray::fromStringList(m_lastSdpInfo.warnings.mid(0, 12));
+    sdpSummary["summary"] = summarizeSdpInfo(m_lastSdpInfo);
     QJsonArray mediaStreams;
     for (const auto& media : m_lastSdpInfo.mediaStreams) {
         QJsonObject mediaObj;
@@ -1237,6 +2022,8 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     sdpSummary["media_streams"] = mediaStreams;
     sdpSummary["raw_sdp_excerpt"] = m_lastSdpInfo.rawLines.join("\n").left(4000);
     root["sdp_summary"] = sdpSummary;
+    root["sps_summary"] = summarizeLiveFingerprint();
+    root["fingerprint_summary"] = summarizeLiveFingerprint();
 
     int idrCount = 0;
     int pCount = 0;
@@ -1454,6 +2241,7 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     evidenceSchema["primary_sections"] = QJsonArray{
         "session_summary",
         "score_summary",
+        "assessment_summary",
         "qos_network_summary",
         "sdp_summary",
         "gop_video_diagnostics",
@@ -1504,6 +2292,10 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
                           "Signaling shadow excerpt", signalingEvidence.value("record_count").toInt(), "lines",
                           m_signalingShadowLog.isEmpty() ? "low" : "medium",
                           "Excerpt is capped and may omit older signaling lines.");
+    appendEvidenceSummary("assessment", "assessment_summary.active_deductions",
+                          "Assessment deductions", activeDeductions.size(), "items",
+                          activeDeductions.isEmpty() ? "low" : "high",
+                          "Deterministic deduction details with ownership and source references.");
 
     root["evidence_schema"] = evidenceSchema;
     root["evidence_summary"] = evidenceSummary;
@@ -1541,6 +2333,8 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
 QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) const
 {
     const QJsonObject session = context.value("session_summary").toObject();
+    const QJsonObject signaling = context.value("signaling_summary").toObject();
+    const QJsonObject assessment = context.value("assessment_summary").toObject();
     const QJsonObject qos = context.value("qos_network_summary").toObject();
     const QJsonObject sdp = context.value("sdp_summary").toObject();
     const QJsonObject gop = context.value("gop_video_diagnostics").toObject();
@@ -1561,6 +2355,12 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
         ? QString("not started")
         : session.value("started_at").toString());
     lines << QString("Runtime: %1 seconds").arg(QString::number(session.value("elapsed_seconds").toDouble(), 'f', 1));
+    lines << QString("RTSP state: %1").arg(signaling.value("latest_state_label").toString("waiting"));
+    if (!assessment.isEmpty()) {
+        lines << QString("Assessment: %1 (%2)")
+            .arg(QString::number(assessment.value("overall_score").toDouble(), 'f', 1),
+                 assessment.value("category").toString("unknown"));
+    }
     lines << "";
     lines << "Data Sources";
     if (!evidenceSummary.isEmpty()) {
@@ -1584,6 +2384,13 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
     lines << "Audio: metadata only";
     lines << "";
     lines << "Key Evidence";
+    lines << QString("- Signaling: %1 records, %2 keepalive, latest %3")
+        .arg(signaling.value("record_count").toInt())
+        .arg(signaling.value("keepalive_count").toInt())
+        .arg(signaling.value("latest_state").toString("waiting"));
+    if (!context.value("sps_summary").toString().isEmpty()) {
+        lines << QString("- Live SPS: %1").arg(context.value("sps_summary").toString());
+    }
     if (qos.contains("latest")) {
         const QJsonObject latest = qos.value("latest").toObject();
         lines << QString("- Loss: %1%, jitter: %2 ms, bitrate: %3 kbps")
@@ -1596,6 +2403,18 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
         .arg(packets.value("critical_packets").toInt())
         .arg(packets.value("damaged_packets").toInt())
         .arg(packets.value("seq_gap_packets").toInt());
+    if (!assessment.isEmpty()) {
+        const QJsonArray deductions = assessment.value("active_deductions").toArray();
+        lines << QString("- Active deductions: %1").arg(deductions.size());
+        for (int i = 0; i < deductions.size() && i < 3; ++i) {
+            const QJsonObject item = deductions.at(i).toObject();
+            lines << QString("- %1 [%2] %3 (%4)")
+                .arg(item.value("ownership").toString(),
+                     item.value("confidence").toString(),
+                     item.value("reason").toString(),
+                     item.value("detail").toString());
+        }
+    }
     const QJsonArray warnings = timeline.value("recent_warnings").toArray();
     for (int i = 0; i < warnings.size() && i < 3; ++i) {
         const QJsonObject event = warnings.at(i).toObject();

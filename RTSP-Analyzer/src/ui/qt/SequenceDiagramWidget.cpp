@@ -99,17 +99,18 @@ void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
     QFont smallFont("Segoe UI", 8);
     int y = topY;
 
+    auto isKeepAliveRecord = [](const SignalingRecord& rec) {
+        const QString method = rec.method.trimmed().toUpper();
+        if (method == "GET_PARAMETER") return true;
+        return method == "OPTIONS" && rec.statusCode == 0 && rec.rawBody.isEmpty();
+    };
+
     for (int i = 0; i < m_records.size(); ++i) {
         const auto& rec = m_records[i];
 
         // --- Noise Reduction: Keep-Alive folding ---
-        if (m_hideKeepAlive) {
-            if (rec.method == "GET_PARAMETER" || rec.method == "OPTIONS") {
-                // If it's a heartbeat (no body or very simple), skip drawing
-                if (rec.rawBody.isEmpty() || rec.rawBody.length() < 10) {
-                    continue;
-                }
-            }
+        if (m_hideKeepAlive && isKeepAliveRecord(rec)) {
+            continue;
         }
 
         // Build label
@@ -117,11 +118,18 @@ void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
         if (rec.statusCode > 0) {
             label = QString("%1 %2").arg(rec.statusCode).arg(rec.method);
         }
+        if (isKeepAliveRecord(rec)) {
+            label = QString("KEEPALIVE · %1").arg(rec.method);
+        }
 
         // Choose colors based on direction
         bool isRequest = (rec.direction == "C->S");
         QColor arrowColor = isRequest ? QColor("#0078D4") : QColor("#107C10");
         QColor bgColor = isRequest ? QColor("#E8F4FD") : QColor("#E8F5E9");
+        if (isKeepAliveRecord(rec)) {
+            arrowColor = QColor("#6B7280");
+            bgColor = QColor("#F3F4F6");
+        }
 
         // Draw arrow line
         int fromX = isRequest ? leftX : rightX;
@@ -179,6 +187,9 @@ void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
             if (rec.latencyMs > 1000) {
                 p.setPen(QColor("#FF9500")); // Warning color for high RTT
             }
+        }
+        if (isKeepAliveRecord(rec)) {
+            tsText += " [keepalive]";
         }
         p.drawText(leftX - 55, y + 4, tsText);
 

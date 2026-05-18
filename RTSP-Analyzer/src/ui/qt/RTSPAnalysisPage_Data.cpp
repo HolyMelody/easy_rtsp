@@ -1,9 +1,11 @@
 #include "RTSPAnalysisPage.h"
 
 #include <QDateTime>
+#include <QCryptographicHash>
 #include <QHeaderView>
 #include <QJsonDocument>
 #include <QScrollBar>
+#include <QStringList>
 
 #include "ModernMessageDialog.h"
 #include "analysis/GopUpdater.h"
@@ -15,6 +17,53 @@
 namespace nccs {
 
 namespace {
+
+QString safeMethodLabel(const SignalingRecord& record)
+{
+    const QString method = record.method.trimmed().toUpper();
+    if (method.isEmpty()) {
+        return record.statusCode > 0 ? QString::number(record.statusCode) : QString("UNKNOWN");
+    }
+    if (method == "GET_PARAMETER") {
+        return "KEEPALIVE / GET_PARAMETER";
+    }
+    if (method == "OPTIONS" && record.statusCode == 0 && record.rawBody.isEmpty()) {
+        return "KEEPALIVE / OPTIONS";
+    }
+    return method;
+}
+
+QString rtspStateLabel(const SignalingRecord& record)
+{
+    const QString method = record.method.trimmed().toUpper();
+    if (method == "GET_PARAMETER") return "keepalive";
+    if (record.statusCode >= 400) return "error";
+    if (method == "OPTIONS") return "waiting_for_describe_response";
+    if (method == "DESCRIBE" && record.statusCode >= 200 && record.statusCode < 300) return "waiting_for_setup_response";
+    if (method == "SETUP" && record.statusCode >= 200 && record.statusCode < 300) return "waiting_for_play_response";
+    if (method == "PLAY" && record.statusCode >= 200 && record.statusCode < 300) return "waiting_for_first_rtp";
+    return "active";
+}
+
+QString shortHash(const QByteArray& data)
+{
+    if (data.isEmpty()) return QString();
+    return QString(QCryptographicHash::hash(data, QCryptographicHash::Md5).toHex().left(8)).toUpper();
+}
+
+QString summarizeSpsPayload(const QByteArray& payload)
+{
+    if (payload.isEmpty()) return "payload unavailable";
+    const MediaStreamInfo deep = NALUParser::parseSPS(payload);
+    if (deep.width > 0 && deep.height > 0) {
+        QStringList parts;
+        parts << QString("%1x%2").arg(deep.width).arg(deep.height);
+        if (!deep.profile.isEmpty()) parts << QString("profile %1").arg(deep.profile);
+        if (!deep.level.isEmpty()) parts << QString("level %1").arg(deep.level);
+        return parts.join(" | ");
+    }
+    return QString("payload %1 bytes").arg(payload.size());
+}
 
 bool isBenignShutdownError(const QString& error)
 {
@@ -29,12 +78,82 @@ bool isBenignShutdownError(const QString& error)
 
 } // namespace
 
+void RTSPAnalysisPage::updateLiveFingerprint(const SDPInfo& sdpInfo)
+{
+    if (!m_liveFingerprintText) {
+        return;
+    }
+
+    const NALUInfo* live = nullptr;
+    for (int i = m_gopHistory.size() - 1; i >= 0; --i) {
+        const auto& n = m_gopHistory.at(i);
+        if (n.type == NALUType::SPS || n.type == NALUType::VPS || n.type == NALUType::PPS) {
+            live = &n;
+            if (n.type == NALUType::SPS) {
+                break;
+            }
+        }
+    }
+
+    QString liveFp;
+    QString liveSummary = "waiting for in-stream SPS/PPS/VPS";
+    QString state = "waiting";
+    if (live) {
+        liveFp = live->getFingerprint();
+        liveSummary = summarizeSpsPayload(live->payload);
+        if (m_lastLiveFingerprint.isEmpty()) state = "new";
+        else if (m_lastLiveFingerprint == liveFp) state = "stable";
+        else state = "changed";
+    }
+
+    QString matchedRef;
+    QString refFp;
+    for (const auto& media : sdpInfo.mediaStreams) {
+        QString b64;
+        if (!media.spropParameterSets.isEmpty()) {
+            b64 = media.spropParameterSets.split(',').value(0).trimmed();
+        } else if (media.attributes.contains("sprop-sps")) {
+            b64 = media.attributes.value("sprop-sps").trimmed();
+        }
+        if (b64.isEmpty()) continue;
+        const QByteArray decoded = QByteArray::fromBase64(b64.toUtf8());
+        if (decoded.isEmpty()) continue;
+        refFp = shortHash(decoded);
+        const QString refId = media.controlUrl.isEmpty()
+            ? QString("%1/pt%2").arg(media.mediaType, QString::number(media.payloadType))
+            : media.controlUrl;
+        if (!liveFp.isEmpty() && liveFp == refFp) {
+            matchedRef = refId;
+            break;
+        }
+    }
+
+    m_lastLiveFingerprint = liveFp;
+    m_lastLiveFingerprintSummary = QString("state=%1 live=%2 %3")
+        .arg(state, liveFp.isEmpty() ? QString("n/a") : liveFp, liveSummary);
+    if (!matchedRef.isEmpty()) {
+        m_lastLiveFingerprintSummary += QString(" | matched_sdp=%1").arg(matchedRef);
+    } else if (!refFp.isEmpty()) {
+        m_lastLiveFingerprintSummary += QString(" | sdp_ref=%1").arg(refFp);
+    }
+
+    QStringList lines;
+    lines << "Live SPS Fingerprint";
+    lines << QString("Status: %1").arg(state);
+    lines << QString("Live Fingerprint: %1").arg(liveFp.isEmpty() ? "waiting" : liveFp);
+    lines << QString("Live Summary: %1").arg(liveSummary);
+    lines << QString("SDP Match: %1").arg(matchedRef.isEmpty() ? "no exact match yet" : matchedRef);
+    m_liveFingerprintText->setPlainText(lines.join('\n'));
+    markAiContextDirty();
+}
+
 void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
 {
-    QString shadowEntry = QString("[%1] %2 %3\n")
+    QString shadowEntry = QString("[%1] %2 %3 [%4]\n")
         .arg(record.timestampMs)
         .arg(record.direction)
-        .arg(record.method.isEmpty() ? QString::number(record.statusCode) : record.method);
+        .arg(safeMethodLabel(record))
+        .arg(rtspStateLabel(record));
 
     for (auto it = record.headers.begin(); it != record.headers.end(); ++it) {
         shadowEntry += QString("%1: %2\n").arg(it.key(), it.value());
@@ -50,6 +169,15 @@ void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
     }
     if (m_sequenceDiagramWidget) {
         updateSequenceDiagram();
+    }
+    if (record.method.trimmed().compare("GET_PARAMETER", Qt::CaseInsensitive) == 0) {
+        appendAiContextEvent("keepalive_event", "signaling",
+                             QString("keepalive %1 %2ms").arg(record.direction, QString::number(record.latencyMs)),
+                             record.statusCode >= 400 ? "warning" : "info");
+    } else if (record.statusCode >= 400) {
+        appendAiContextEvent("signaling_error", "signaling",
+                             QString("%1 %2 -> %3").arg(record.direction, safeMethodLabel(record), QString::number(record.statusCode)),
+                             "error");
     }
 }
 
@@ -178,6 +306,7 @@ void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
 
     m_lastSdpInfo = merged;
     updateSDPTranslation(merged);
+    updateLiveFingerprint(merged);
     appendAiContextEvent("sdp_parsed", "sdp",
                          QString("SDP parsed with %1 media stream(s)").arg(merged.mediaStreams.size()),
                          merged.hasWarnings ? "warning" : "info");
@@ -224,6 +353,9 @@ void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
     if (m_naluTable) {
         m_naluPendingQueue.append(info);
     }
+    if (info.type == NALUType::SPS || info.type == NALUType::VPS || info.type == NALUType::PPS) {
+        updateLiveFingerprint(m_lastSdpInfo);
+    }
     markAiContextDirty();
 }
 
@@ -269,6 +401,7 @@ void RTSPAnalysisPage::onMetadataReady(int, const StreamMetadata& metadata)
         if (updated && m_analyzer) {
             m_analyzer->updateSDPInfo(m_lastSdpInfo);
             updateSDPTranslation(m_lastSdpInfo);
+            updateLiveFingerprint(m_lastSdpInfo);
         }
     }
 }
@@ -500,14 +633,25 @@ void RTSPAnalysisPage::updateSequenceDiagram()
         return;
     }
     const QVector<SignalingRecord> records = m_analyzer->getSignalingRecords();
+    QVector<SignalingRecord> displayRecords;
+    displayRecords.reserve(records.size());
+    for (const auto& rec : records) {
+        if (m_hideKeepAliveCheck && m_hideKeepAliveCheck->isChecked() && isKeepAliveRecord(rec)) {
+            continue;
+        }
+        displayRecords.push_back(rec);
+    }
+    if (displayRecords.isEmpty()) {
+        displayRecords = records;
+    }
     if (m_nativeFlowWidget) {
-        m_nativeFlowWidget->setRecords(records);
+        m_nativeFlowWidget->setRecords(displayRecords);
     }
     if (auto* seq = m_sequenceDiagramWidget ? qobject_cast<SequenceDiagramWidget*>(m_sequenceDiagramWidget) : nullptr) {
-        seq->setRecords(records);
+        seq->setRecords(displayRecords);
     } else if (m_sequenceDiagramWidget) {
         if (auto* child = m_sequenceDiagramWidget->findChild<SequenceDiagramWidget*>()) {
-            child->setRecords(records);
+            child->setRecords(displayRecords);
         }
     }
 }
@@ -568,7 +712,7 @@ void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)
     auto* directionItem = new QTableWidgetItem(record.direction);
     auto* methodItem = new QTableWidgetItem(record.method.isEmpty()
         ? QString("%1 %2").arg(record.statusCode).arg(record.statusText)
-        : record.method);
+        : safeMethodLabel(record));
     auto* statusItem = new QTableWidgetItem(record.statusCode == 0 ? "-" : QString::number(record.statusCode));
     auto* latencyItem = new QTableWidgetItem(QString::number(record.latencyMs));
 

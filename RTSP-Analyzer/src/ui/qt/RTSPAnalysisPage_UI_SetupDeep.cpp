@@ -160,15 +160,11 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
         m_expertModel->setFilter(m_filterSource->text(), m_filterDest->text(), m_filterProtocol->text());
         m_packetTableView->viewport()->update();
 
-        QMap<QString, double> stats;
-        const int rowCount = m_expertModel->rowCount();
-        const int startRow = qMax(0, rowCount - 5000);
-        for (int i = startRow; i < rowCount; ++i) {
-            const QString protocol = m_expertModel->data(m_expertModel->index(i, 4)).toString();
-            if (!protocol.isEmpty()) {
-                stats[protocol] = stats.value(protocol, 0.0) + 1.0;
-            }
-        }
+        const QMap<QString, double> stats = buildProtocolDistribution(
+            5000,
+            m_filterSource ? m_filterSource->text() : QString(),
+            m_filterDest ? m_filterDest->text() : QString(),
+            m_filterProtocol ? m_filterProtocol->text() : QString());
         if (m_protocolPieWidget) {
             m_protocolPieWidget->setData(stats);
         }

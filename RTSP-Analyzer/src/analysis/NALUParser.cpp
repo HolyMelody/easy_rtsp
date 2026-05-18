@@ -32,9 +32,22 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
         // 淇濆瓨鍏冩暟鎹?鍏抽敭甯ц浇鑽?(鍗?NALU)
         if (info.isKeyFrame || info.type == NALUType::SEI || info.type == NALUType::PPS) {
             info.payload = QByteArray(reinterpret_cast<const char*>(payload), size);
+            info.fingerprint = info.getFingerprint();
+            info.changeType = "new";
             if (info.type == NALUType::SPS) {
+                const MediaStreamInfo deepInfo = NALUParser::parseSPS(info.payload);
+                if (deepInfo.width > 0 && deepInfo.height > 0) {
+                    info.spsSummary = QString("%1x%2 profile %3 level %4")
+                        .arg(deepInfo.width)
+                        .arg(deepInfo.height)
+                        .arg(deepInfo.profile)
+                        .arg(deepInfo.level);
+                } else {
+                    info.spsSummary = QString("SPS payload %1 bytes").arg(size);
+                }
                 info.typeName = QString("[SPS] Fingerprint: %1").arg(info.getFingerprint());
             } else if (info.type == NALUType::PPS) {
+                info.spsSummary = QString("PPS payload %1 bytes").arg(size);
                 info.typeName = QString("[PPS] Fingerprint: %1").arg(info.getFingerprint());
             }
         }
@@ -72,10 +85,25 @@ NALUInfo NALUParser::parseH264(const uint8_t* payload, int size, bool marker, qi
             info.type = NALUType::SPS;
             info.isKeyFrame = true;
             info.payload = metaData;
+            info.fingerprint = info.getFingerprint();
+            info.changeType = "new";
+            const MediaStreamInfo deepInfo = NALUParser::parseSPS(info.payload);
+            if (deepInfo.width > 0 && deepInfo.height > 0) {
+                info.spsSummary = QString("%1x%2 profile %3 level %4")
+                    .arg(deepInfo.width)
+                    .arg(deepInfo.height)
+                    .arg(deepInfo.profile)
+                    .arg(deepInfo.level);
+            } else {
+                info.spsSummary = QString("SPS payload %1 bytes").arg(metaData.size());
+            }
             info.typeName = QString("[SPS] Fingerprint: %1").arg(info.getFingerprint());
         } else if (hasPps) {
             info.type = NALUType::PPS;
             info.payload = metaData;
+            info.fingerprint = info.getFingerprint();
+            info.changeType = "new";
+            info.spsSummary = QString("PPS payload %1 bytes").arg(metaData.size());
             info.typeName = QString("[PPS] Fingerprint: %1").arg(info.getFingerprint());
         } else if (hasIdr) {
             info.type = NALUType::IDR;
@@ -146,11 +174,25 @@ NALUInfo NALUParser::parseH265(const uint8_t* payload, int size, bool marker, qi
         // 淇濆瓨鍏冩暟鎹?鍏抽敭甯ц浇鑽?(鍗?NALU)
         if (info.isKeyFrame || info.type == NALUType::SEI || info.type == NALUType::PPS) {
             info.payload = QByteArray(reinterpret_cast<const char*>(payload), size);
+            info.fingerprint = info.getFingerprint();
+            info.changeType = "new";
             if (info.type == NALUType::VPS) {
+                info.spsSummary = QString("VPS payload %1 bytes").arg(size);
                 info.typeName = QString("[VPS] Fingerprint: %1").arg(info.getFingerprint());
             } else if (info.type == NALUType::SPS) {
+                const MediaStreamInfo deepInfo = NALUParser::parseSPS(info.payload);
+                if (deepInfo.width > 0 && deepInfo.height > 0) {
+                    info.spsSummary = QString("%1x%2 profile %3 level %4")
+                        .arg(deepInfo.width)
+                        .arg(deepInfo.height)
+                        .arg(deepInfo.profile)
+                        .arg(deepInfo.level);
+                } else {
+                    info.spsSummary = QString("SPS payload %1 bytes").arg(size);
+                }
                 info.typeName = QString("[SPS] Fingerprint: %1").arg(info.getFingerprint());
             } else if (info.type == NALUType::PPS) {
+                info.spsSummary = QString("PPS payload %1 bytes").arg(size);
                 info.typeName = QString("[PPS] Fingerprint: %1").arg(info.getFingerprint());
             }
         }

@@ -31,6 +31,12 @@ struct NALUInfo {
     bool isKeyFrame = false;
     QByteArray payload; // 鍏抽敭甯ц浇鑽?(SPS/PPS/VPS/IDR)
 
+    // Semantic diagnostics for live SPS/PPS/VPS
+    QString fingerprint;
+    QString spsSummary;
+    QString changeType;   // "new", "changed", "stable", "unknown"
+    QString matchedSdpId; // best-effort link to SDP declaration
+
     // Sprint 4: GOP Mapping
     uint64_t videoFrameNo = 0; 
 
@@ -39,6 +45,7 @@ struct NALUInfo {
     QString complianceError;
 
     QString getFingerprint() const {
+        if (!fingerprint.isEmpty()) return fingerprint;
         if (payload.isEmpty()) return "";
         return QString(QCryptographicHash::hash(payload, QCryptographicHash::Md5).toHex().left(8)).toUpper();
     }
