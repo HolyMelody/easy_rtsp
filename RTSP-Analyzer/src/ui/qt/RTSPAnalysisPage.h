@@ -146,6 +146,14 @@ private slots:
                                                     const QString& filterSrc = QString(),
                                                     const QString& filterDst = QString(),
                                                     const QString& filterProto = QString()) const;
+    void onGopSelected(uint64_t representativeFrameNo,
+                       qint64 startTimestampMs,
+                       qint64 durationMs,
+                       int frameCount,
+                       int invalidCount,
+                       int lossCount,
+                       int health);
+    void onGopViewModeChanged(bool groupView);
 
 private:
     // UI Setup
@@ -170,6 +178,8 @@ private:
     void applyModernStyle();
     void updateEnvironmentStatus();
     void updateTabVisibility();
+    void refreshTabScopedViews(QWidget* tabWidget, bool force = false);
+    void refreshAiContextPreviewForActiveTab(bool force = false);
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);
     void updateLiveFingerprint(const SDPInfo& sdpInfo);
@@ -228,7 +238,7 @@ private:
     QString extractAiCompletionText(const QByteArray& payload) const;
     bool extractAiToolRequestFromPayload(const QByteArray& payload,
                                          QJsonArray* toolCalls,
-                                         bool* finalFlag = nullptr,
+                                         bool* finalFlag,
                                          QString* reason = nullptr) const;
     bool parseAiToolRequest(const QString& assistantText,
                             QJsonArray* toolCalls,
@@ -335,6 +345,8 @@ private:
     QLabel* m_metadataLabel = nullptr;
     QLabel* m_lossDetailsLabel = nullptr;
     QLabel* m_gopStatsLabel = nullptr;
+    QPushButton* m_gopViewToggleBtn = nullptr;
+    QLabel* m_gopSummaryLabel = nullptr;
     QLabel* m_probeConnectionStatus = nullptr;
     QLabel* m_probeSummaryLabel = nullptr;
     QLabel* m_overallScoreLabel = nullptr;
@@ -425,6 +437,7 @@ private:
     bool m_aiChatImmersive = false;
     qint64 m_lastAiContextPreviewRefreshMs = 0;
     int m_activeAiProviderIndex = -1;
+    QString m_aiContextLastTabName;
 
     // GOP Metrics
     int m_gopIdrCount = 0;

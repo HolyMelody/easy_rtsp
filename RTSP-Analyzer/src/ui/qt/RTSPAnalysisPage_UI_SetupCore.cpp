@@ -113,17 +113,6 @@ void RTSPAnalysisPage::setupAnalysisArea()
         }
     }
 
-    connect(m_analysisTabs, &QTabWidget::currentChanged, this, [this](int index) {
-        if (!m_analysisTabs || !m_packetTableView || !m_expertModel) {
-            return;
-        }
-        if (m_analysisTabs->tabText(index) != "Deep Diagnosis") {
-            return;
-        }
-        m_expertModel->forceRefresh();
-        m_packetTableView->reset();
-        m_packetTableView->viewport()->update();
-    });
 }
 
 void RTSPAnalysisPage::setupControlBar()

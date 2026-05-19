@@ -24,450 +24,450 @@
         "ignore_by_default":  true
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\analysis\\CodecScorer.h",
+        "path":  "RTSP-Analyzer - back/src/analysis/CodecScorer.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\analysis\\RTSPAnalyzerThread.cpp",
+        "path":  "RTSP-Analyzer - back/src/analysis/RTSPAnalyzerThread.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\analysis\\RTSPAnalyzerThread.h",
+        "path":  "RTSP-Analyzer - back/src/analysis/RTSPAnalyzerThread.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\analysis\\RTSPDataModels.h",
+        "path":  "RTSP-Analyzer - back/src/analysis/RTSPDataModels.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\analysis\\RTSPHeaderParser.cpp",
+        "path":  "RTSP-Analyzer - back/src/analysis/RTSPHeaderParser.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\analysis\\RTSPHeaderParser.h",
+        "path":  "RTSP-Analyzer - back/src/analysis/RTSPHeaderParser.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\common\\Protocol.h",
+        "path":  "RTSP-Analyzer - back/src/common/Protocol.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "common",
+        "role":  "shared type/contract definitions",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer - back/src/common/Types.h",
+        "project":  "backend",
+        "module":  "common",
+        "role":  "shared type/contract definitions",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer - back/src/infrastructure/logging/FileLogger.cpp",
+        "project":  "backend",
+        "module":  "infra-logging",
+        "role":  "logging utility",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer - back/src/infrastructure/logging/FileLogger.h",
+        "project":  "backend",
+        "module":  "infra-logging",
+        "role":  "logging utility",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer - back/src/infrastructure/logging/Logger.cpp",
+        "project":  "backend",
+        "module":  "infra-logging",
+        "role":  "logging utility",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer - back/src/infrastructure/logging/Logger.h",
+        "project":  "backend",
+        "module":  "infra-logging",
+        "role":  "logging utility",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer - back/src/interface/dtos/DeviceInfoDTO.h",
+        "project":  "backend",
+        "module":  "dto",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\common\\Types.h",
+        "path":  "RTSP-Analyzer - back/src/probe/CaptureContext.cpp",
         "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer - back/src\\infrastructure\\logging\\FileLogger.cpp",
-        "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer - back/src\\infrastructure\\logging\\FileLogger.h",
-        "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer - back/src\\infrastructure\\logging\\Logger.cpp",
-        "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer - back/src\\infrastructure\\logging\\Logger.h",
-        "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer - back/src\\interface\\dtos\\DeviceInfoDTO.h",
-        "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer - back/src\\probe\\CaptureContext.cpp",
-        "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "per-stream capture context",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\CaptureContext.h",
+        "path":  "RTSP-Analyzer - back/src/probe/CaptureContext.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "per-stream capture context",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\BitReader.h",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/BitReader.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\JitterCalculator.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/JitterCalculator.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\JitterCalculator.h",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/JitterCalculator.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\NALUParser.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/NALUParser.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\NALUParser.h",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/NALUParser.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\RTCPParser.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/RTCPParser.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\RTCPParser.h",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/RTCPParser.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\RTPParser.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/RTPParser.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\RTPParser.h",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/RTPParser.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\SDPParser.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/SDPParser.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\engine\\SDPParser.h",
+        "path":  "RTSP-Analyzer - back/src/probe/engine/SDPParser.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-engine",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\HtmlReportGenerator.h",
+        "path":  "RTSP-Analyzer - back/src/probe/HtmlReportGenerator.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\HttpReportServer.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/HttpReportServer.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\HttpReportServer.h",
+        "path":  "RTSP-Analyzer - back/src/probe/HttpReportServer.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\main_probe.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/main_probe.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "probe service entrypoint",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\PacketIndexer.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/PacketIndexer.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\PacketIndexer.h",
+        "path":  "RTSP-Analyzer - back/src/probe/PacketIndexer.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\ProbeControlCenter.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/ProbeControlCenter.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "probe command router and session lifecycle",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\ProbeControlCenter.h",
+        "path":  "RTSP-Analyzer - back/src/probe/ProbeControlCenter.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "probe command router and session lifecycle",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\ProbeTcpServer.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/ProbeTcpServer.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\ProbeTcpServer.h",
+        "path":  "RTSP-Analyzer - back/src/probe/ProbeTcpServer.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkBatchDispatcher.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkBatchDispatcher.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkBatchDispatcher.h",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkBatchDispatcher.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkCommandBuilder.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkCommandBuilder.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkCommandBuilder.h",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkCommandBuilder.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkInterfaceResolver.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkInterfaceResolver.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkInterfaceResolver.h",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkInterfaceResolver.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkJsonParser.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkJsonParser.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkJsonParser.h",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkJsonParser.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkParserWorker.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkParserWorker.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkParserWorker.h",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkParserWorker.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkProcess.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkProcess.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkProcess.h",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkProcess.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkProcessRunner.cpp",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkProcessRunner.cpp",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\probe\\TSharkProcessRunner.h",
+        "path":  "RTSP-Analyzer - back/src/probe/TSharkProcessRunner.h",
         "project":  "backend",
-        "module":  "misc",
+        "module":  "probe-core",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\utility\\string\\StringUtil.cpp",
+        "path":  "RTSP-Analyzer - back/src/utility/string/StringUtil.cpp",
         "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-string",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\utility\\string\\StringUtil.h",
+        "path":  "RTSP-Analyzer - back/src/utility/string/StringUtil.h",
         "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-string",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\utility\\time\\TimeUtil.cpp",
+        "path":  "RTSP-Analyzer - back/src/utility/time/TimeUtil.cpp",
         "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-time",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\utility\\time\\TimeUtil.h",
+        "path":  "RTSP-Analyzer - back/src/utility/time/TimeUtil.h",
         "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-time",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\utility\\time\\TimeUtils.cpp",
+        "path":  "RTSP-Analyzer - back/src/utility/time/TimeUtils.cpp",
         "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-time",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer - back/src\\utility\\time\\TimeUtils.h",
+        "path":  "RTSP-Analyzer - back/src/utility/time/TimeUtils.h",
         "project":  "backend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-time",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
@@ -488,415 +488,455 @@
         "ignore_by_default":  true
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\AnalysisSessionManager.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/AnalysisSessionManager.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\AnalysisSessionManager.h",
+        "path":  "RTSP-Analyzer/src/analysis/AnalysisSessionManager.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\AssessmentReportBuilder.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/AssessmentReportBuilder.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\AssessmentReportBuilder.h",
+        "path":  "RTSP-Analyzer/src/analysis/AssessmentReportBuilder.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\BitReader.h",
+        "path":  "RTSP-Analyzer/src/analysis/BitReader.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\CodecScorer.h",
+        "path":  "RTSP-Analyzer/src/analysis/CodecScorer.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\ComplianceScorer.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/ComplianceScorer.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\ComplianceScorer.h",
+        "path":  "RTSP-Analyzer/src/analysis/ComplianceScorer.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\GopUpdater.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/GopUpdater.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\GopUpdater.h",
+        "path":  "RTSP-Analyzer/src/analysis/GopUpdater.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\JitterCalculator.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/JitterCalculator.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\JitterCalculator.h",
+        "path":  "RTSP-Analyzer/src/analysis/JitterCalculator.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\MermaidGenerator.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/MermaidGenerator.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\MermaidGenerator.h",
+        "path":  "RTSP-Analyzer/src/analysis/MermaidGenerator.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\NALUParser.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/NALUParser.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\NALUParser.h",
+        "path":  "RTSP-Analyzer/src/analysis/NALUParser.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\PacketIndexManager.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/PacketIndexManager.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\PacketIndexManager.h",
+        "path":  "RTSP-Analyzer/src/analysis/PacketIndexManager.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\QoSUpdater.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/QoSUpdater.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\QoSUpdater.h",
+        "path":  "RTSP-Analyzer/src/analysis/QoSUpdater.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\ReportExporter.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/ReportExporter.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "analysis report export",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\ReportExporter.h",
+        "path":  "RTSP-Analyzer/src/analysis/ReportExporter.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "analysis report export",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\ReportExporterJson.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/ReportExporterJson.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "analysis report export",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\ReportExporterJson.h",
+        "path":  "RTSP-Analyzer/src/analysis/ReportExporterJson.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "analysis report export",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\ReportExporterMd.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/ReportExporterMd.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "analysis report export",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\ReportExporterMd.h",
+        "path":  "RTSP-Analyzer/src/analysis/ReportExporterMd.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "analysis report export",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\RTCPParser.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/RTCPParser.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\RTCPParser.h",
+        "path":  "RTSP-Analyzer/src/analysis/RTCPParser.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\RTPParser.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/RTPParser.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\RTPParser.h",
+        "path":  "RTSP-Analyzer/src/analysis/RTPParser.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\RTSPAnalyzerThread.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/RTSPAnalyzerThread.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\RTSPAnalyzerThread.h",
+        "path":  "RTSP-Analyzer/src/analysis/RTSPAnalyzerThread.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\RTSPDataModels.h",
+        "path":  "RTSP-Analyzer/src/analysis/RTSPDataModels.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\RTSPHeaderParser.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/RTSPHeaderParser.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\RTSPHeaderParser.h",
+        "path":  "RTSP-Analyzer/src/analysis/RTSPHeaderParser.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\ScoresUpdater.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/ScoresUpdater.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\ScoresUpdater.h",
+        "path":  "RTSP-Analyzer/src/analysis/ScoresUpdater.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\SDPParser.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/SDPParser.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\SDPParser.h",
+        "path":  "RTSP-Analyzer/src/analysis/SDPParser.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "protocol parser logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\SDPTranslationHelper.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/SDPTranslationHelper.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\SDPTranslationHelper.h",
+        "path":  "RTSP-Analyzer/src/analysis/SDPTranslationHelper.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\SDPTranslator.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/SDPTranslator.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\SDPTranslator.h",
+        "path":  "RTSP-Analyzer/src/analysis/SDPTranslator.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\StandardsComplianceMatrix.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/StandardsComplianceMatrix.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\StandardsComplianceMatrix.h",
+        "path":  "RTSP-Analyzer/src/analysis/StandardsComplianceMatrix.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\StreamDiagnosticSession.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/StreamDiagnosticSession.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\StreamDiagnosticSession.h",
+        "path":  "RTSP-Analyzer/src/analysis/StreamDiagnosticSession.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\TabVisibilityUpdater.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/TabVisibilityUpdater.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\TabVisibilityUpdater.h",
+        "path":  "RTSP-Analyzer/src/analysis/TabVisibilityUpdater.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\TransportHealthScorer.cpp",
+        "path":  "RTSP-Analyzer/src/analysis/TransportHealthScorer.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\analysis\\TransportHealthScorer.h",
+        "path":  "RTSP-Analyzer/src/analysis/TransportHealthScorer.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "analysis",
         "role":  "metrics/scoring update logic",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\application\\controllers\\RTSPPlayerController.cpp",
+        "path":  "RTSP-Analyzer/src/application/controllers/RTSPPlayerController.cpp",
+        "project":  "frontend",
+        "module":  "application-controller",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/application/controllers/RTSPPlayerController.h",
+        "project":  "frontend",
+        "module":  "application-controller",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/common/RTSPSessionContext.h",
+        "project":  "frontend",
+        "module":  "common",
+        "role":  "shared type/contract definitions",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/common/Types.h",
+        "project":  "frontend",
+        "module":  "common",
+        "role":  "shared type/contract definitions",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/common/UIStringDef.h",
+        "project":  "frontend",
+        "module":  "common",
+        "role":  "shared type/contract definitions",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/infrastructure/EnvironmentChecker.h",
         "project":  "frontend",
         "module":  "misc",
         "role":  "source module file",
@@ -904,650 +944,610 @@
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\application\\controllers\\RTSPPlayerController.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/logging/FileLogger.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "infra-logging",
+        "role":  "logging utility",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\common\\RTSPSessionContext.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/logging/FileLogger.h",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "infra-logging",
+        "role":  "logging utility",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\common\\Types.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/logging/Logger.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "infra-logging",
+        "role":  "logging utility",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\common\\UIStringDef.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/logging/Logger.h",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "infra-logging",
+        "role":  "logging utility",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\EnvironmentChecker.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/ConnectionMonitor.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "infra-network",
+        "role":  "network infrastructure",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\logging\\FileLogger.cpp",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/ConnectionMonitor.h",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "infra-network",
+        "role":  "network infrastructure",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\logging\\FileLogger.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/HttpClient.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "infra-network",
+        "role":  "network infrastructure",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\logging\\Logger.cpp",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/HttpClient.h",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "infra-network",
+        "role":  "network infrastructure",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\logging\\Logger.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/ProbeClient.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\ConnectionMonitor.cpp",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\ConnectionMonitor.h",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\HttpClient.cpp",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\HttpClient.h",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\ProbeClient.cpp",
-        "project":  "frontend",
-        "module":  "misc",
+        "module":  "infra-network",
         "role":  "probe transport client",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\ProbeClient.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/ProbeClient.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "infra-network",
         "role":  "probe transport client",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\SocketManager.cpp",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/SocketManager.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "infra-network",
+        "role":  "network infrastructure",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\SocketManager.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/SocketManager.h",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "infra-network",
+        "role":  "network infrastructure",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\TSharkParserWorker.cpp",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/TSharkParserWorker.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "infra-network",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\TSharkParserWorker.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/TSharkParserWorker.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "infra-network",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\TSharkProcess.cpp",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/TSharkProcess.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "infra-network",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\network\\TSharkProcess.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/network/TSharkProcess.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "infra-network",
         "role":  "tshark integration pipeline",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\resource\\CPUMonitor.cpp",
+        "path":  "RTSP-Analyzer/src/infrastructure/resource/CPUMonitor.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "infra-resource",
+        "role":  "resource monitoring",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/infrastructure/resource/CPUMonitor.h",
+        "project":  "frontend",
+        "module":  "infra-resource",
+        "role":  "resource monitoring",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/infrastructure/resource/HandleMonitor.cpp",
+        "project":  "frontend",
+        "module":  "infra-resource",
+        "role":  "resource monitoring",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/infrastructure/resource/HandleMonitor.h",
+        "project":  "frontend",
+        "module":  "infra-resource",
+        "role":  "resource monitoring",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/infrastructure/resource/MemoryMonitor.cpp",
+        "project":  "frontend",
+        "module":  "infra-resource",
+        "role":  "resource monitoring",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/infrastructure/resource/MemoryMonitor.h",
+        "project":  "frontend",
+        "module":  "infra-resource",
+        "role":  "resource monitoring",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/infrastructure/settings/AiProviderSettingsStore.cpp",
+        "project":  "frontend",
+        "module":  "infra-settings",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\resource\\CPUMonitor.h",
+        "path":  "RTSP-Analyzer/src/infrastructure/settings/AiProviderSettingsStore.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "infra-settings",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\resource\\HandleMonitor.cpp",
+        "path":  "RTSP-Analyzer/src/interface/dtos/DeviceInfoDTO.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "dto",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\resource\\HandleMonitor.h",
+        "path":  "RTSP-Analyzer/src/main.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\resource\\MemoryMonitor.cpp",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\resource\\MemoryMonitor.h",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\settings\\AiProviderSettingsStore.cpp",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\infrastructure\\settings\\AiProviderSettingsStore.h",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\interface\\dtos\\DeviceInfoDTO.h",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\main.cpp",
-        "project":  "frontend",
-        "module":  "misc",
+        "module":  "entry",
         "role":  "application entrypoint",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\protocol\\ProbeProtocol.proto",
+        "path":  "RTSP-Analyzer/src/protocol/ProbeProtocol.proto",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "protocol-schema",
+        "role":  "wire schema definition",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/test_env.cpp",
+        "project":  "frontend",
+        "module":  "test-env",
+        "role":  "source module file",
+        "core":  false,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/ui/qml/RTSPAnalysisController.cpp",
+        "project":  "frontend",
+        "module":  "ui-qml",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\test_env.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qml/RTSPAnalysisController.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qml",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qml\\RTSPAnalysisController.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/AiAnalysisOrchestrator.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qml\\RTSPAnalysisController.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/AiAnalysisOrchestrator.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\AiAnalysisOrchestrator.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/ColorHintDelegate.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\AiAnalysisOrchestrator.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/ExpertTableModel.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\ColorHintDelegate.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/ExpertTableModel.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\ExpertTableModel.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/GopBarWidget.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\ExpertTableModel.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/GopBarWidget.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\GopBarWidget.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/JitterWaterLevelWidget.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\GopBarWidget.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/JitterWaterLevelWidget.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\JitterWaterLevelWidget.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/ModernMessageDialog.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\JitterWaterLevelWidget.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/ModernMessageDialog.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\ModernMessageDialog.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/NativeFlowWidget.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\ModernMessageDialog.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/NativeFlowWidget.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\NativeFlowWidget.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/PacketDetailPresenter.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\NativeFlowWidget.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/PacketDetailPresenter.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\PacketDetailPresenter.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/ProtocolPieWidget.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\PacketDetailPresenter.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/ProtocolPieWidget.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\ProtocolPieWidget.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\ProtocolPieWidget.h",
-        "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
-        "core":  true,
-        "ignore_by_default":  false
-    },
-    {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage.cpp",
-        "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_Assessment.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Assessment.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_Connections.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Connections.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_Data.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Data.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_Events.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Events.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_Export.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Export.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_Probe.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Probe.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_Runtime.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Runtime.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_Session.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Session.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_UI.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_UI_SetupCore.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupCore.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_UI_SetupDashboard.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupDashboard.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_UI_SetupDeep.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupDeep.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_UI_SetupSDPTranslation.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupSDPTranslation.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_UI_SetupSequenceDiagram.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupSequenceDiagram.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\RTSPAnalysisPage_UI_SetupViews.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupViews.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "main analysis page orchestration",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\SequenceDiagramWidget.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/SequenceDiagramWidget.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\SequenceDiagramWidget.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/SequenceDiagramWidget.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\UiTheme.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/UiTheme.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\UiTheme.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/UiTheme.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\VideoRenderWidget.cpp",
+        "path":  "RTSP-Analyzer/src/ui/qt/VideoRenderWidget.cpp",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\ui\\qt\\VideoRenderWidget.h",
+        "path":  "RTSP-Analyzer/src/ui/qt/VideoRenderWidget.h",
         "project":  "frontend",
-        "module":  "misc",
+        "module":  "ui-qt",
         "role":  "source module file",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\utility\\string\\StringUtil.cpp",
+        "path":  "RTSP-Analyzer/src/utility/string/StringUtil.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-string",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\utility\\string\\StringUtil.h",
+        "path":  "RTSP-Analyzer/src/utility/string/StringUtil.h",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-string",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\utility\\time\\TimeUtil.cpp",
+        "path":  "RTSP-Analyzer/src/utility/time/TimeUtil.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-time",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\utility\\time\\TimeUtil.h",
+        "path":  "RTSP-Analyzer/src/utility/time/TimeUtil.h",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-time",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\utility\\time\\TimeUtils.cpp",
+        "path":  "RTSP-Analyzer/src/utility/time/TimeUtils.cpp",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-time",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     },
     {
-        "path":  "RTSP-Analyzer/src\\utility\\time\\TimeUtils.h",
+        "path":  "RTSP-Analyzer/src/utility/time/TimeUtils.h",
         "project":  "frontend",
-        "module":  "misc",
-        "role":  "source module file",
+        "module":  "utility-time",
+        "role":  "utility helper",
         "core":  true,
         "ignore_by_default":  false
     }

@@ -27,6 +27,21 @@
 - Related Commit(s): pending
 
 ---
+- Lesson ID: LL-20260519-016
+- Date: 2026-05-19
+- Task/Scope: AI context layering and tab-scoped refresh decoupling
+- Symptom: deep diagnosis and AI analysis still felt coupled because a single context snapshot mixed shared diagnostics with tab-local UI labels, and preview refreshes were driven from global countdown ticks
+- Root Cause: the AI preview path treated packet/GOP/deep labels as primary evidence and refreshed the AI sidebar even when the AI tab was not active, which blurred the boundary between shared evidence and view state
+- Fix: added a shared-vs-view context layer in the AI snapshot, marked deep analysis and AI sidebar overlays with explicit source metadata, and gated preview refresh to the active AI tab
+- New Guardrail Added: shared diagnostic caches must stay separate from tab-local UI overlays; preview text should label source partitions explicitly so tab state is never mistaken for missing evidence
+- Verification Evidence (paths): RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Session.cpp; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Data.cpp; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Connections.cpp; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupCore.cpp
+- Agent Tool-Call Notes: the safest first step was to add explicit source partitions without changing the underlying packet/GOP/signaling caches
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if a tab preview looks empty, inspect whether the data is missing or only hidden behind a tab-scoped overlay before changing the shared cache
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260518-014
 - Date: 2026-05-18
 - Task/Scope: GOP timeline overlap spacing correction

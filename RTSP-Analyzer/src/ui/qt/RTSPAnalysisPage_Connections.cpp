@@ -581,7 +581,9 @@ void RTSPAnalysisPage::updateRefreshCountdown()
         }
     }
 
-    refreshAiContextPreview(false);
+    if (m_analysisTabs && m_analysisTabs->currentWidget() == m_aiAnalysisWidget) {
+        refreshAiContextPreview(false);
+    }
 
     if (!m_batchCountdownLabel) {
         return;

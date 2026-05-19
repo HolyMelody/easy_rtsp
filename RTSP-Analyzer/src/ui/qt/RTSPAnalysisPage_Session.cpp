@@ -2207,6 +2207,48 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
         {"signaling_shadow_excerpt", signalingEvidence.value("excerpt").toString()}
     };
 
+    QJsonObject sharedContext;
+    sharedContext["session_summary"] = summary;
+    sharedContext["signaling_summary"] = signalingSummary;
+    sharedContext["score_summary"] = scoreSummary;
+    sharedContext["assessment_summary"] = assessmentSummary;
+    sharedContext["qos_network_summary"] = qosSummary;
+    sharedContext["sdp_summary"] = sdpSummary;
+    sharedContext["gop_video_diagnostics"] = gopSummary;
+    sharedContext["packet_protocol_layer_summary"] = packetLayer;
+    sharedContext["evidence_summary"] = evidenceSummary;
+    sharedContext["evidence"] = root.value("evidence").toObject();
+
+    QJsonObject aiViewOverlay;
+    aiViewOverlay["source_type"] = "ai_view_overlay";
+    aiViewOverlay["source_id"] = "ai.analysis.sidebar";
+    aiViewOverlay["source_scope"] = "tab_local_view_state";
+    aiViewOverlay["source_freshness"] = "derived_on_demand";
+    aiViewOverlay["preview_refresh_ms"] = m_lastAiContextPreviewRefreshMs;
+    aiViewOverlay["context_dirty"] = m_aiContextDirty;
+    aiViewOverlay["active_provider_index"] = m_activeAiProviderIndex;
+    aiViewOverlay["chat_message_count"] = m_aiChatMessages.size();
+    aiViewOverlay["last_tab_name"] = m_aiContextLastTabName;
+
+    QJsonObject deepViewOverlay;
+    deepViewOverlay["source_type"] = "deep_diagnosis_view_overlay";
+    deepViewOverlay["source_id"] = "deep.diagnosis.panel";
+    deepViewOverlay["source_scope"] = "tab_local_view_state";
+    deepViewOverlay["source_freshness"] = "derived_on_demand";
+    deepViewOverlay["packet_window_label"] = m_packetCountLabel ? m_packetCountLabel->text() : QString();
+    deepViewOverlay["total_global_label"] = m_totalGlobalCountLabel ? m_totalGlobalCountLabel->text() : QString();
+    deepViewOverlay["filter_source"] = m_filterSource ? m_filterSource->text() : QString();
+    deepViewOverlay["filter_dest"] = m_filterDest ? m_filterDest->text() : QString();
+    deepViewOverlay["filter_protocol"] = m_filterProtocol ? m_filterProtocol->text() : QString();
+
+    root["context_layers"] = QJsonObject{
+        {"shared", sharedContext},
+        {"views", QJsonObject{
+            {"ai_analysis", aiViewOverlay},
+            {"deep_diagnosis", deepViewOverlay}
+        }}
+    };
+
     QJsonArray recentEvents;
     QJsonArray recentWarnings;
     QJsonObject eventCounts;
@@ -2229,11 +2271,17 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
         {"recent_warnings", recentWarnings},
         {"event_counts", eventCounts}
     };
+    root["limitations"] = QJsonArray{
+        "Preview is condensed and tab-scoped overlays are shown separately from shared diagnostics.",
+        "Packet, GOP, and deep view labels are UI-derived hints, not primary evidence."
+    };
     return root;
 }
 
 QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) const
 {
+    const QJsonObject layers = context.value("context_layers").toObject();
+    const QJsonObject viewLayers = layers.value("views").toObject();
     const QJsonObject session = context.value("session_summary").toObject();
     const QJsonObject signaling = context.value("signaling_summary").toObject();
     const QJsonObject assessment = context.value("assessment_summary").toObject();
@@ -2249,7 +2297,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
     lines << "AI Context";
     lines << "Preview: condensed summary. Send, Copy Context, and Export Context use the complete bounded JSON.";
     lines << "";
-    lines << "Session";
+    lines << "Shared Diagnostics";
     lines << QString("RTSP: %1").arg(session.value("active_url").toString().isEmpty()
         ? session.value("target_url").toString()
         : session.value("active_url").toString());
@@ -2265,7 +2313,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
                  assessment.value("category").toString("unknown"));
     }
     lines << "";
-    lines << "Data Sources";
+    lines << "Shared Data Sources";
     if (!evidenceSummary.isEmpty()) {
         for (const QJsonValue& value : evidenceSummary) {
             const QJsonObject item = value.toObject();
@@ -2284,6 +2332,35 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
             .arg(packets.value("recent_packets").toArray().size());
     }
     lines << QString("Events: %1 recorded").arg(timeline.value("total_events").toInt());
+    lines << "";
+    lines << "Deep Diagnosis Overlay";
+    const QJsonObject deepView = viewLayers.value("deep_diagnosis").toObject();
+    if (!deepView.isEmpty()) {
+        lines << QString("Source: %1 / %2")
+            .arg(deepView.value("source_type").toString("deep_diagnosis_view_overlay"),
+                 deepView.value("source_id").toString("deep.diagnosis.panel"));
+        lines << QString("Packet window label: %1").arg(deepView.value("packet_window_label").toString("n/a"));
+        lines << QString("Global label: %1").arg(deepView.value("total_global_label").toString("n/a"));
+        lines << QString("Filter: src=%1 dst=%2 proto=%3")
+            .arg(deepView.value("filter_source").toString(),
+                 deepView.value("filter_dest").toString(),
+                 deepView.value("filter_protocol").toString());
+        if (!deepAnalysis.isEmpty()) {
+            lines << QString("Protocols discovered: %1").arg(deepAnalysis.value("discovered_protocols").toArray().size());
+        }
+    } else if (!deepAnalysis.isEmpty()) {
+        lines << QString("Protocols discovered: %1").arg(deepAnalysis.value("discovered_protocols").toArray().size());
+    }
+    lines << "";
+    lines << "AI View State";
+    const QJsonObject aiView = viewLayers.value("ai_analysis").toObject();
+    if (!aiView.isEmpty()) {
+        lines << QString("Source: %1 / %2")
+            .arg(aiView.value("source_type").toString("ai_view_overlay"),
+                 aiView.value("source_id").toString("ai.analysis.sidebar"));
+        lines << QString("Dirty: %1").arg(aiView.value("context_dirty").toBool() ? "yes" : "no");
+        lines << QString("Chat messages: %1").arg(aiView.value("chat_message_count").toInt());
+    }
     lines << "Audio: metadata only";
     lines << "";
     lines << "Key Evidence";
@@ -2312,7 +2389,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
         .arg(packets.value("damaged_packets").toInt())
         .arg(packets.value("seq_gap_packets").toInt());
     if (!deepAnalysis.isEmpty()) {
-        lines << QString("- Deep analysis: %1 protocols discovered, packet label %2, total global %3")
+        lines << QString("- Deep analysis overlay: %1 protocols discovered, packet label %2, total global %3")
             .arg(deepAnalysis.value("discovered_protocols").toArray().size())
             .arg(deepAnalysis.value("packet_window_label").toString("n/a"))
             .arg(deepAnalysis.value("total_global_label").toString("n/a"));
@@ -2405,6 +2482,16 @@ void RTSPAnalysisPage::refreshAiContextPreview(bool force)
     m_aiContextPreview->setPlainText(buildAiContextPreviewText(context));
     m_lastAiContextPreviewRefreshMs = nowMs;
     m_aiContextDirty = false;
+}
+
+void RTSPAnalysisPage::refreshAiContextPreviewForActiveTab(bool force)
+{
+    if (!m_analysisTabs || m_analysisTabs->currentWidget() != m_aiAnalysisWidget) {
+        if (!force) {
+            return;
+        }
+    }
+    refreshAiContextPreview(force);
 }
 
 void RTSPAnalysisPage::onAiCopyContext()

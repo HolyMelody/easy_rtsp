@@ -705,8 +705,42 @@ void RTSPAnalysisPage::onNaluAutoScrollToggled()
 
 void RTSPAnalysisPage::onNaluTabChanged(int index)
 {
-    if (m_analysisTabs && m_analysisTabs->widget(index) == m_naluTimelineWidget) {
+    if (!m_analysisTabs || index < 0 || index >= m_analysisTabs->count()) {
+        return;
+    }
+
+    QWidget* tabWidget = m_analysisTabs->widget(index);
+    if (tabWidget == m_naluTimelineWidget) {
         updateGopBar();
+    }
+    refreshTabScopedViews(tabWidget, true);
+}
+
+void RTSPAnalysisPage::refreshTabScopedViews(QWidget* tabWidget, bool force)
+{
+    if (!tabWidget) {
+        return;
+    }
+
+    if (m_analysisTabs) {
+        const int index = m_analysisTabs->indexOf(tabWidget);
+        if (index >= 0) {
+            m_aiContextLastTabName = m_analysisTabs->tabText(index);
+        }
+    }
+
+    if (tabWidget == m_deepDiagnosisWidget && m_packetTableView && m_expertModel) {
+        m_expertModel->forceRefresh();
+        m_packetTableView->doItemsLayout();
+        m_packetTableView->viewport()->update();
+    }
+
+    if (tabWidget == m_aiAnalysisWidget) {
+        refreshAiContextPreviewForActiveTab(force);
+    }
+
+    if (tabWidget == m_sequenceDiagramWidget) {
+        updateSequenceDiagram();
     }
 }
 
