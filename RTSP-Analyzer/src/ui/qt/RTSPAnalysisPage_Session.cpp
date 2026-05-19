@@ -1985,6 +1985,7 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
             nalu["type"] = naluTypeLabel(info);
             nalu["size_bytes"] = info.size;
             nalu["video_frame_no"] = QString::number(info.videoFrameNo);
+            nalu["gop_index"] = QString::number(info.gopIndex);
             nalu["keyframe"] = info.isKeyFrame;
             nalu["compliance_valid"] = info.complianceValid;
             if (!info.complianceValid) {
@@ -1995,6 +1996,15 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     }
 
     QJsonObject gopSummary;
+    gopSummary["source_type"] = "gop_video_diagnostics";
+    gopSummary["source_id"] = "shared.gop_video_diagnostics";
+    gopSummary["source_scope"] = "shared_diagnostics";
+    gopSummary["source_partition"] = QJsonArray{
+        "frame_sequence",
+        "gop_span",
+        "decoder_flags",
+        "packet_health"
+    };
     gopSummary["total_cached_nalus"] = m_gopHistory.size();
     gopSummary["idr_count"] = idrCount;
     gopSummary["p_slice_count"] = pCount;
@@ -2100,6 +2110,14 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     root["packet_protocol_layer_summary"] = packetLayer;
 
     QJsonObject deepSummary;
+    deepSummary["source_type"] = "deep_analysis_summary";
+    deepSummary["source_id"] = "shared.deep_analysis_summary";
+    deepSummary["source_scope"] = "shared_diagnostics";
+    deepSummary["source_partition"] = QJsonArray{
+        "protocol_tree",
+        "recent_nalus",
+        "discovered_protocols"
+    };
     QStringList discoveredProtocols;
     for (const QString& protocol : m_discoveredProtocols) {
         discoveredProtocols << protocol;
@@ -2235,6 +2253,13 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     deepViewOverlay["source_id"] = "deep.diagnosis.panel";
     deepViewOverlay["source_scope"] = "tab_local_view_state";
     deepViewOverlay["source_freshness"] = "derived_on_demand";
+    deepViewOverlay["source_partition"] = QJsonArray{
+        "packet_window_label",
+        "total_global_label",
+        "filter_source",
+        "filter_dest",
+        "filter_protocol"
+    };
     deepViewOverlay["packet_window_label"] = m_packetCountLabel ? m_packetCountLabel->text() : QString();
     deepViewOverlay["total_global_label"] = m_totalGlobalCountLabel ? m_totalGlobalCountLabel->text() : QString();
     deepViewOverlay["filter_source"] = m_filterSource ? m_filterSource->text() : QString();
@@ -2348,8 +2373,29 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
                  deepView.value("filter_dest").toString(),
                  deepView.value("filter_protocol").toString());
         if (!deepAnalysis.isEmpty()) {
-            lines << QString("Protocols discovered: %1").arg(deepAnalysis.value("discovered_protocols").toArray().size());
+        lines << QString("Deep analysis summary: %1 protocols, %2 cached NALUs, %3 packet rows")
+            .arg(deepAnalysis.value("discovered_protocols").toArray().size())
+            .arg(gop.value("total_cached_nalus").toInt())
+            .arg(deepView.value("packet_window_label").toString("n/a"));
+        const QJsonArray deepSources = deepAnalysis.value("source_partition").toArray();
+        if (!deepSources.isEmpty()) {
+            QStringList sourceNames;
+            for (const QJsonValue& source : deepSources) {
+                sourceNames << source.toString();
+            }
+            lines << QString("Deep analysis sources: %1").arg(sourceNames.join(", "));
         }
+        const QJsonArray deepViewSources = deepView.value("source_partition").toArray();
+        if (!deepViewSources.isEmpty()) {
+            QStringList sourceNames;
+            for (const QJsonValue& source : deepViewSources) {
+                sourceNames << source.toString();
+            }
+            lines << QString("Deep overlay sources: %1").arg(sourceNames.join(", "));
+        }
+        lines << "Source partitions: shared diagnostics are authoritative; deep diagnosis overlays are tab-local.";
+        lines << QString("Protocols discovered: %1").arg(deepAnalysis.value("discovered_protocols").toArray().size());
+    }
     } else if (!deepAnalysis.isEmpty()) {
         lines << QString("Protocols discovered: %1").arg(deepAnalysis.value("discovered_protocols").toArray().size());
     }

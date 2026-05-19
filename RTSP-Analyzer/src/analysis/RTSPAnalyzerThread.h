@@ -204,6 +204,7 @@ private:
 
     // Shadow Signal Upgrade: FU-A state tracking & frame diagnostics
     uint64_t m_videoFrameCounter{0};     // Monotonic video frame number
+    uint64_t m_currentGopIndex{0};       // Sequential GOP index for the active span
     bool m_fuInProgress{false};          // Currently in FU-A fragmentation
     NALUType m_fuCurrentType{NALUType::Unknown}; // Type of current FU-A
     bool m_currentFrameHadStart{false};  // Current logical frame had FU-A Start

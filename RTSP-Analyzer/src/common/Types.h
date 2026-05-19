@@ -37,8 +37,9 @@ struct NALUInfo {
     QString changeType;   // "new", "changed", "stable", "unknown"
     QString matchedSdpId; // best-effort link to SDP declaration
 
-    // Sprint 4: GOP Mapping
-    uint64_t videoFrameNo = 0; 
+    // Sprint 4: Frame/GOP Mapping
+    uint64_t videoFrameNo = 0;   // Monotonic decoded frame number
+    uint64_t gopIndex = 0;       // Sequential GOP index for band grouping
 
     // Compliance metadata
     bool complianceValid = true;

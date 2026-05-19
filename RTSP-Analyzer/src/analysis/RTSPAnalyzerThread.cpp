@@ -105,6 +105,9 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
         m_arrivalIntervalValid = false;
         m_arrivalFrameCount = 0;
         m_lastLostPackets = 0;
+        m_videoFrameCounter = 0;
+        m_currentGopIndex = 0;
+        m_gopMetrics = GOPMetrics();
 
         setupFFmpegLogCallback();
 
@@ -413,14 +416,26 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
             m_gopMetrics.gopFrameCount = 0;
         }
 
-        // --- Shadow Signal Upgrade: Compute videoFrameNo BEFORE naluCaptured emit ---
-        // Assign video frame number 鈥?increment on each new IDR boundary
-        if (nalu.type == NALUType::IDR || isKeyFrame) {
-            m_videoFrameCounter++;
+        if (nalu.type == NALUType::IDR) {
+            if (m_currentGopIndex == 0) {
+                m_currentGopIndex = 1;
+            } else if (m_gopMetrics.lastIFrameTime > 0) {
+                ++m_currentGopIndex;
+            }
+        } else if (m_currentGopIndex == 0) {
+            m_currentGopIndex = 1;
         }
-        if (m_videoFrameCounter == 0) m_videoFrameCounter = 1;
-        uint64_t frameNo = m_videoFrameCounter;
-        nalu.videoFrameNo = frameNo; // Set before emit so GOP bar can look up health
+
+        // Frame numbers must advance for every decoded video frame.
+        // GOP grouping is a separate concern and should not reuse the frame counter.
+        if (m_videoFrameCounter == 0) {
+            m_videoFrameCounter = 1;
+        } else {
+            ++m_videoFrameCounter;
+        }
+        const uint64_t frameNo = m_videoFrameCounter;
+        nalu.videoFrameNo = frameNo;
+        nalu.gopIndex = m_currentGopIndex > 0 ? m_currentGopIndex : 1;
 
         m_naluRecords.append(nalu);
         if (m_naluRecords.size() > 1000) m_naluRecords.removeFirst();
