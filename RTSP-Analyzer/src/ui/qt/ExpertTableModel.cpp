@@ -1,11 +1,68 @@
 ﻿#include "ExpertTableModel.h"
 #include <QColor>
 #include <QBrush>
+#include <QElapsedTimer>
 #include <QThread>
 
 #include <QMap>
 
 namespace nccs {
+
+namespace {
+
+bool packetMatchesFilter(const PacketSummary& pkt,
+                         const QString& src,
+                         const QString& dst,
+                         const QString& proto,
+                         bool hideKeepAlive)
+{
+    if (hideKeepAlive && pkt.isKeepAlive) {
+        return false;
+    }
+    if (!src.isEmpty() && pkt.srcIp != src && !pkt.srcIp.contains(src, Qt::CaseInsensitive)) {
+        return false;
+    }
+    if (!dst.isEmpty() && pkt.dstIp != dst && !pkt.dstIp.contains(dst, Qt::CaseInsensitive)) {
+        return false;
+    }
+    if (!proto.isEmpty() && !pkt.protocol.contains(proto, Qt::CaseInsensitive)) {
+        return false;
+    }
+    return true;
+}
+
+QString infoPrefixForStatus(const PacketSummary& pkt)
+{
+    QString prefix;
+    if (pkt.hasSeqGap && pkt.lossCount > 0) {
+        prefix += QString("[Loss:%1] ").arg(pkt.lossCount);
+    }
+    if (pkt.status == 1) {
+        prefix += "[L] ";
+        return prefix;
+    }
+    if (pkt.status == 2) {
+        prefix += "[D] ";
+        return prefix;
+    }
+    if (pkt.status == 3) {
+        prefix += "[Duplicate] ";
+        return prefix;
+    }
+    if (pkt.healthStatus == PacketSummary::CRITICAL) {
+        prefix += "[Critical] ";
+    } else if (pkt.healthStatus == PacketSummary::DAMAGED) {
+        prefix += "[Damaged] ";
+    }
+    return prefix;
+}
+
+bool shouldLogHotPath(quint64 count)
+{
+    return count <= 5 || (count % 100) == 0;
+}
+
+} // namespace
 
 ExpertTableModel::ExpertTableModel(QObject* parent)
     : QAbstractTableModel(parent)
@@ -144,34 +201,12 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
             case 4: return pkt.protocol;
             case 5: return (qulonglong)pkt.length;
             case 6: {
-                QString prefix = "";
-                if (pkt.status == 1) {
-                    prefix = "[L] ";
-                } else if (pkt.status == 2) {
-                    prefix = "[D] ";
-                } else if (pkt.status == 3) {
-                    prefix = "[Duplicate] ";
-                }
-
-                // 澧炲姞涓㈠寘闂撮殧缁熻 (Sprint 4 鍙鍖栧己鍖?
-                if (pkt.protocol == "RTP" && pkt.rtpSeq > 0) {
-                    static QMap<QString, uint16_t> s_lastSeqs;
-                    // 閫氳繃绠€鍗曠殑闈欐€佺紦瀛樺姣斾笂涓€涓寘鐨勫簭鍙?
-                    // 浠呯敤浜庤瑙夊睍绀猴紝鐪熸鐨勯€昏緫鍦ㄥ悗绔?
-                    QString key = pkt.srcIp + ":" + pkt.dstIp;
-                    uint16_t last = s_lastSeqs.value(key, 0);
-                    if (last > 0) {
-                        int diff = (int16_t)(pkt.rtpSeq - last);
-                        if (diff > 1 && diff < 1000) {
-                            prefix += QString("[Loss:%1] ").arg(diff - 1);
-                        }
-                    }
-                    s_lastSeqs[key] = pkt.rtpSeq;
-                }
+                QString prefix = infoPrefixForStatus(pkt);
 
                 // 1. 浼樺厛鏄剧ず璇︽儏瑙ｆ瀽缂撳瓨
-                if (m_smartInfoCache.contains(pkt.frameNumber)) {
-                    return prefix + m_smartInfoCache[pkt.frameNumber];
+                const auto infoIt = m_smartInfoCache.constFind(pkt.frameNumber);
+                if (infoIt != m_smartInfoCache.constEnd()) {
+                    return prefix + infoIt.value();
                 }
                 
     // 2. 濡傛灉娌℃湁璇︽儏 Cache锛屾牴鎹崗璁拰闀垮害杩涜鈥滀汉璇濃€濊嚜鎺ㄥ
@@ -220,19 +255,6 @@ void ExpertTableModel::onPacketAdded(const PacketSummary& packet)
     {
         std::lock_guard<std::mutex> lock(m_pendingMutex);
         m_pendingPackets.push_back(packet);
-        
-        // 濡傛灉姝ｅ湪绛涢€夛紝瀹炴椂灏嗙鍚堟潯浠剁殑鍖呯储寮曞姞鍏?m_filteredIndices
-        if (m_isFiltering && m_manager) {
-            bool match = true;
-            if (!m_filterSrc.isEmpty() && !packet.srcIp.contains(m_filterSrc, Qt::CaseInsensitive)) match = false;
-            if (match && !m_filterDst.isEmpty() && !packet.dstIp.contains(m_filterDst, Qt::CaseInsensitive)) match = false;
-            if (match && !m_filterProto.isEmpty() && !packet.protocol.contains(m_filterProto, Qt::CaseInsensitive)) match = false;
-            
-            if (match) {
-                // 绱㈠紩鏄綋鍓?manager 鐨勬€绘暟锛堝噺1锛屽洜涓?manager 宸茬粡鍔犺繘鍘讳簡锛?
-                m_filteredIndices.append(static_cast<int>(m_manager->count()) - 1);
-            }
-        }
     }
 }
 
@@ -322,123 +344,100 @@ void ExpertTableModel::setFrozen(bool frozen)
 
 void ExpertTableModel::setFilter(const QString& src, const QString& dst, const QString& proto)
 {
-    m_filterSrc = src.trimmed();
-    m_filterDst = dst.trimmed();
-    m_filterProto = proto.trimmed();
-    
-    m_isFiltering = (!m_filterSrc.isEmpty() || !m_filterDst.isEmpty() || !m_filterProto.isEmpty());
-    
-    if (m_isFiltering) {
-        m_filteredIndices.clear();
-        if (m_manager) {
-            int total = static_cast<int>(m_manager->count());
-            // 鍏ㄩ噺绛涢€夛紝纭繚鍘嗗彶鍏抽敭淇′护锛堝 OPTIONS/DESCRIBE锛変笉琚紡鎺?
-            for (int i = 0; i < total; ++i) {
-                PacketSummary pkt = m_manager->getAt(i);
-                
-                // KeepAlive 杩囨护閫昏緫 (Noise Reduction)
-                if (m_hideKeepAlive && pkt.isKeepAlive) {
-                    continue;
-                }
+    QElapsedTimer timer;
+    timer.start();
+    const QString newSrc = src.trimmed();
+    const QString newDst = dst.trimmed();
+    const QString newProto = proto.trimmed();
+    const bool newIsFiltering = (!newSrc.isEmpty() || !newDst.isEmpty() || !newProto.isEmpty() || m_hideKeepAlive);
+    const bool filterChanged = (m_filterSrc != newSrc)
+        || (m_filterDst != newDst)
+        || (m_filterProto != newProto)
+        || (m_isFiltering != newIsFiltering);
 
-                bool match = true;
-                
-                // 涓ユ牸鏂瑰悜鍖归厤閫昏緫 (婧愬湴鍧€鍖归厤)
-                if (!m_filterSrc.isEmpty()) {
-                    if (pkt.srcIp != m_filterSrc && !pkt.srcIp.contains(m_filterSrc)) {
-                        match = false;
-                    }
-                }
-                // 涓ユ牸鏂瑰悜鍖归厤閫昏緫 (鐩殑鍦板潃鍖归厤)
-                if (match && !m_filterDst.isEmpty()) {
-                    if (pkt.dstIp != m_filterDst && !pkt.dstIp.contains(m_filterDst)) {
-                        match = false;
-                    }
-                }
-                if (match && !m_filterProto.isEmpty() && !pkt.protocol.contains(m_filterProto, Qt::CaseInsensitive)) {
-                    match = false;
-                }
-                
-                if (match) {
-                    m_filteredIndices.append(i);
-                }
-            }
-        }
-    } else if (m_hideKeepAlive) {
-        // [New] Noise Reduction when NOT filtering
-        m_filteredIndices.clear();
-        m_isFiltering = true; // Use filtered mode to hide keep-alives even without address filter
-        if (m_manager) {
-            int total = static_cast<int>(m_manager->count());
-            for (int i = 0; i < total; ++i) {
-                PacketSummary pkt = m_manager->getAt(i);
-                if (!pkt.isKeepAlive) {
-                    m_filteredIndices.append(i);
-                }
+    m_filterSrc = newSrc;
+    m_filterDst = newDst;
+    m_filterProto = newProto;
+    m_isFiltering = newIsFiltering;
+    m_filteredIndices.clear();
+
+    if (m_isFiltering && m_manager) {
+        const int total = static_cast<int>(m_manager->count());
+        m_filteredIndices.reserve(total);
+        for (int i = 0; i < total; ++i) {
+            const PacketSummary pkt = m_manager->getAt(i);
+            if (packetMatchesFilter(pkt, m_filterSrc, m_filterDst, m_filterProto, m_hideKeepAlive)) {
+                m_filteredIndices.append(i);
             }
         }
     }
-    
-    qDebug() << "[ExpertModel] Filter Result: isFiltering=" << m_isFiltering 
-             << "matchedCount=" << m_filteredIndices.size();
-    
-    beginResetModel();
-    endResetModel();
+
+    qDebug() << "[ExpertModel] Filter Result: isFiltering=" << m_isFiltering
+             << "matchedCount=" << m_filteredIndices.size()
+             << "changed=" << filterChanged
+             << "scanMs=" << timer.elapsed();
+
+    if (filterChanged) {
+        beginResetModel();
+        endResetModel();
+    }
 }
 
 void ExpertTableModel::processBatchUpdates()
 {
-    std::lock_guard<std::mutex> lock(m_pendingMutex);
-    if (m_pendingPackets.empty()) return;
+    QElapsedTimer timer;
+    timer.start();
+    std::vector<PacketSummary> pendingPackets;
+    size_t pendingBefore = 0;
+    {
+        std::lock_guard<std::mutex> lock(m_pendingMutex);
+        pendingBefore = m_pendingPackets.size();
+        if (m_pendingPackets.empty()) {
+            return;
+        }
+        pendingPackets.swap(m_pendingPackets);
+    }
 
-    // 鏍稿績淇锛氬鏋滃凡鍐荤粨锛屼弗绂佸彂灏勪换浣曚俊鍙凤紝褰诲簳闅旂 View
     if (m_frozen) {
-        m_pendingPackets.clear();
         return;
     }
 
-    // 鍏抽敭淇锛氬嵆渚挎鍦ㄧ瓫閫夛紝涔熻鍙戝皠淇″彿锛屼互渚?UI 鏇存柊鎶ユ枃鎬绘暟鍜岄ゼ鍥?
-    if (m_isFiltering) {
-        size_t totalCount = m_manager->count();
-        size_t newCount = m_pendingPackets.size();
-        int startIdx = static_cast<int>(totalCount - newCount);
-        
-        for (int i = 0; i < static_cast<int>(newCount); ++i) {
-            int actualIdx = startIdx + i;
-            PacketSummary pkt = m_manager->getAt(actualIdx);
-            
-            // KeepAlive 杩囨护閫昏緫
-            if (m_hideKeepAlive && pkt.isKeepAlive) {
+    bool visibleChanged = false;
+    if (m_isFiltering && m_manager) {
+        const int totalCount = static_cast<int>(m_manager->count());
+        const int startIdx = qMax(0, totalCount - static_cast<int>(pendingPackets.size()));
+        const int beforeCount = m_filteredIndices.size();
+
+        for (int i = 0; i < static_cast<int>(pendingPackets.size()); ++i) {
+            const int actualIdx = startIdx + i;
+            if (actualIdx >= totalCount) {
                 continue;
             }
-
-            bool match = true;
-            // 涓ユ牸鏂瑰悜鍖归厤閫昏緫
-            if (!m_filterSrc.isEmpty()) {
-                if (pkt.srcIp != m_filterSrc && !pkt.srcIp.contains(m_filterSrc)) {
-                    match = false;
-                }
-            }
-            if (match && !m_filterDst.isEmpty()) {
-                if (pkt.dstIp != m_filterDst && !pkt.dstIp.contains(m_filterDst)) {
-                    match = false;
-                }
-            }
-            if (match && !m_filterProto.isEmpty() && !pkt.protocol.contains(m_filterProto, Qt::CaseInsensitive)) match = false;
-            
-            if (match) {
+            if (packetMatchesFilter(pendingPackets[static_cast<size_t>(i)], m_filterSrc, m_filterDst, m_filterProto, m_hideKeepAlive)) {
                 m_filteredIndices.append(actualIdx);
             }
         }
-        
-        // 娉ㄦ剰锛氫笉杩斿洖锛岀户缁墽琛屼笅闈㈢殑淇″彿鍙戝皠
+        visibleChanged = (m_filteredIndices.size() != beforeCount);
+    } else {
+        visibleChanged = !pendingPackets.empty();
     }
 
-    // 浣跨敤 layoutAboutToBeChanged/layoutChanged 寮哄埗 View 閲嶆柊鍔犺浇鍙鍖哄煙
-    emit layoutAboutToBeChanged();
-    m_pendingPackets.clear(); 
-    emit layoutChanged();
-    
+    if (visibleChanged) {
+        emit layoutAboutToBeChanged();
+        emit layoutChanged();
+    }
+
+    static quint64 s_batchMetricCount = 0;
+    ++s_batchMetricCount;
+    if (shouldLogHotPath(s_batchMetricCount)) {
+        qDebug() << "[ExpertModel][BatchMetrics]"
+                 << "batch=" << static_cast<qulonglong>(pendingPackets.size())
+                 << "pendingBefore=" << static_cast<qulonglong>(pendingBefore)
+                 << "pendingAfter=0"
+                 << "visibleChanged=" << visibleChanged
+                 << "elapsedMs=" << timer.elapsed();
+    }
+
     emit packetsUpdated();
 }
 

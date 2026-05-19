@@ -4,9 +4,8 @@
 
 #include "ui/qt/RTSPAnalysisPage.h"
 
-#include <algorithm>
-
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QWheelEvent>
@@ -23,6 +22,11 @@ constexpr double kMinZoom = 0.65;
 constexpr double kMaxZoom = 6.0;
 constexpr double kFrameLabelZoomThreshold = 2.2;
 constexpr double kFrameIEmphasisZoomThreshold = 1.7;
+
+bool shouldLogHotPath(quint64 count)
+{
+    return count <= 5 || (count % 100) == 0;
+}
 
 QColor frameColor(const NALUInfo& nalu)
 {
@@ -46,48 +50,6 @@ QString frameLabel(const NALUInfo& nalu)
     }
 }
 
-QString healthLabel(PacketSummary::Health health, bool dataTimeout)
-{
-    if (dataTimeout) {
-        return "TIMEOUT";
-    }
-    if (health == PacketSummary::CRITICAL) {
-        return "CRITICAL";
-    }
-    if (health == PacketSummary::DAMAGED) {
-        return "DAMAGED";
-    }
-    return "OK";
-}
-
-struct GopSpan {
-    int start = 0;
-    int end = 0;
-    uint64_t gopIndex = 0;
-    uint64_t representativeFrameNo = 0;
-    qint64 startTimestampMs = 0;
-    qint64 durationMs = 0;
-    int frameCount = 0;
-    int idrCount = 0;
-    int pCount = 0;
-    int bCount = 0;
-    int spsCount = 0;
-    int ppsCount = 0;
-    int vpsCount = 0;
-    int seiCount = 0;
-    int invalidCount = 0;
-    int lossCount = 0;
-    PacketSummary::Health health = PacketSummary::HEALTHY;
-};
-
-QString gopStageLabel(const GopSpan& span, int historySize)
-{
-    if (historySize > 0 && span.end == historySize - 1) {
-        return "LIVE";
-    }
-    return "DONE";
-}
-
 static RTSPAnalysisPage* resolvePage(QWidget* widget)
 {
     if (!widget) {
@@ -104,133 +66,6 @@ static RTSPAnalysisPage* resolvePage(QWidget* widget)
         parent = parent->parentWidget();
     }
     return nullptr;
-}
-
-static uint64_t normalizeGopIndex(const NALUInfo& nalu, uint64_t fallbackIndex)
-{
-    return nalu.gopIndex > 0 ? nalu.gopIndex : fallbackIndex;
-}
-
-static QVector<GopSpan> buildGopSpans(const QVector<NALUInfo>& history, RTSPAnalysisPage* page)
-{
-    QVector<GopSpan> spans;
-    if (history.isEmpty()) {
-        return spans;
-    }
-
-    const bool hasExplicitGopIndex = std::any_of(history.begin(), history.end(), [](const NALUInfo& nalu) {
-        return nalu.gopIndex > 0;
-    });
-
-    auto accumulateFrame = [page](GopSpan& span, const NALUInfo& nalu) {
-        ++span.frameCount;
-        switch (nalu.type) {
-        case NALUType::IDR: ++span.idrCount; break;
-        case NALUType::P_Slice:
-        case NALUType::Slice: ++span.pCount; break;
-        case NALUType::B_Slice: ++span.bCount; break;
-        case NALUType::SPS: ++span.spsCount; break;
-        case NALUType::PPS: ++span.ppsCount; break;
-        case NALUType::VPS: ++span.vpsCount; break;
-        case NALUType::SEI: ++span.seiCount; break;
-        default: break;
-        }
-
-        if (!nalu.complianceValid) {
-            ++span.invalidCount;
-        }
-
-        if (page && page->packetManager() && nalu.videoFrameNo > 0) {
-            span.lossCount = qMax(span.lossCount, static_cast<int>(page->packetManager()->getFrameLossCount(nalu.videoFrameNo)));
-            const PacketSummary::Health frameHealth = page->packetManager()->getFrameHealthStatus(nalu.videoFrameNo);
-            if (frameHealth == PacketSummary::CRITICAL) {
-                span.health = PacketSummary::CRITICAL;
-            } else if (frameHealth == PacketSummary::DAMAGED && span.health == PacketSummary::HEALTHY) {
-                span.health = PacketSummary::DAMAGED;
-            }
-        }
-    };
-
-    auto finalize = [&](int start, int end, uint64_t fallbackIndex) {
-        if (start < 0 || end < start || end >= history.size()) {
-            return;
-        }
-        GopSpan span;
-        span.start = start;
-        span.end = end;
-        span.gopIndex = normalizeGopIndex(history.at(start), fallbackIndex);
-        span.startTimestampMs = history.at(start).timestampMs;
-        span.durationMs = qMax<qint64>(0, history.at(end).timestampMs - history.at(start).timestampMs);
-        span.representativeFrameNo = history.at(start).videoFrameNo;
-        span.health = PacketSummary::HEALTHY;
-
-        for (int i = start; i <= end; ++i) {
-            const auto& nalu = history.at(i);
-            if (span.representativeFrameNo == 0 || nalu.type == NALUType::IDR) {
-                span.representativeFrameNo = nalu.videoFrameNo;
-            }
-            accumulateFrame(span, nalu);
-        }
-
-        if (span.health == PacketSummary::HEALTHY && (span.lossCount > 0 || span.invalidCount > 0)) {
-            span.health = (span.idrCount > 0 || span.frameCount > 0) ? PacketSummary::DAMAGED : PacketSummary::DAMAGED;
-        }
-        if (span.representativeFrameNo == 0) {
-            span.representativeFrameNo = history.at(start).videoFrameNo;
-        }
-        spans.push_back(span);
-    };
-
-    if (hasExplicitGopIndex) {
-        int start = -1;
-        uint64_t activeIndex = 0;
-        for (int i = 0; i < history.size(); ++i) {
-            const uint64_t currentIndex = history.at(i).gopIndex;
-            if (currentIndex == 0) {
-                if (start >= 0 && i == history.size() - 1) {
-                    finalize(start, i, activeIndex);
-                }
-                continue;
-            }
-            if (start < 0) {
-                start = i;
-                activeIndex = currentIndex;
-                continue;
-            }
-            if (currentIndex != activeIndex) {
-                finalize(start, i - 1, activeIndex);
-                start = i;
-                activeIndex = currentIndex;
-            }
-        }
-        if (start >= 0) {
-            finalize(start, history.size() - 1, activeIndex);
-        }
-        return spans;
-    }
-
-    int firstIdr = -1;
-    for (int i = 0; i < history.size(); ++i) {
-        if (history.at(i).type == NALUType::IDR) {
-            firstIdr = i;
-            break;
-        }
-    }
-
-    if (firstIdr < 0) {
-        return spans;
-    }
-
-    uint64_t fallbackIndex = 1;
-    int start = firstIdr;
-    for (int i = firstIdr + 1; i < history.size(); ++i) {
-        if (history.at(i).type == NALUType::IDR) {
-            finalize(start, i - 1, fallbackIndex++);
-            start = i;
-        }
-    }
-    finalize(start, history.size() - 1, fallbackIndex);
-    return spans;
 }
 
 static void paintFrameHealthRibbon(QPainter& painter,
@@ -305,6 +140,8 @@ void GopBarWidget::updateData(const QVector<NALUInfo>& history, const QVector<Go
 {
     m_history = history;
     m_gops = gops;
+    rebuildFrameCache();
+    rebuildGopCache();
     if (m_useGroupView) {
         const QRect contentRect = rect().adjusted(10, 12, -10, -10);
         const int leftMargin = 88;
@@ -327,6 +164,69 @@ void GopBarWidget::updateData(const QVector<NALUInfo>& history, const QVector<Go
         m_panAnimationTimer.stop();
     }
     update();
+}
+
+void GopBarWidget::rebuildFrameCache()
+{
+    QElapsedTimer timer;
+    timer.start();
+    m_frameTotalBytes = 0;
+    m_frameDisplayWidths.clear();
+    m_frameHealthCache.clear();
+    m_frameLossCache.clear();
+    m_frameDisplayWidths.reserve(m_history.size());
+    m_frameHealthCache.reserve(m_history.size());
+    m_frameLossCache.reserve(m_history.size());
+    RTSPAnalysisPage* page = resolvePage(this);
+    PacketIndexManager* packetManager = page ? page->packetManager() : nullptr;
+    for (const auto& nalu : m_history) {
+        const qint64 widthSeed = qMax(1, nalu.size);
+        m_frameTotalBytes += widthSeed;
+        m_frameDisplayWidths.append(widthSeed);
+        PacketSummary::Health frameHealth = PacketSummary::HEALTHY;
+        int frameLoss = 0;
+        if (packetManager && nalu.videoFrameNo > 0) {
+            frameHealth = packetManager->getFrameHealthStatus(nalu.videoFrameNo);
+            frameLoss = static_cast<int>(packetManager->getFrameLossCount(nalu.videoFrameNo));
+            const QVector<int> legacyHealth = packetManager->getFrameHealthMap(nalu.videoFrameNo);
+            int probeLoss = 0;
+            for (int status : legacyHealth) {
+                if (status == 1) {
+                    ++probeLoss;
+                }
+            }
+            if (probeLoss > 0 && frameHealth == PacketSummary::HEALTHY) {
+                frameHealth = (nalu.type == NALUType::IDR)
+                    ? PacketSummary::CRITICAL
+                    : PacketSummary::DAMAGED;
+            }
+            frameLoss = qMax(frameLoss, probeLoss);
+        }
+        m_frameHealthCache.append(frameHealth);
+        m_frameLossCache.append(frameLoss);
+    }
+    static quint64 s_frameCacheCount = 0;
+    ++s_frameCacheCount;
+    if (shouldLogHotPath(s_frameCacheCount)) {
+        qDebug() << "[GopBar][FrameCache]"
+                 << "history=" << m_history.size()
+                 << "totalBytes=" << m_frameTotalBytes
+                 << "elapsedMs=" << timer.elapsed();
+    }
+}
+
+void GopBarWidget::rebuildGopCache()
+{
+    QElapsedTimer timer;
+    timer.start();
+    static quint64 s_gopCacheCount = 0;
+    ++s_gopCacheCount;
+    if (shouldLogHotPath(s_gopCacheCount)) {
+        qDebug() << "[GopBar][GopCache]"
+                 << "history=" << m_history.size()
+                 << "spans=" << m_gops.size()
+                 << "elapsedMs=" << timer.elapsed();
+    }
 }
 
 void GopBarWidget::setGroupViewEnabled(bool enabled)
@@ -398,9 +298,9 @@ void GopBarWidget::paintGopView(QPainter& painter)
     painter.drawText(QRect(contentRect.left() + 6, cardTop + cardHeight - ribbonHeight - 8, leftMargin - 18, ribbonHeight),
         Qt::AlignRight | Qt::AlignVCenter, "health");
 
-    RTSPAnalysisPage* page = resolvePage(this);
-    const QVector<GopSpan> spans = buildGopSpans(m_history, page);
-    if (spans.isEmpty()) {
+    QElapsedTimer paintTimer;
+    paintTimer.start();
+    if (m_gops.isEmpty()) {
         painter.setPen(QColor("#8E8E93"));
         painter.setFont(QFont("Segoe UI", 10));
         painter.drawText(QRect(contentRect.left() + leftMargin, bodyTop,
@@ -417,7 +317,7 @@ void GopBarWidget::paintGopView(QPainter& painter)
     const double minVisibleX = contentRect.left() + leftMargin;
     double currentX = minVisibleX - animatedPan;
 
-    for (const auto& span : spans) {
+    for (const auto& span : m_gops) {
         const double drawWidth = effectiveStep - 1.0;
         const QRectF cardRect(currentX, cardTop, drawWidth, cardHeight);
         currentX += effectiveStep + cardGap;
@@ -443,7 +343,7 @@ void GopBarWidget::paintGopView(QPainter& painter)
         painter.setBrush(trail);
         painter.drawRoundedRect(trailRect, 3, 3);
 
-        const QString stageLabel = gopStageLabel(span, m_history.size());
+        const QString stageLabel = (m_gops.size() > 0 && &span == &m_gops.last()) ? QString("LIVE") : QString("DONE");
 
         const QRectF titleRect = cardRect.adjusted(14, 12, -14, -12);
         painter.setPen(Qt::white);
@@ -483,10 +383,21 @@ void GopBarWidget::paintGopView(QPainter& painter)
         painter.drawText(ribbonRect, Qt::AlignCenter,
                          QString("%1 | Representative frame #%2").arg(stageLabel).arg(span.representativeFrameNo));
     }
+
+    static quint64 s_paintGopCount = 0;
+    ++s_paintGopCount;
+    if (shouldLogHotPath(s_paintGopCount)) {
+        qDebug() << "[GopBar][PaintGop]"
+                 << "history=" << m_history.size()
+                 << "spans=" << m_gops.size()
+                 << "elapsedMs=" << paintTimer.elapsed();
+    }
 }
 
 void GopBarWidget::paintFrameView(QPainter& painter)
 {
+    QElapsedTimer paintTimer;
+    paintTimer.start();
     const double widthPx = width();
     const double heightPx = height();
     const int leftMargin = 100;
@@ -511,11 +422,7 @@ void GopBarWidget::paintFrameView(QPainter& painter)
     painter.drawText(QRect(5, ribbonY, leftMargin - 15, ribbonHeight),
         Qt::AlignRight | Qt::AlignVCenter, "OK");
 
-    qint64 totalBytes = 0;
-    for (const auto& nalu : m_history) {
-        totalBytes += qMax(1, nalu.size);
-    }
-    if (totalBytes == 0) {
+    if (m_frameTotalBytes == 0) {
         return;
     }
 
@@ -524,10 +431,16 @@ void GopBarWidget::paintFrameView(QPainter& painter)
     double currentX = widthPx - m_panOffsetPx;
 
     RTSPAnalysisPage* page = resolvePage(this);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const bool backendConnected = page && page->m_probeClient && page->m_probeClient->isConnected();
+    const bool dataTimeout = page && page->m_useBackendTruth && backendConnected
+        && (page->m_lastBackendDataTime > 0)
+        && ((now - page->m_lastBackendDataTime) > 3000);
 
     for (int i = m_history.size() - 1; i >= 0; --i) {
         const auto& nalu = m_history[i];
-        const double blockWidth = static_cast<double>(nalu.size) / totalBytes * effectiveWidth;
+        const qint64 widthSeed = (i < m_frameDisplayWidths.size()) ? m_frameDisplayWidths.at(i) : qMax(1, nalu.size);
+        const double blockWidth = static_cast<double>(widthSeed) / m_frameTotalBytes * effectiveWidth;
         currentX -= blockWidth;
 
         if (currentX + blockWidth <= leftMargin || currentX >= widthPx) {
@@ -563,38 +476,14 @@ void GopBarWidget::paintFrameView(QPainter& painter)
         const QRectF ribbonRect(drawX, ribbonY, drawWidth - 1.0, ribbonHeight);
         painter.fillRect(ribbonRect, QColor("#F2F2F7"));
 
-        if (page && page->packetManager()) {
-            const qint64 now = QDateTime::currentMSecsSinceEpoch();
-            const bool backendConnected = page->m_probeClient && page->m_probeClient->isConnected();
-            const bool dataTimeout = page->m_useBackendTruth && backendConnected
-                && (page->m_lastBackendDataTime > 0)
-                && ((now - page->m_lastBackendDataTime) > 3000);
-
-            PacketSummary::Health frameHealth = page->packetManager()->getFrameHealthStatus(nalu.videoFrameNo);
-            int frameLoss = static_cast<int>(page->packetManager()->getFrameLossCount(nalu.videoFrameNo));
-            const QVector<int> legacyHealth = page->packetManager()->getFrameHealthMap(nalu.videoFrameNo);
-            int probeLoss = 0;
-            for (int status : legacyHealth) {
-                if (status == 1) {
-                    ++probeLoss;
-                }
-            }
-            if (probeLoss > 0 && frameHealth == PacketSummary::HEALTHY) {
-                frameHealth = (nalu.type == NALUType::IDR)
-                    ? PacketSummary::CRITICAL
-                    : PacketSummary::DAMAGED;
-            }
-            if (probeLoss > 0) {
-                frameLoss = qMax(frameLoss, probeLoss);
-            }
-
+        if (i < m_frameHealthCache.size() && i < m_frameLossCache.size()) {
             paintFrameHealthRibbon(painter,
                                    ribbonRect,
                                    QRectF(drawX + drawWidth / 2, ribbonY, drawWidth / 2, ribbonHeight),
                                    nalu,
-                                   frameHealth,
+                                   m_frameHealthCache.at(i),
                                    dataTimeout,
-                                   frameLoss,
+                                   m_frameLossCache.at(i),
                                    drawWidth);
         }
 
@@ -619,6 +508,14 @@ void GopBarWidget::paintFrameView(QPainter& painter)
             painter.setFont(QFont("Segoe UI", 7, QFont::DemiBold));
             painter.drawText(barRect.adjusted(0, 2, 0, -2), Qt::AlignTop | Qt::AlignHCenter, "IDR");
         }
+    }
+
+    static quint64 s_paintFrameCount = 0;
+    ++s_paintFrameCount;
+    if (shouldLogHotPath(s_paintFrameCount)) {
+        qDebug() << "[GopBar][PaintFrame]"
+                 << "history=" << m_history.size()
+                 << "elapsedMs=" << paintTimer.elapsed();
     }
 }
 

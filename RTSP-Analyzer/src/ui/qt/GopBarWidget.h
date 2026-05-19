@@ -37,11 +37,17 @@ private:
     void paintGopView(QPainter& painter);
     void paintFrameView(QPainter& painter);
     int gopIndexAtPos(const QPoint& pos) const;
+    void rebuildFrameCache();
+    void rebuildGopCache();
     void clampPanToContent();
     void advancePanAnimation();
     QVector<NALUInfo> m_history;
     QVector<GopSummaryItem> m_gops;
     QVector<QRectF> m_gopCardRects;
+    QVector<qint64> m_frameDisplayWidths;
+    QVector<PacketSummary::Health> m_frameHealthCache;
+    QVector<int> m_frameLossCache;
+    qint64 m_frameTotalBytes = 0;
     double m_zoomFactor = 1.0;
     double m_panOffsetPx = 0.0;
     double m_displayPanOffsetPx = 0.0;

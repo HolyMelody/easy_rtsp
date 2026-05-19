@@ -1,6 +1,7 @@
 #include "RTSPAnalysisPage.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QCryptographicHash>
 #include <QHeaderView>
@@ -737,6 +738,8 @@ QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
                                                                   const QString& filterDst,
                                                                   const QString& filterProto) const
 {
+    QElapsedTimer timer;
+    timer.start();
     QMap<QString, double> stats;
     if (!m_expertModel) {
         return stats;
@@ -749,25 +752,39 @@ QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
 
     const int window = qMax(1, maxWindow);
     const int startRow = qMax(0, rowCount - window);
+    const QString normalizedFilterSrc = filterSrc.trimmed();
+    const QString normalizedFilterDst = filterDst.trimmed();
+    const QString normalizedFilterProto = filterProto.trimmed();
+    int scannedRows = 0;
     for (int row = startRow; row < rowCount; ++row) {
+        ++scannedRows;
         const PacketSummary pkt = m_expertModel->getPacket(row);
-        if (!filterSrc.trimmed().isEmpty()
-            && pkt.srcIp != filterSrc.trimmed()
-            && !pkt.srcIp.contains(filterSrc.trimmed(), Qt::CaseInsensitive)) {
+        if (!normalizedFilterSrc.isEmpty()
+            && pkt.srcIp != normalizedFilterSrc
+            && !pkt.srcIp.contains(normalizedFilterSrc, Qt::CaseInsensitive)) {
             continue;
         }
-        if (!filterDst.trimmed().isEmpty()
-            && pkt.dstIp != filterDst.trimmed()
-            && !pkt.dstIp.contains(filterDst.trimmed(), Qt::CaseInsensitive)) {
+        if (!normalizedFilterDst.isEmpty()
+            && pkt.dstIp != normalizedFilterDst
+            && !pkt.dstIp.contains(normalizedFilterDst, Qt::CaseInsensitive)) {
             continue;
         }
-        if (!filterProto.trimmed().isEmpty()
-            && !pkt.protocol.contains(filterProto.trimmed(), Qt::CaseInsensitive)) {
+        if (!normalizedFilterProto.isEmpty()
+            && !pkt.protocol.contains(normalizedFilterProto, Qt::CaseInsensitive)) {
             continue;
         }
 
         const QString bucket = displayProtocolBucket(pkt);
         stats[bucket] = stats.value(bucket, 0.0) + 1.0;
+    }
+
+    static quint64 s_protocolPieMetricCount = 0;
+    ++s_protocolPieMetricCount;
+    if (s_protocolPieMetricCount <= 5 || (s_protocolPieMetricCount % 100) == 0) {
+        qDebug() << "[DeepDiagnosis][ProtocolPie]"
+                 << "scannedRows=" << scannedRows
+                 << "elapsedMs=" << timer.elapsed()
+                 << "window=" << window;
     }
 
     if (stats.isEmpty()) {
@@ -986,7 +1003,7 @@ void RTSPAnalysisPage::onNaluTabChanged(int index)
     if (tabWidget == m_naluTimelineWidget) {
         updateGopBar();
     }
-    refreshTabScopedViews(tabWidget, true);
+    refreshTabScopedViews(tabWidget);
 }
 
 void RTSPAnalysisPage::refreshTabScopedViews(QWidget* tabWidget, bool force)
@@ -1003,9 +1020,21 @@ void RTSPAnalysisPage::refreshTabScopedViews(QWidget* tabWidget, bool force)
     }
 
     if (tabWidget == m_deepDiagnosisWidget && m_packetTableView && m_expertModel) {
-        m_expertModel->forceRefresh();
-        m_packetTableView->doItemsLayout();
-        m_packetTableView->viewport()->update();
+        const bool shouldPrimeDeepDiagnosis = force || !m_deepDiagnosisTabPrimed;
+        if (shouldPrimeDeepDiagnosis) {
+            m_deepDiagnosisTabPrimed = true;
+            ++m_deepDiagnosisTabRefreshCount;
+            m_expertModel->forceRefresh();
+            if (m_packetTableView->viewport()) {
+                m_packetTableView->viewport()->update();
+            }
+            if (m_deepDiagnosisTabRefreshCount <= 5 || (m_deepDiagnosisTabRefreshCount % 100) == 0) {
+                qDebug() << "[DeepDiagnosis][TabRefresh]"
+                         << "count=" << m_deepDiagnosisTabRefreshCount
+                         << "force=" << force
+                         << "rows=" << m_expertModel->rowCount();
+            }
+        }
     }
 
     if (tabWidget == m_aiAnalysisWidget) {

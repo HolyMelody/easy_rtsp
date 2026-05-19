@@ -467,6 +467,8 @@ private:
     QElapsedTimer m_batchElapsedTimer;
     qint64 m_logFilePos = 0;
     int m_targetBatchInterval = 200;
+    bool m_deepDiagnosisTabPrimed = false;
+    quint64 m_deepDiagnosisTabRefreshCount = 0;
 
     struct TabInfo {
         QWidget* widget;

@@ -173,6 +173,9 @@ void RTSPAnalysisPage::setupConnections()
     if (m_expertModel) {
         connect(m_expertModel, &ExpertTableModel::packetsUpdated, this, [this]() {
             static quint64 s_packetsUpdatedCount = 0;
+            static quint64 s_forceRefreshCount = 0;
+            static quint64 s_doItemsLayoutCount = 0;
+            static quint64 s_viewportUpdateCount = 0;
             ++s_packetsUpdatedCount;
             if (!m_packetManager || !m_packetCountLabel) {
                 return;
@@ -203,10 +206,10 @@ void RTSPAnalysisPage::setupConnections()
                 updateProtocolPie();
             }
 
-            if (m_analysisTabs && m_packetTableView && m_analysisTabs->currentWidget() == m_deepDiagnosisWidget) {
-                m_expertModel->forceRefresh();
-                m_packetTableView->doItemsLayout();
-                m_packetTableView->viewport()->update();
+            const bool deepTabActive = m_analysisTabs && m_packetTableView
+                && m_analysisTabs->currentWidget() == m_deepDiagnosisWidget;
+            if (deepTabActive && m_expertModel) {
+                // Model layout signals own live packet refresh; this block only reports view activity.
             }
 
             if (s_packetsUpdatedCount <= 5 || (s_packetsUpdatedCount % 100) == 0) {
@@ -214,6 +217,9 @@ void RTSPAnalysisPage::setupConnections()
                     ? m_analysisTabs->tabText(m_analysisTabs->currentIndex())
                     : QString("<none>");
                 qDebug() << "[DeepDiagnosis][Model->View] updates=" << s_packetsUpdatedCount
+                         << "forceRefresh=" << s_forceRefreshCount
+                         << "doItemsLayout=" << s_doItemsLayoutCount
+                         << "viewportUpdate=" << s_viewportUpdateCount
                          << "managerCount=" << (qulonglong)m_packetManager->count()
                          << "rowCount=" << m_expertModel->rowCount()
                          << "hideKeepAlive=" << (m_hideKeepAliveCheck && m_hideKeepAliveCheck->isChecked())
