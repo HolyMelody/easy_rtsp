@@ -404,19 +404,29 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     gopModeRow->setSpacing(10);
     m_gopViewToggleBtn = new QPushButton("GOP View", m_naluTimelineWidget);
     m_gopViewToggleBtn->setCheckable(true);
-    m_gopViewToggleBtn->setChecked(false);
-    m_gopViewToggleBtn->setText("Frame Expand");
+    m_gopViewToggleBtn->setChecked(true);
+    m_gopViewToggleBtn->setText("按 GOP");
     m_gopViewToggleBtn->setCursor(Qt::PointingHandCursor);
     m_gopViewToggleBtn->setStyleSheet(
         "QPushButton{background:#EFF6FF;color:#0F6CBD;border:1px solid #BFDBFE;border-radius:14px;padding:6px 12px;font-weight:700;}"
         "QPushButton:checked{background:#DBEAFE;color:#0B5CAD;border-color:#93C5FD;}"
         "QPushButton:hover{background:#E0F2FE;}"
     );
-    m_gopSummaryLabel = new QLabel("Mode: 按帧展开. Wheel to zoom, drag to pan frame timeline.", m_naluTimelineWidget);
+    m_gopFollowToggleBtn = new QPushButton("Follow latest GOP", m_naluTimelineWidget);
+    m_gopFollowToggleBtn->setCheckable(true);
+    m_gopFollowToggleBtn->setChecked(true);
+    m_gopFollowToggleBtn->setCursor(Qt::PointingHandCursor);
+    m_gopFollowToggleBtn->setStyleSheet(
+        "QPushButton{background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;border-radius:14px;padding:6px 12px;font-weight:700;}"
+        "QPushButton:checked{background:#D1FAE5;color:#065F46;border-color:#6EE7B7;}"
+        "QPushButton:hover{background:#DCFCE7;}"
+    );
+    m_gopSummaryLabel = new QLabel("Mode: 按 GOP. Click a GOP card for detail. Ctrl+wheel toggles fallback frame view.", m_naluTimelineWidget);
     m_gopSummaryLabel->setWordWrap(true);
     m_gopSummaryLabel->setMinimumHeight(34);
     m_gopSummaryLabel->setStyleSheet("color:#64748B;font-size:12px;");
     gopModeRow->addWidget(m_gopViewToggleBtn, 0, Qt::AlignLeft);
+    gopModeRow->addWidget(m_gopFollowToggleBtn, 0, Qt::AlignLeft);
     gopModeRow->addWidget(m_gopSummaryLabel, 1, Qt::AlignVCenter);
 
     layout->addWidget(m_gopHealthLabel);
@@ -429,7 +439,8 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     layout->addLayout(gopModeRow);
 
     m_gopBarWidget = new GopBarWidget(m_naluTimelineWidget);
-    m_gopBarWidget->setMinimumHeight(120);
+    m_gopBarWidget->setMinimumHeight(180);
+    m_gopBarWidget->setGroupViewEnabled(true);
     layout->addWidget(m_gopBarWidget);
 
     m_naluTable = new QTableWidget(m_naluTimelineWidget);

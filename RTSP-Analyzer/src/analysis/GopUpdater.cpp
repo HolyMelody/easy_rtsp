@@ -3,10 +3,12 @@
 
 namespace nccs {
 
-void updateGopBar(GopBarWidget* widget, const QVector<NALUInfo>& history)
+void updateGopBar(GopBarWidget* widget,
+                  const QVector<NALUInfo>& history,
+                  const QVector<GopSummaryItem>& gops)
 {
     if (!widget) return;
-    widget->updateData(history);
+    widget->updateData(history, gops);
 }
 
 } // namespace nccs

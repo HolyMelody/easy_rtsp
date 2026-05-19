@@ -422,8 +422,6 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
             } else if (m_gopMetrics.lastIFrameTime > 0) {
                 ++m_currentGopIndex;
             }
-        } else if (m_currentGopIndex == 0) {
-            m_currentGopIndex = 1;
         }
 
         // Frame numbers must advance for every decoded video frame.
@@ -435,7 +433,7 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
         }
         const uint64_t frameNo = m_videoFrameCounter;
         nalu.videoFrameNo = frameNo;
-        nalu.gopIndex = m_currentGopIndex > 0 ? m_currentGopIndex : 1;
+        nalu.gopIndex = m_currentGopIndex;
 
         m_naluRecords.append(nalu);
         if (m_naluRecords.size() > 1000) m_naluRecords.removeFirst();

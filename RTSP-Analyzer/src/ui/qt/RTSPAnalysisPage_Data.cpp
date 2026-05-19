@@ -1,11 +1,16 @@
 #include "RTSPAnalysisPage.h"
 
 #include <QDateTime>
+#include <QFile>
 #include <QCryptographicHash>
 #include <QHeaderView>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QScrollBar>
 #include <QStringList>
+#include <QTextCursor>
+#include <QTextStream>
+#include <QTimer>
 
 #include "ModernMessageDialog.h"
 #include "analysis/GopUpdater.h"
@@ -63,6 +68,33 @@ QString summarizeSpsPayload(const QByteArray& payload)
         return parts.join(" | ");
     }
     return QString("payload %1 bytes").arg(payload.size());
+}
+
+QString displayProtocolBucket(const PacketSummary& packet)
+{
+    const QString proto = packet.protocol.trimmed().toUpper();
+    if (packet.isKeepAlive) {
+        return "RTSP";
+    }
+    if (proto.contains("RTSP")) {
+        return "RTSP";
+    }
+    if (proto.contains("SDP")) {
+        return "SDP";
+    }
+    if (proto.contains("RTCP")) {
+        return "RTCP";
+    }
+    if (proto.contains("RTP")) {
+        if (packet.hasSeqGap || packet.healthStatus != PacketSummary::HEALTHY) {
+            return "RTP";
+        }
+        return packet.isKeyframe ? "RTP" : "data";
+    }
+    if (packet.naluType == 7 || packet.naluType == 8 || packet.naluType == 9) {
+        return "data";
+    }
+    return proto.isEmpty() ? QString("Other") : proto;
 }
 
 bool isBenignShutdownError(const QString& error)
@@ -359,6 +391,130 @@ void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
     markAiContextDirty();
 }
 
+QVector<GopSummaryItem> RTSPAnalysisPage::buildGopSummaryItems() const
+{
+    QVector<GopSummaryItem> items;
+    if (m_gopHistory.isEmpty()) {
+        return items;
+    }
+
+    auto finalize = [&](GopSummaryItem& item, qint64 endTimestampMs) {
+        item.durationMs = qMax<qint64>(0, endTimestampMs - item.startTimestampMs);
+        if (item.gopIndex == 0) {
+            return;
+        }
+        if (item.health == PacketSummary::HEALTHY) {
+            if (item.lossCount > 0 || item.invalidCount > 0) {
+                item.health = (item.idrCount > 0 || item.frameCount > 0)
+                    ? PacketSummary::CRITICAL
+                    : PacketSummary::DAMAGED;
+            }
+        }
+        items.push_back(item);
+    };
+
+    QVector<GopSummaryItem> grouped;
+    auto appendFrame = [&](GopSummaryItem& item, const NALUInfo& n) {
+        item.frameCount += 1;
+        switch (n.type) {
+        case NALUType::IDR: ++item.idrCount; break;
+        case NALUType::P_Slice:
+        case NALUType::Slice: ++item.pCount; break;
+        case NALUType::B_Slice: ++item.bCount; break;
+        case NALUType::SPS: ++item.spsCount; break;
+        case NALUType::PPS: ++item.ppsCount; break;
+        case NALUType::VPS: ++item.vpsCount; break;
+        case NALUType::SEI: ++item.seiCount; break;
+        default: break;
+        }
+        if (!n.complianceValid) {
+            ++item.invalidCount;
+        }
+        if (n.videoFrameNo > 0 && m_packetManager) {
+            item.lossCount = qMax<int>(item.lossCount, static_cast<int>(m_packetManager->getFrameLossCount(n.videoFrameNo)));
+            const auto frameHealth = m_packetManager->getFrameHealthStatus(n.videoFrameNo);
+            if (frameHealth == PacketSummary::CRITICAL) {
+                item.health = PacketSummary::CRITICAL;
+            } else if (frameHealth == PacketSummary::DAMAGED && item.health == PacketSummary::HEALTHY) {
+                item.health = PacketSummary::DAMAGED;
+            }
+        }
+    };
+
+    const bool hasExplicitGopIndex = std::any_of(m_gopHistory.begin(), m_gopHistory.end(), [](const NALUInfo& n) {
+        return n.gopIndex > 0;
+    });
+
+    if (hasExplicitGopIndex) {
+        GopSummaryItem current;
+        uint64_t activeIndex = 0;
+        bool active = false;
+        for (const auto& n : m_gopHistory) {
+            const uint64_t gopIndex = n.gopIndex;
+            if (gopIndex == 0) {
+                continue;
+            }
+            if (!active || gopIndex != activeIndex) {
+                if (active) {
+                    finalize(current, n.timestampMs);
+                }
+                current = GopSummaryItem();
+                current.gopIndex = gopIndex;
+                current.startTimestampMs = n.timestampMs;
+                current.health = PacketSummary::HEALTHY;
+                activeIndex = current.gopIndex;
+                active = true;
+            }
+            if (current.representativeFrameNo == 0 || n.type == NALUType::IDR) {
+                current.representativeFrameNo = n.videoFrameNo;
+            }
+            appendFrame(current, n);
+        }
+        if (active) {
+            finalize(current, m_gopHistory.last().timestampMs);
+        }
+        return items;
+    }
+
+    int firstIdr = -1;
+    for (int i = 0; i < m_gopHistory.size(); ++i) {
+        if (m_gopHistory.at(i).type == NALUType::IDR) {
+            firstIdr = i;
+            break;
+        }
+    }
+
+    if (firstIdr < 0) {
+        return items;
+    }
+
+    uint64_t currentIndex = 1;
+    int start = firstIdr;
+    while (start < m_gopHistory.size()) {
+        int end = start;
+        while (end + 1 < m_gopHistory.size() && m_gopHistory.at(end + 1).type != NALUType::IDR) {
+            ++end;
+        }
+
+        GopSummaryItem item;
+        item.gopIndex = currentIndex++;
+        item.startTimestampMs = m_gopHistory.at(start).timestampMs;
+        for (int i = start; i <= end; ++i) {
+            if (item.representativeFrameNo == 0 || m_gopHistory.at(i).type == NALUType::IDR) {
+                item.representativeFrameNo = m_gopHistory.at(i).videoFrameNo;
+            }
+            appendFrame(item, m_gopHistory.at(i));
+        }
+        if (item.representativeFrameNo == 0) {
+            item.representativeFrameNo = m_gopHistory.at(start).videoFrameNo;
+        }
+        finalize(item, m_gopHistory.at(end).timestampMs);
+        start = end + 1;
+    }
+
+    return items;
+}
+
 void RTSPAnalysisPage::onGopMetricsUpdated(const GOPMetrics& metrics)
 {
     if (!m_gopHealthLabel) {
@@ -558,7 +714,120 @@ void RTSPAnalysisPage::checkNaluAutoScrollState()
 
 void RTSPAnalysisPage::updateGopBar()
 {
-    nccs::updateGopBar(m_gopBarWidget, m_gopHistory);
+    m_gopSummaryItems = buildGopSummaryItems();
+    if (m_gopBarWidget) {
+        m_gopBarWidget->updateData(m_gopHistory, m_gopSummaryItems);
+    }
+}
+
+void RTSPAnalysisPage::updateProtocolPie()
+{
+    if (!m_protocolPieWidget) {
+        return;
+    }
+    m_protocolPieWidget->setData(buildProtocolDistribution(2000));
+}
+
+QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
+                                                                  const QString& filterSrc,
+                                                                  const QString& filterDst,
+                                                                  const QString& filterProto) const
+{
+    QMap<QString, double> stats;
+    if (!m_expertModel) {
+        return stats;
+    }
+
+    const int rowCount = m_expertModel->rowCount();
+    if (rowCount <= 0) {
+        return stats;
+    }
+
+    const int window = qMax(1, maxWindow);
+    const int startRow = qMax(0, rowCount - window);
+    for (int row = startRow; row < rowCount; ++row) {
+        const PacketSummary pkt = m_expertModel->getPacket(row);
+        if (!filterSrc.trimmed().isEmpty()
+            && pkt.srcIp != filterSrc.trimmed()
+            && !pkt.srcIp.contains(filterSrc.trimmed(), Qt::CaseInsensitive)) {
+            continue;
+        }
+        if (!filterDst.trimmed().isEmpty()
+            && pkt.dstIp != filterDst.trimmed()
+            && !pkt.dstIp.contains(filterDst.trimmed(), Qt::CaseInsensitive)) {
+            continue;
+        }
+        if (!filterProto.trimmed().isEmpty()
+            && !pkt.protocol.contains(filterProto.trimmed(), Qt::CaseInsensitive)) {
+            continue;
+        }
+
+        const QString bucket = displayProtocolBucket(pkt);
+        stats[bucket] = stats.value(bucket, 0.0) + 1.0;
+    }
+
+    if (stats.isEmpty()) {
+        return stats;
+    }
+
+    const QStringList knownBuckets = {
+        "RTP", "RTSP", "RTCP", "SDP", "HTTP", "TCP", "UDP", "SSDP", "MDNS", "OTHER"
+    };
+    for (const QString& bucket : knownBuckets) {
+        if (!stats.contains(bucket)) {
+            stats[bucket] = 0.0;
+        }
+    }
+
+    return stats;
+}
+
+void RTSPAnalysisPage::initializeLogTailer()
+{
+    QFile initFile("D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/build/Debug/rtsp_analyzer_debug.log");
+    if (initFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        m_logFilePos = initFile.size();
+        initFile.close();
+    }
+
+    if (m_logFileTailer) {
+        connect(m_logFileTailer, &QTimer::timeout, this, &RTSPAnalysisPage::onLogFileTailTimeout);
+        m_logFileTailer->start(500);
+    }
+}
+
+void RTSPAnalysisPage::onLogFileTailTimeout()
+{
+    QFile file("D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/build/Debug/rtsp_analyzer_debug.log");
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return;
+    }
+
+    file.seek(m_logFilePos);
+    QTextStream in(&file);
+    QString newContent;
+    while (!in.atEnd()) {
+        QString line = in.readLine();
+        if (line.contains("[ProbeClient] RECV FrameHeader")) {
+            continue;
+        }
+        line.remove(QRegularExpression(R"(^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ - )"));
+        newContent += line + '\n';
+    }
+    m_logFilePos = file.pos();
+    file.close();
+
+    if (newContent.isEmpty() || !m_backendLogView) {
+        return;
+    }
+
+    if (m_backendLogView->document()->blockCount() > 2000) {
+        QTextCursor cursor(m_backendLogView->document());
+        cursor.movePosition(QTextCursor::Start);
+        cursor.movePosition(QTextCursor::Down, QTextCursor::KeepAnchor, 500);
+        cursor.removeSelectedText();
+    }
+    m_backendLogView->append(newContent.trimmed());
 }
 
 void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)

@@ -1,4 +1,4 @@
-#include "RTSPAnalysisPage.h"
+﻿#include "RTSPAnalysisPage.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -240,11 +240,10 @@ void RTSPAnalysisPage::setupConnections()
                 packet.rawDetails);
         });
 
-        connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, [this](const QVector<TSharkPacket>& packets) {
+        auto ingestTsharkPackets = [this](const QVector<TSharkPacket>& packets) {
             if (!m_packetManager) {
                 return;
             }
-
             for (const auto& packet : packets) {
                 const uint64_t uiFrameNumber = m_packetManager->getNextSequence();
                 PacketSummary summary = makeSummaryFromTSharkPacket(packet, uiFrameNumber);
@@ -276,18 +275,16 @@ void RTSPAnalysisPage::setupConnections()
                         nalu.type = NALUType::Slice;
                     }
                     if (nalu.videoFrameNo == 0) {
-                        nalu.videoFrameNo = ++m_gopFrameSequence;
+                        nalu.videoFrameNo = m_packetManager ? m_packetManager->currentSequence() : 0;
                     }
                     if (nalu.type == NALUType::IDR) {
-                        if (m_gopBandSequence == 0) {
-                            m_gopBandSequence = 1;
+                        if (m_localGopIndex == 0) {
+                            m_localGopIndex = 1;
                         } else {
-                            ++m_gopBandSequence;
+                            ++m_localGopIndex;
                         }
-                    } else if (m_gopBandSequence == 0) {
-                        m_gopBandSequence = 1;
                     }
-                    nalu.gopIndex = m_gopBandSequence;
+                    nalu.gopIndex = m_localGopIndex;
                     onNaluCaptured(nalu);
                 }
 
@@ -297,7 +294,13 @@ void RTSPAnalysisPage::setupConnections()
                     m_lastRealPacketTimestamp = summary.timestamp;
                 }
             }
-        });
+            if (m_expertModel) {
+                m_expertModel->forceRefresh();
+            }
+        };
+
+        connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, ingestTsharkPackets);
+        connect(m_tshark, &TSharkProcess::analysisFinished, this, ingestTsharkPackets);
     }
 
     if (m_probeReconnectTimer) {
@@ -335,6 +338,13 @@ void RTSPAnalysisPage::setupConnections()
             }
         });
     }
+    if (m_gopFollowToggleBtn && m_gopBarWidget) {
+        connect(m_gopFollowToggleBtn, &QPushButton::toggled, this, [this](bool checked) {
+            if (m_gopBarWidget) {
+                m_gopBarWidget->setFollowLiveEdge(checked);
+            }
+        });
+    }
 }
 
 void RTSPAnalysisPage::onExpertRowChanged(const QModelIndex& current, const QModelIndex&)
@@ -354,27 +364,21 @@ void RTSPAnalysisPage::onExpertRowChanged(const QModelIndex& current, const QMod
     m_packetDetailPresenter->showOrRequestDetail(frameId, backendFrameId, &packet);
 }
 
-void RTSPAnalysisPage::onGopSelected(uint64_t representativeFrameNo,
-                                     qint64 startTimestampMs,
-                                     qint64 durationMs,
-                                     int frameCount,
-                                     int invalidCount,
-                                     int lossCount,
-                                     int health)
+void RTSPAnalysisPage::onGopSelected(const GopSummaryItem& gop)
 {
-    if (!m_packetManager || !m_packetDetailPresenter || representativeFrameNo == 0) {
+    if (!m_packetManager || !m_packetDetailPresenter || gop.representativeFrameNo == 0) {
         return;
     }
 
-    const QList<uint64_t> packetIds = m_packetManager->getPacketsForFrame(representativeFrameNo);
-    uint64_t packetFrameId = packetIds.isEmpty() ? representativeFrameNo : packetIds.first();
+    const QList<uint64_t> packetIds = m_packetManager->getPacketsForFrame(gop.representativeFrameNo);
+    uint64_t packetFrameId = packetIds.isEmpty() ? gop.representativeFrameNo : packetIds.first();
     PacketSummary packet = m_packetManager->getById(packetFrameId);
     if (packet.frameNumber == 0) {
         packet.frameNumber = packetFrameId;
-        packet.videoFrameNo = representativeFrameNo;
-        packet.timestamp = startTimestampMs / 1000.0;
-        packet.healthStatus = static_cast<PacketSummary::Health>(health);
-        packet.info = QString("GOP %1 summary").arg(representativeFrameNo);
+        packet.videoFrameNo = gop.representativeFrameNo;
+        packet.timestamp = gop.startTimestampMs / 1000.0;
+        packet.healthStatus = gop.health;
+        packet.info = QString("GOP %1 summary").arg(gop.gopIndex);
     }
 
     s_lastSelectedFrameForInfo = packet.frameNumber;
@@ -382,16 +386,16 @@ void RTSPAnalysisPage::onGopSelected(uint64_t representativeFrameNo,
     m_packetDetailPresenter->showOrRequestDetail(packet.frameNumber, backendFrameId, &packet);
 
     if (m_gopSummaryLabel) {
-        const QString healthLabel = health == PacketSummary::CRITICAL ? "FAIL"
-            : (health == PacketSummary::DAMAGED ? "WARN" : "OK");
-        m_gopSummaryLabel->setText(QString("%1  |  frame %2  |  %3 ms  |  %4 ms  |  %5 frames  |  loss %6  |  invalid %7")
+        const QString healthLabel = gop.health == PacketSummary::CRITICAL ? "FAIL"
+            : (gop.health == PacketSummary::DAMAGED ? "WARN" : "OK");
+        m_gopSummaryLabel->setText(QString("%1  |  GOP %2  |  frame %3  |  %4 ms  |  %5 frames  |  loss %6  |  invalid %7")
             .arg(healthLabel)
-            .arg(representativeFrameNo)
-            .arg(startTimestampMs)
-            .arg(durationMs)
-            .arg(frameCount)
-            .arg(lossCount)
-            .arg(invalidCount));
+            .arg(gop.gopIndex)
+            .arg(gop.representativeFrameNo)
+            .arg(gop.durationMs)
+            .arg(gop.frameCount)
+            .arg(gop.lossCount)
+            .arg(gop.invalidCount));
     }
 }
 
@@ -406,125 +410,14 @@ void RTSPAnalysisPage::onGopViewModeChanged(bool groupView)
         }
     }
     if (m_gopBarWidget) {
-        m_gopBarWidget->setMinimumHeight(groupView ? 180 : 120);
+        m_gopBarWidget->setMinimumHeight(180);
         m_gopBarWidget->updateGeometry();
     }
     if (m_gopSummaryLabel) {
         m_gopSummaryLabel->setText(groupView
-            ? "Mode: 按 GOP. Click a GOP band for detail. Drag horizontally to browse older/newer GOPs."
+            ? "Mode: 按 GOP. Click a GOP card for detail. Drag or wheel horizontally to inspect history."
             : "Mode: 按帧展开. Wheel to zoom, drag to pan frame timeline.");
     }
-}
-
-void RTSPAnalysisPage::updateProtocolPie()
-{
-    if (!m_protocolPieWidget) {
-        return;
-    }
-    m_protocolPieWidget->setData(buildProtocolDistribution(2000));
-}
-
-QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
-                                                                  const QString& filterSrc,
-                                                                  const QString& filterDst,
-                                                                  const QString& filterProto) const
-{
-    QMap<QString, double> stats;
-    if (!m_expertModel) {
-        return stats;
-    }
-
-    const int rowCount = m_expertModel->rowCount();
-    if (rowCount <= 0) {
-        return stats;
-    }
-
-    const int window = qMax(1, maxWindow);
-    const int startRow = qMax(0, rowCount - window);
-    for (int row = startRow; row < rowCount; ++row) {
-        const PacketSummary pkt = m_expertModel->getPacket(row);
-        if (!filterSrc.trimmed().isEmpty()
-            && pkt.srcIp != filterSrc.trimmed()
-            && !pkt.srcIp.contains(filterSrc.trimmed(), Qt::CaseInsensitive)) {
-            continue;
-        }
-        if (!filterDst.trimmed().isEmpty()
-            && pkt.dstIp != filterDst.trimmed()
-            && !pkt.dstIp.contains(filterDst.trimmed(), Qt::CaseInsensitive)) {
-            continue;
-        }
-        if (!filterProto.trimmed().isEmpty()
-            && !pkt.protocol.contains(filterProto.trimmed(), Qt::CaseInsensitive)) {
-            continue;
-        }
-
-        const QString bucket = displayProtocolBucket(pkt);
-        stats[bucket] = stats.value(bucket, 0.0) + 1.0;
-    }
-
-    if (stats.isEmpty()) {
-        return stats;
-    }
-
-    // Keep the pie stable and readable even when a bucket is currently absent.
-    const QStringList knownBuckets = {
-        "RTP", "RTSP", "RTCP", "SDP", "HTTP", "TCP", "UDP", "SSDP", "MDNS", "OTHER"
-    };
-    for (const QString& bucket : knownBuckets) {
-        if (!stats.contains(bucket)) {
-            stats[bucket] = 0.0;
-        }
-    }
-
-    return stats;
-}
-
-void RTSPAnalysisPage::initializeLogTailer()
-{
-    QFile initFile("D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/build/Debug/rtsp_analyzer_debug.log");
-    if (initFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        m_logFilePos = initFile.size();
-        initFile.close();
-    }
-
-    if (m_logFileTailer) {
-        connect(m_logFileTailer, &QTimer::timeout, this, &RTSPAnalysisPage::onLogFileTailTimeout);
-        m_logFileTailer->start(500);
-    }
-}
-
-void RTSPAnalysisPage::onLogFileTailTimeout()
-{
-    QFile file("D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/build/Debug/rtsp_analyzer_debug.log");
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return;
-    }
-
-    file.seek(m_logFilePos);
-    QTextStream in(&file);
-    QString newContent;
-    while (!in.atEnd()) {
-        QString line = in.readLine();
-        if (line.contains("[ProbeClient] RECV FrameHeader")) {
-            continue;
-        }
-        line.remove(QRegularExpression(R"(^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ - )"));
-        newContent += line + '\n';
-    }
-    m_logFilePos = file.pos();
-    file.close();
-
-    if (newContent.isEmpty() || !m_backendLogView) {
-        return;
-    }
-
-    if (m_backendLogView->document()->blockCount() > 2000) {
-        QTextCursor cursor(m_backendLogView->document());
-        cursor.movePosition(QTextCursor::Start);
-        cursor.movePosition(QTextCursor::Down, QTextCursor::KeepAnchor, 500);
-        cursor.removeSelectedText();
-    }
-    m_backendLogView->append(newContent.trimmed());
 }
 
 void RTSPAnalysisPage::updateTabVisibility()

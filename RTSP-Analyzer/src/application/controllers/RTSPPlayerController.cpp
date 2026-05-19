@@ -1068,16 +1068,6 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                               << std::endl;
                 }
                 if (m_impl->videoFrameCallback) {
-                    const auto now = std::chrono::steady_clock::now();
-                    if (m_impl->lastFrameDeliveryTime.time_since_epoch().count() != 0) {
-                        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                            now - m_impl->lastFrameDeliveryTime).count();
-                        if (elapsedMs < m_impl->targetRenderIntervalMs) {
-                            av_frame_unref(frame);
-                            continue;
-                        }
-                    }
-
                     const int srcWidth = frame->width > 0 ? frame->width : m_impl->codecCtx->width;
                     const int srcHeight = frame->height > 0 ? frame->height : m_impl->codecCtx->height;
                     const AVPixelFormat srcFormat = static_cast<AVPixelFormat>(frame->format);
@@ -1126,7 +1116,7 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
 
                         sws_scale(m_impl->swsCtx, frame->data, frame->linesize, 0, srcHeight, dstData, dstLinesize);
 
-                        m_impl->lastFrameDeliveryTime = now;
+                        m_impl->lastFrameDeliveryTime = std::chrono::steady_clock::now();
                         m_impl->videoFrameCallback(m_impl->channelId, reinterpret_cast<const char*>(m_impl->rgbBuffer), rgbSize,
                             srcWidth, srcHeight, frame->pts, false,
                             (frame->flags & AV_FRAME_FLAG_KEY) != 0, frame->pict_type, packet->size);

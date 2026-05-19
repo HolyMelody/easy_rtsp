@@ -133,7 +133,16 @@ Forward path:
 - For GOP band view labels, use a sequential GOP index for the visual title and keep the representative frame number as secondary metadata.
 - Keep `video_frame_no` as the monotonic frame identity for packet/health lookup and use a separate `gop_index` for GOP band grouping; do not reuse one field for both purposes.
 - GOP band grouping should prefer explicit `gop_index` when present and fall back to IDR boundaries for older or partial histories.
+- GOP overview widgets should consume page-owned GOP summary items; do not rebuild GOP summaries from raw NALU history inside paint code.
 - Tab-local view overlays should remain separate from shared diagnostics; the AI consumer should treat `context_layers.shared` as authoritative and `context_layers.views` as secondary.
+- Frame-expand mode must stay frame-first: preserve the legacy `I/P/B/SPS/PPS/VPS/SEI` labels and health ribbon, and do not surface GOP titles in the fallback path.
+- GOP-expand mode should read as a continuous horizontal pipeline of consecutive GOP cards, with per-GOP stats and horizontal scrolling as the primary interaction.
+- GOP pipeline scrolling should be visually smoothed, so the stream feels continuous instead of snapping between card positions.
+- GOP cards should not expose raw `start -> end` frame notation in the label strip; use a stage label such as `LIVE` / `DONE` and a representative frame reference instead.
+- Pre-IDR lead-in frames should stay outside the GOP counter until the first IDR establishes the first real GOP segment.
+- Zooming a GOP stream should preserve the current view anchor and clamp to the content bounds so cards never disappear off the track.
+- Deep Diagnosis data should be fed by both live-batch and offline-complete TShark outputs so the packet table cannot stall on one signal path only.
+- Diagnostic frame ingestion must not be throttled by the render loop; UI repaint can downsample, but GOP detection and keyframe classification must see every decoded frame.
 
 ## Read Next
 - [LESSONS_LEARNED](/D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/docs_cowokr/changelog/05-LESSONS_LEARNED.md)

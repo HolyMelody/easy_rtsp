@@ -146,13 +146,7 @@ private slots:
                                                     const QString& filterSrc = QString(),
                                                     const QString& filterDst = QString(),
                                                     const QString& filterProto = QString()) const;
-    void onGopSelected(uint64_t representativeFrameNo,
-                       qint64 startTimestampMs,
-                       qint64 durationMs,
-                       int frameCount,
-                       int invalidCount,
-                       int lossCount,
-                       int health);
+    void onGopSelected(const nccs::GopSummaryItem& gop);
     void onGopViewModeChanged(bool groupView);
 
 private:
@@ -187,6 +181,7 @@ private:
     void updateLossLabels(const RTPStats& stats);
     void updateSequenceDiagram();
     void updateScores();
+    QVector<GopSummaryItem> buildGopSummaryItems() const;
     void setDeductions(const QMap<QString, QString>& activeDeductions);
     void copyDeductionsToClipboard();
     void exportDashboardMarkdown();
@@ -346,6 +341,7 @@ private:
     QLabel* m_lossDetailsLabel = nullptr;
     QLabel* m_gopStatsLabel = nullptr;
     QPushButton* m_gopViewToggleBtn = nullptr;
+    QPushButton* m_gopFollowToggleBtn = nullptr;
     QLabel* m_gopSummaryLabel = nullptr;
     QLabel* m_probeConnectionStatus = nullptr;
     QLabel* m_probeSummaryLabel = nullptr;
@@ -417,8 +413,8 @@ private:
     // Data Storage
     QVector<NALUInfo> m_naluPendingQueue;
     QVector<NALUInfo> m_gopHistory;
-    uint64_t m_gopFrameSequence = 0;
-    uint64_t m_gopBandSequence = 0;
+    QVector<GopSummaryItem> m_gopSummaryItems;
+    uint64_t m_localGopIndex = 0;
     QVector<RTPStats> m_qosSamples;
     QSet<QString> m_historicalDeductionKeys;
     QMap<QString, QString> m_historicalDeductionDetails;

@@ -293,6 +293,26 @@ struct PacketSummary {
     TruthSource truthSource = NONE;
 };
 
+// GOP-level summary used by the GOP overview widget and AI context.
+struct GopSummaryItem {
+    uint64_t gopIndex = 0;
+    uint64_t representativeFrameNo = 0;
+    qint64 startTimestampMs = 0;
+    qint64 durationMs = 0;
+    int frameCount = 0;
+    int idrCount = 0;
+    int pCount = 0;
+    int bCount = 0;
+    int spsCount = 0;
+    int ppsCount = 0;
+    int vpsCount = 0;
+    int seiCount = 0;
+    int invalidCount = 0;
+    int lossCount = 0;
+    PacketSummary::Health health = PacketSummary::HEALTHY;
+    QString anomalyType; // Optional GOP-level anomaly tag.
+};
+
 inline QDataStream& operator<<(QDataStream& out, const PacketSummary& s) {
     out << s.frameNumber << s.timestamp << s.srcIp << s.dstIp << s.protocol << s.length << s.info
         << s.status << s.rtpSeq << s.videoFrameNo

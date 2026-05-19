@@ -4,7 +4,9 @@
 
 #include <QWidget>
 #include <QVector>
-#include "analysis/NALUParser.h"
+#include <QRectF>
+#include <QTimer>
+#include "analysis/RTSPDataModels.h"
 
 namespace nccs {
 
@@ -13,18 +15,14 @@ class GopBarWidget : public QWidget {
 public:
     explicit GopBarWidget(QWidget* parent = nullptr);
 
-    void updateData(const QVector<NALUInfo>& history);
+    void updateData(const QVector<NALUInfo>& history, const QVector<GopSummaryItem>& gops);
     void setGroupViewEnabled(bool enabled);
     bool groupViewEnabled() const { return m_useGroupView; }
+    void setFollowLiveEdge(bool enabled);
+    bool followLiveEdge() const { return m_followLiveEdge; }
 
 signals:
-    void gopSelected(uint64_t representativeFrameNo,
-                     qint64 startTimestampMs,
-                     qint64 durationMs,
-                     int frameCount,
-                     int invalidCount,
-                     int lossCount,
-                     int health);
+    void gopSelected(const nccs::GopSummaryItem& gop);
     void viewModeChanged(bool groupView);
 
 protected:
@@ -35,11 +33,23 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
 
 private:
+    void paintGopView(QPainter& painter);
+    void paintFrameView(QPainter& painter);
+    int gopIndexAtPos(const QPoint& pos) const;
+    void clampPanToContent();
+    void advancePanAnimation();
     QVector<NALUInfo> m_history;
+    QVector<GopSummaryItem> m_gops;
+    QVector<QRectF> m_gopCardRects;
     double m_zoomFactor = 1.0;
     double m_panOffsetPx = 0.0;
+    double m_displayPanOffsetPx = 0.0;
+    QTimer m_panAnimationTimer;
     bool m_dragging = false;
     bool m_useGroupView = false;
+    bool m_followLiveEdge = true;
+    bool m_pressOnGopCard = false;
+    int m_pressedGopIndex = -1;
     QPoint m_lastMousePos;
 };
 
