@@ -53,6 +53,17 @@ QString normalizeDisplayProtocol(const QString& protocol)
     return trimmed.isEmpty() ? QString("OTHER") : trimmed.toUpper();
 }
 
+QString displayProtocolBucket(const PacketSummary& packet)
+{
+    const QString proto = normalizeDisplayProtocol(packet.protocol);
+    if (proto == "RTSP" || proto == "RTCP" || proto == "SDP" || proto == "RTP"
+        || proto == "TCP" || proto == "UDP" || proto == "HTTP"
+        || proto == "SSDP" || proto == "MDNS") {
+        return proto;
+    }
+    return proto.isEmpty() ? QString("OTHER") : proto;
+}
+
 PacketSummary makeSummaryFromTSharkPacket(const TSharkPacket& packet, uint64_t uiFrameNumber)
 {
     PacketSummary summary;
@@ -161,6 +172,8 @@ void RTSPAnalysisPage::setupConnections()
 
     if (m_expertModel) {
         connect(m_expertModel, &ExpertTableModel::packetsUpdated, this, [this]() {
+            static quint64 s_packetsUpdatedCount = 0;
+            ++s_packetsUpdatedCount;
             if (!m_packetManager || !m_packetCountLabel) {
                 return;
             }
@@ -188,6 +201,24 @@ void RTSPAnalysisPage::setupConnections()
             if (m_lastStatTimer.elapsed() >= 1000) {
                 m_lastStatTimer.restart();
                 updateProtocolPie();
+            }
+
+            if (m_analysisTabs && m_packetTableView && m_analysisTabs->currentWidget() == m_deepDiagnosisWidget) {
+                m_expertModel->forceRefresh();
+                m_packetTableView->doItemsLayout();
+                m_packetTableView->viewport()->update();
+            }
+
+            if (s_packetsUpdatedCount <= 5 || (s_packetsUpdatedCount % 100) == 0) {
+                const QString currentTab = (m_analysisTabs && m_analysisTabs->currentWidget())
+                    ? m_analysisTabs->tabText(m_analysisTabs->currentIndex())
+                    : QString("<none>");
+                qDebug() << "[DeepDiagnosis][Model->View] updates=" << s_packetsUpdatedCount
+                         << "managerCount=" << (qulonglong)m_packetManager->count()
+                         << "rowCount=" << m_expertModel->rowCount()
+                         << "hideKeepAlive=" << (m_hideKeepAliveCheck && m_hideKeepAliveCheck->isChecked())
+                         << "frozen=" << (m_freezeBtn && m_freezeBtn->isChecked())
+                         << "tab=" << currentTab;
             }
         });
     }
@@ -277,6 +308,20 @@ void RTSPAnalysisPage::setupConnections()
                 this,
                 &RTSPAnalysisPage::onExpertRowChanged);
     }
+
+    if (m_gopBarWidget) {
+        connect(m_gopBarWidget, &GopBarWidget::gopSelected,
+                this, &RTSPAnalysisPage::onGopSelected);
+        connect(m_gopBarWidget, &GopBarWidget::viewModeChanged,
+                this, &RTSPAnalysisPage::onGopViewModeChanged);
+    }
+    if (m_gopViewToggleBtn && m_gopBarWidget) {
+        connect(m_gopViewToggleBtn, &QPushButton::toggled, this, [this](bool checked) {
+            if (m_gopBarWidget) {
+                m_gopBarWidget->setGroupViewEnabled(checked);
+            }
+        });
+    }
 }
 
 void RTSPAnalysisPage::onExpertRowChanged(const QModelIndex& current, const QModelIndex&)
@@ -294,6 +339,68 @@ void RTSPAnalysisPage::onExpertRowChanged(const QModelIndex& current, const QMod
     const uint64_t backendFrameId = m_uiFrameToBackendFrame.value(frameId, frameId);
     s_lastSelectedFrameForInfo = frameId;
     m_packetDetailPresenter->showOrRequestDetail(frameId, backendFrameId, &packet);
+}
+
+void RTSPAnalysisPage::onGopSelected(uint64_t representativeFrameNo,
+                                     qint64 startTimestampMs,
+                                     qint64 durationMs,
+                                     int frameCount,
+                                     int invalidCount,
+                                     int lossCount,
+                                     int health)
+{
+    if (!m_packetManager || !m_packetDetailPresenter || representativeFrameNo == 0) {
+        return;
+    }
+
+    const QList<uint64_t> packetIds = m_packetManager->getPacketsForFrame(representativeFrameNo);
+    uint64_t packetFrameId = packetIds.isEmpty() ? representativeFrameNo : packetIds.first();
+    PacketSummary packet = m_packetManager->getById(packetFrameId);
+    if (packet.frameNumber == 0) {
+        packet.frameNumber = packetFrameId;
+        packet.videoFrameNo = representativeFrameNo;
+        packet.timestamp = startTimestampMs / 1000.0;
+        packet.healthStatus = static_cast<PacketSummary::Health>(health);
+        packet.info = QString("GOP %1 summary").arg(representativeFrameNo);
+    }
+
+    s_lastSelectedFrameForInfo = packet.frameNumber;
+    const uint64_t backendFrameId = m_uiFrameToBackendFrame.value(packet.frameNumber, packet.frameNumber);
+    m_packetDetailPresenter->showOrRequestDetail(packet.frameNumber, backendFrameId, &packet);
+
+    if (m_gopSummaryLabel) {
+        const QString healthLabel = health == PacketSummary::CRITICAL ? "FAIL"
+            : (health == PacketSummary::DAMAGED ? "WARN" : "OK");
+        m_gopSummaryLabel->setText(QString("%1  |  frame %2  |  %3 ms  |  %4 ms  |  %5 frames  |  loss %6  |  invalid %7")
+            .arg(healthLabel)
+            .arg(representativeFrameNo)
+            .arg(startTimestampMs)
+            .arg(durationMs)
+            .arg(frameCount)
+            .arg(lossCount)
+            .arg(invalidCount));
+    }
+}
+
+void RTSPAnalysisPage::onGopViewModeChanged(bool groupView)
+{
+    if (m_gopViewToggleBtn) {
+        m_gopViewToggleBtn->setText(groupView ? "按 GOP" : "按帧展开");
+        if (m_gopViewToggleBtn->isChecked() != groupView) {
+            m_gopViewToggleBtn->blockSignals(true);
+            m_gopViewToggleBtn->setChecked(groupView);
+            m_gopViewToggleBtn->blockSignals(false);
+        }
+    }
+    if (m_gopBarWidget) {
+        m_gopBarWidget->setMinimumHeight(groupView ? 180 : 120);
+        m_gopBarWidget->updateGeometry();
+    }
+    if (m_gopSummaryLabel) {
+        m_gopSummaryLabel->setText(groupView
+            ? "Mode: 按 GOP. Click a GOP band for detail. Drag horizontally to browse older/newer GOPs."
+            : "Mode: 按帧展开. Wheel to zoom, drag to pan frame timeline.");
+    }
 }
 
 void RTSPAnalysisPage::updateProtocolPie()
@@ -321,12 +428,6 @@ QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
 
     const int window = qMax(1, maxWindow);
     const int startRow = qMax(0, rowCount - window);
-    int signalingCount = 0;
-    int sdpCount = 0;
-    int rtcpCount = 0;
-    int rtpRiskCount = 0;
-    int parameterSetCount = 0;
-    int otherCount = 0;
     for (int row = startRow; row < rowCount; ++row) {
         const PacketSummary pkt = m_expertModel->getPacket(row);
         if (!filterSrc.trimmed().isEmpty()
@@ -344,50 +445,24 @@ QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
             continue;
         }
 
-        const QString bucket = semanticProtocolBucket(pkt);
-        if (bucket == "RTSP") {
-            ++signalingCount;
-            continue;
-        }
-        if (bucket == "SDP") {
-            ++sdpCount;
-            continue;
-        }
-        if (bucket == "RTCP") {
-            ++rtcpCount;
-            continue;
-        }
-        if (bucket == "RTP") {
-            if (pkt.hasSeqGap || pkt.healthStatus != PacketSummary::HEALTHY || pkt.isKeyframe) {
-                ++rtpRiskCount;
-            }
-            continue;
-        }
-        if (bucket == "data") {
-            ++parameterSetCount;
-            continue;
-        }
-        ++otherCount;
+        const QString bucket = displayProtocolBucket(pkt);
+        stats[bucket] = stats.value(bucket, 0.0) + 1.0;
     }
 
-    if (m_signalingTable && m_signalingTable->rowCount() > 0) {
-        signalingCount = qMax(signalingCount, m_signalingTable->rowCount());
+    if (stats.isEmpty()) {
+        return stats;
     }
-    if (m_lastSdpInfo.mediaStreams.size() > 0) {
-        sdpCount = qMax(sdpCount, m_lastSdpInfo.mediaStreams.size());
-    }
-    for (const auto& nalu : m_gopHistory) {
-        if (nalu.type == NALUType::SPS || nalu.type == NALUType::PPS || nalu.type == NALUType::VPS) {
-            ++parameterSetCount;
+
+    // Keep the pie stable and readable even when a bucket is currently absent.
+    const QStringList knownBuckets = {
+        "RTP", "RTSP", "RTCP", "SDP", "HTTP", "TCP", "UDP", "SSDP", "MDNS", "OTHER"
+    };
+    for (const QString& bucket : knownBuckets) {
+        if (!stats.contains(bucket)) {
+            stats[bucket] = 0.0;
         }
     }
 
-    stats["RTSP"] = qMax(1, signalingCount);
-    stats["SDP"] = qMax(1, sdpCount);
-    stats["RTCP"] = qMax(1, rtcpCount);
-    stats["RTP"] = qMax(1, rtpRiskCount);
-    stats["data"] = qMax(1, parameterSetCount);
-    stats["Other"] = otherCount;
     return stats;
 }
 

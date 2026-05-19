@@ -220,3 +220,18 @@
 - Production Risk Decision: Medium
 - Reuse Instruction for Next Agent: if a layout rewrite is rejected, restore the previous mode as the default and make the new mode opt-in
 - Related Commit(s): pending
+
+---
+- Lesson ID: LL-20260519-002
+- Date: 2026-05-19
+- Task/Scope: tab coupling and deep-analysis data visibility
+- Symptom: different tabs appeared to interfere with each other, and deep analysis sometimes looked like it had no data
+- Root Cause: multiple tabs shared the same global diagnostic state, AI context snapshot, event timeline, packet cache, and GOP cache, so UI refreshes and context generation were tightly coupled across modules instead of isolated per view
+- Fix: surfaced the coupling issue explicitly, kept the bounded AI context as the single source of truth, and identified the need to decouple per-tab view state from shared diagnostic data
+- New Guardrail Added: tab-specific UI state should not be mixed with shared diagnostic caches; AI preview text must reflect all key bounded sections, including deep analysis
+- Verification Evidence (paths): RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Session.cpp; RTSP-Analyzer/src/ui/qt/AiAnalysisOrchestrator.cpp; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupDeep.cpp; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupViews.cpp
+- Agent Tool-Call Notes: the coupling problem is architectural, not just a label or button issue
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: split shared diagnostic caches from per-tab UI state, and keep AI context preview builders aligned with the full bounded context
+- Related Commit(s): pending

@@ -8,22 +8,24 @@
 
 namespace nccs {
 
-class RTSPAnalysisPage;
-
 class GopBarWidget : public QWidget {
     Q_OBJECT
 public:
-    explicit GopBarWidget(QWidget* parent = nullptr) : QWidget(parent) {
-        setBackgroundRole(QPalette::Base);
-        setAutoFillBackground(true);
-        setMouseTracking(true);
-        setFocusPolicy(Qt::StrongFocus);
-    }
-    
-    void updateData(const QVector<NALUInfo>& history) {
-        m_history = history;
-        update(); 
-    }
+    explicit GopBarWidget(QWidget* parent = nullptr);
+
+    void updateData(const QVector<NALUInfo>& history);
+    void setGroupViewEnabled(bool enabled);
+    bool groupViewEnabled() const { return m_useGroupView; }
+
+signals:
+    void gopSelected(uint64_t representativeFrameNo,
+                     qint64 startTimestampMs,
+                     qint64 durationMs,
+                     int frameCount,
+                     int invalidCount,
+                     int lossCount,
+                     int health);
+    void viewModeChanged(bool groupView);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -37,6 +39,7 @@ private:
     double m_zoomFactor = 1.0;
     double m_panOffsetPx = 0.0;
     bool m_dragging = false;
+    bool m_useGroupView = false;
     QPoint m_lastMousePos;
 };
 

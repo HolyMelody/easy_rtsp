@@ -2241,6 +2241,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
     const QJsonObject sdp = context.value("sdp_summary").toObject();
     const QJsonObject gop = context.value("gop_video_diagnostics").toObject();
     const QJsonObject packets = context.value("packet_protocol_layer_summary").toObject();
+    const QJsonObject deepAnalysis = context.value("deep_analysis_summary").toObject();
     const QJsonObject timeline = context.value("event_timeline").toObject();
     const QJsonArray evidenceSummary = context.value("evidence_summary").toArray();
 
@@ -2310,6 +2311,12 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
         .arg(packets.value("critical_packets").toInt())
         .arg(packets.value("damaged_packets").toInt())
         .arg(packets.value("seq_gap_packets").toInt());
+    if (!deepAnalysis.isEmpty()) {
+        lines << QString("- Deep analysis: %1 protocols discovered, packet label %2, total global %3")
+            .arg(deepAnalysis.value("discovered_protocols").toArray().size())
+            .arg(deepAnalysis.value("packet_window_label").toString("n/a"))
+            .arg(deepAnalysis.value("total_global_label").toString("n/a"));
+    }
     if (!assessment.isEmpty()) {
         const QJsonArray deductions = assessment.value("active_deductions").toArray();
         lines << QString("- Active deductions: %1").arg(deductions.size());

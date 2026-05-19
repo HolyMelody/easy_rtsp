@@ -381,6 +381,7 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     m_naluTimelineWidget = new QWidget(this);
     auto* layout = new QVBoxLayout(m_naluTimelineWidget);
     layout->setContentsMargins(10, 10, 10, 10);
+    layout->setSpacing(8);
 
     auto* titleRow = new QHBoxLayout();
     titleRow->addWidget(new QLabel("GOP Timeline", m_naluTimelineWidget));
@@ -390,17 +391,34 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     titleRow->addWidget(m_naluAutoScrollBtn);
     layout->addLayout(titleRow);
 
-    m_gopStatsLabel = new QLabel("GOP Status: Waiting for stream data", m_naluTimelineWidget);
-    m_gopStatsLabel->setStyleSheet("QLabel{background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;padding:8px;color:#0F172A;}");
-    m_gopHealthLabel = new QLabel("Stability: waiting", m_naluTimelineWidget);
-    m_gopPatternLabel = new QLabel("Pattern: waiting", m_naluTimelineWidget);
-    m_gopCountLabel = new QLabel("Frames: waiting", m_naluTimelineWidget);
-    m_gopIntervalLabel = new QLabel("IDR interval: waiting", m_naluTimelineWidget);
+    m_gopHealthLabel = new QLabel("Waiting for GOP metrics...", m_naluTimelineWidget);
+    m_gopPatternLabel = new QLabel("Pattern: waiting...", m_naluTimelineWidget);
+    m_gopCountLabel = new QLabel("Frame counters: waiting...", m_naluTimelineWidget);
+    m_gopIntervalLabel = new QLabel("IDR interval: waiting...", m_naluTimelineWidget);
     m_metadataLabel = new QLabel("Stream metadata: waiting...", m_naluTimelineWidget);
     m_naluComplianceLabel = new QLabel("NALU compliance: waiting...", m_naluTimelineWidget);
     m_lossDetailsLabel = new QLabel("Loss summary: waiting...", m_naluTimelineWidget);
 
-    layout->addWidget(m_gopStatsLabel);
+    auto* gopModeRow = new QHBoxLayout();
+    gopModeRow->setContentsMargins(0, 4, 0, 2);
+    gopModeRow->setSpacing(10);
+    m_gopViewToggleBtn = new QPushButton("GOP View", m_naluTimelineWidget);
+    m_gopViewToggleBtn->setCheckable(true);
+    m_gopViewToggleBtn->setChecked(false);
+    m_gopViewToggleBtn->setText("Frame Expand");
+    m_gopViewToggleBtn->setCursor(Qt::PointingHandCursor);
+    m_gopViewToggleBtn->setStyleSheet(
+        "QPushButton{background:#EFF6FF;color:#0F6CBD;border:1px solid #BFDBFE;border-radius:14px;padding:6px 12px;font-weight:700;}"
+        "QPushButton:checked{background:#DBEAFE;color:#0B5CAD;border-color:#93C5FD;}"
+        "QPushButton:hover{background:#E0F2FE;}"
+    );
+    m_gopSummaryLabel = new QLabel("Mode: 按帧展开. Wheel to zoom, drag to pan frame timeline.", m_naluTimelineWidget);
+    m_gopSummaryLabel->setWordWrap(true);
+    m_gopSummaryLabel->setMinimumHeight(34);
+    m_gopSummaryLabel->setStyleSheet("color:#64748B;font-size:12px;");
+    gopModeRow->addWidget(m_gopViewToggleBtn, 0, Qt::AlignLeft);
+    gopModeRow->addWidget(m_gopSummaryLabel, 1, Qt::AlignVCenter);
+
     layout->addWidget(m_gopHealthLabel);
     layout->addWidget(m_gopPatternLabel);
     layout->addWidget(m_gopCountLabel);
@@ -408,9 +426,10 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     layout->addWidget(m_metadataLabel);
     layout->addWidget(m_naluComplianceLabel);
     layout->addWidget(m_lossDetailsLabel);
+    layout->addLayout(gopModeRow);
 
     m_gopBarWidget = new GopBarWidget(m_naluTimelineWidget);
-    m_gopBarWidget->setMinimumHeight(90);
+    m_gopBarWidget->setMinimumHeight(120);
     layout->addWidget(m_gopBarWidget);
 
     m_naluTable = new QTableWidget(m_naluTimelineWidget);
