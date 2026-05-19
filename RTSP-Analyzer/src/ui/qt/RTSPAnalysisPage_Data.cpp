@@ -961,6 +961,14 @@ void RTSPAnalysisPage::updateScores()
     nccs::applyAssessmentSnapshot(ctx, snapshot);
 }
 
+void RTSPAnalysisPage::updateExpertTableSmartInfo(uint64_t frameNumber, const QString& summary)
+{
+    if (!m_expertModel) {
+        return;
+    }
+    m_expertModel->setSmartInfo(frameNumber, summary);
+}
+
 void RTSPAnalysisPage::onNaluAutoScrollToggled()
 {
     m_naluAutoScroll = !m_naluAutoScroll;

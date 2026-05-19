@@ -141,8 +141,13 @@ Forward path:
 - GOP cards should not expose raw `start -> end` frame notation in the label strip; use a stage label such as `LIVE` / `DONE` and a representative frame reference instead.
 - Pre-IDR lead-in frames should stay outside the GOP counter until the first IDR establishes the first real GOP segment.
 - Zooming a GOP stream should preserve the current view anchor and clamp to the content bounds so cards never disappear off the track.
+- GOP follow mode should be driven by the widget's actual interaction state; any manual pan, wheel pan, or zoom interaction must clear live-edge follow so historical GOP cards can remain parked.
 - Deep Diagnosis data should be fed by both live-batch and offline-complete TShark outputs so the packet table cannot stall on one signal path only.
+- Deep Diagnosis packet data must enter the packet manager through one shared ingestion path for both single-packet and batch packet signals, then refresh the expert model after ingestion.
+- Deep Diagnosis tab visibility must not change the packet ingestion cadence; hiding the tab should never reduce TShark flush frequency to zero.
 - Diagnostic frame ingestion must not be throttled by the render loop; UI repaint can downsample, but GOP detection and keyframe classification must see every decoded frame.
+- Frame-expand mode should allow a higher zoom ceiling for inspection, and IDR frames should receive stronger visual emphasis than dependent frames when zoomed in.
+- Frame-expand mode should keep the frame number tag separate from the bottom health ribbon so the `#frame` marker never overlaps the `OK` / loss status text.
 
 ## Read Next
 - [LESSONS_LEARNED](/D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/docs_cowokr/changelog/05-LESSONS_LEARNED.md)

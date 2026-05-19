@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <QAbstractTableModel>
+#include <QMap>
 #include <QVector>
 #include <QTimer>
 #include <QColor>
@@ -68,6 +69,9 @@ public:
     // Add debug helper
     int managerCount() const { return m_manager ? static_cast<int>(m_manager->count()) : -1; }
 
+    void setSmartInfo(uint64_t frameNumber, const QString& summary);
+    void clearSmartInfoCache();
+
 signals:
     void packetsUpdated();
     void forceRefreshSignal(); // 鏀瑰悕涓轰俊鍙峰悕锛岄伩鍏嶅啿绐?
@@ -99,6 +103,8 @@ private:
     QString m_filterProto;
     QVector<int> m_filteredIndices; // Indices into manager that match filter
     bool m_isFiltering = false;
+
+    QMap<uint64_t, QString> m_smartInfoCache;
 };
 
 } // namespace nccs

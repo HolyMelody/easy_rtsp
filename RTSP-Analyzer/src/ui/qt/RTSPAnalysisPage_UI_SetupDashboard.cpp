@@ -134,9 +134,8 @@ void RTSPAnalysisPage::setupDashboardPage()
     auto onCheckToggled = [this](bool) {
         updateTabVisibility();
         if (m_tshark) {
-            m_tshark->setBatchInterval(m_enableExpertCheck && m_enableExpertCheck->isChecked()
-                ? m_targetBatchInterval
-                : 0);
+            // Keep packet ingestion cadence independent from tab visibility.
+            m_tshark->setBatchInterval(m_targetBatchInterval);
         }
     };
     connect(m_enableSignalingCheck, &QCheckBox::toggled, this, onCheckToggled);

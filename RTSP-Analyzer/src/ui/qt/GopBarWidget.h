@@ -24,6 +24,7 @@ public:
 signals:
     void gopSelected(const nccs::GopSummaryItem& gop);
     void viewModeChanged(bool groupView);
+    void followLiveEdgeChanged(bool enabled);
 
 protected:
     void paintEvent(QPaintEvent* event) override;

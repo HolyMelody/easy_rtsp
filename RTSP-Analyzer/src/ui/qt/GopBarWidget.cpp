@@ -20,7 +20,9 @@ constexpr double kMinCardWidth = 220.0;
 constexpr double kMaxCardWidth = 340.0;
 constexpr double kMinCardStep = 200.0;
 constexpr double kMinZoom = 0.65;
-constexpr double kMaxZoom = 3.0;
+constexpr double kMaxZoom = 6.0;
+constexpr double kFrameLabelZoomThreshold = 2.2;
+constexpr double kFrameIEmphasisZoomThreshold = 1.7;
 
 QColor frameColor(const NALUInfo& nalu)
 {
@@ -314,10 +316,13 @@ void GopBarWidget::updateData(const QVector<NALUInfo>& history, const QVector<Go
         if (m_followLiveEdge) {
             m_panOffsetPx = targetPan;
             m_displayPanOffsetPx = targetPan;
+            m_panAnimationTimer.start();
         } else {
             clampPanToContent();
+            if (!m_dragging) {
+                m_panAnimationTimer.stop();
+            }
         }
-        m_panAnimationTimer.start();
     } else {
         m_panAnimationTimer.stop();
     }
@@ -352,11 +357,15 @@ void GopBarWidget::setFollowLiveEdge(bool enabled)
         return;
     }
     m_followLiveEdge = enabled;
+    if (!m_followLiveEdge) {
+        m_panAnimationTimer.stop();
+    }
     if (m_followLiveEdge && m_useGroupView) {
         clampPanToContent();
         m_displayPanOffsetPx = m_panOffsetPx;
         m_panAnimationTimer.start();
     }
+    emit followLiveEdgeChanged(m_followLiveEdge);
     update();
 }
 
@@ -591,15 +600,24 @@ void GopBarWidget::paintFrameView(QPainter& painter)
 
         if (drawWidth > 20) {
             painter.setPen(Qt::white);
-            painter.setFont(QFont("Segoe UI", 8, QFont::Bold));
+            const int labelWeight = (nalu.type == NALUType::IDR && m_zoomFactor >= kFrameIEmphasisZoomThreshold)
+                ? QFont::Black
+                : QFont::Bold;
+            painter.setFont(QFont("Segoe UI", nalu.type == NALUType::IDR ? 9 : 8, labelWeight));
             painter.drawText(barRect, Qt::AlignCenter, frameLabel(nalu));
         }
 
-        if (drawWidth > 42) {
-            painter.setPen(QColor("#334155"));
-            painter.setFont(QFont("Segoe UI", 7, QFont::Bold));
-            painter.drawText(ribbonRect.adjusted(4, 0, -4, 0), Qt::AlignCenter,
+        if (drawWidth > 42 || (nalu.type == NALUType::IDR && m_zoomFactor >= kFrameLabelZoomThreshold)) {
+            painter.setPen(nalu.type == NALUType::IDR ? QColor("#7F1D1D") : QColor("#334155"));
+            painter.setFont(QFont("Segoe UI", nalu.type == NALUType::IDR ? 8 : 7, QFont::Bold));
+            painter.drawText(barRect.adjusted(6, 2, -6, -4), Qt::AlignTop | Qt::AlignRight,
                              QString("#%1").arg(nalu.videoFrameNo));
+        }
+
+        if (nalu.type == NALUType::IDR && drawWidth > 30) {
+            painter.setPen(QColor("#FFFFFF"));
+            painter.setFont(QFont("Segoe UI", 7, QFont::DemiBold));
+            painter.drawText(barRect.adjusted(0, 2, 0, -2), Qt::AlignTop | Qt::AlignHCenter, "IDR");
         }
     }
 }
@@ -642,13 +660,14 @@ void GopBarWidget::wheelEvent(QWheelEvent* event)
     const double cursorContentX = cursorPos.x() - contentLeft;
     if (m_useGroupView && (event->angleDelta().x() != 0 || (event->modifiers() & Qt::ShiftModifier))) {
         m_followLiveEdge = false;
+        m_panAnimationTimer.stop();
+        emit followLiveEdgeChanged(false);
         const double deltaPx = (event->angleDelta().x() != 0)
             ? -event->angleDelta().x()
             : -event->angleDelta().y();
         m_panOffsetPx += deltaPx * 0.8;
         clampPanToContent();
         m_displayPanOffsetPx = m_panOffsetPx;
-        m_panAnimationTimer.start();
         update();
         event->accept();
         return;
@@ -664,11 +683,12 @@ void GopBarWidget::wheelEvent(QWheelEvent* event)
 
     if (m_useGroupView) {
         m_followLiveEdge = false;
+        m_panAnimationTimer.stop();
+        emit followLiveEdgeChanged(false);
         const double streamPoint = (cursorContentX + m_panOffsetPx) / qMax(0.01, oldZoom);
         m_panOffsetPx = streamPoint * m_zoomFactor - cursorContentX;
         clampPanToContent();
         m_displayPanOffsetPx = m_panOffsetPx;
-        m_panAnimationTimer.start();
     }
     update();
 }
@@ -713,6 +733,8 @@ void GopBarWidget::mouseMoveEvent(QMouseEvent* event)
             m_pressOnGopCard = false;
             m_pressedGopIndex = -1;
             m_followLiveEdge = false;
+            m_panAnimationTimer.stop();
+            emit followLiveEdgeChanged(false);
         }
     }
 

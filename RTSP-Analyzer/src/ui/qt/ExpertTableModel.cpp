@@ -6,7 +6,6 @@
 #include <QMap>
 
 namespace nccs {
-extern QMap<uint64_t, QString> s_smartInfoCache;
 
 ExpertTableModel::ExpertTableModel(QObject* parent)
     : QAbstractTableModel(parent)
@@ -171,8 +170,8 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
                 }
 
                 // 1. 浼樺厛鏄剧ず璇︽儏瑙ｆ瀽缂撳瓨
-                if (s_smartInfoCache.contains(pkt.frameNumber)) {
-                    return prefix + s_smartInfoCache[pkt.frameNumber];
+                if (m_smartInfoCache.contains(pkt.frameNumber)) {
+                    return prefix + m_smartInfoCache[pkt.frameNumber];
                 }
                 
     // 2. 濡傛灉娌℃湁璇︽儏 Cache锛屾牴鎹崗璁拰闀垮害杩涜鈥滀汉璇濃€濊嚜鎺ㄥ
@@ -259,6 +258,19 @@ void ExpertTableModel::updateRow(uint64_t frameNumber)
 {
     emit layoutAboutToBeChanged();
     emit layoutChanged();
+}
+
+void ExpertTableModel::setSmartInfo(uint64_t frameNumber, const QString& summary)
+{
+    if (frameNumber == 0) {
+        return;
+    }
+    m_smartInfoCache.insert(frameNumber, summary);
+}
+
+void ExpertTableModel::clearSmartInfoCache()
+{
+    m_smartInfoCache.clear();
 }
 
 void ExpertTableModel::setFrozen(bool frozen)

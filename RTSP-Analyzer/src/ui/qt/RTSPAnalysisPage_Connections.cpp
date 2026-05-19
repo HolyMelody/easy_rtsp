@@ -224,22 +224,6 @@ void RTSPAnalysisPage::setupConnections()
     }
 
     if (m_tshark) {
-        connect(m_tshark, &TSharkProcess::errorOccurred, this, [this](const QString& error) {
-            if (shouldSuppressRuntimeDialog(this)) {
-                return;
-            }
-            ModernMessageDialog::showError(this, "TShark Error", error);
-        });
-
-        connect(m_tshark, &TSharkProcess::packetReceived, this, [this](const TSharkPacket& packet) {
-            if (!m_packetDetailPresenter) {
-                return;
-            }
-            m_packetDetailPresenter->cacheFromLocalCaptureBackendId(
-                static_cast<uint64_t>(qMax(0, packet.frameNumber)),
-                packet.rawDetails);
-        });
-
         auto ingestTsharkPackets = [this](const QVector<TSharkPacket>& packets) {
             if (!m_packetManager) {
                 return;
@@ -288,6 +272,9 @@ void RTSPAnalysisPage::setupConnections()
                     onNaluCaptured(nalu);
                 }
 
+                if (m_expertModel && !summary.info.isEmpty()) {
+                    m_expertModel->setSmartInfo(summary.frameNumber, summary.info);
+                }
                 m_packetManager->addPacket(summary);
                 m_discoveredProtocols.insert(summary.protocol);
                 if (summary.truthSource == PacketSummary::TSHARK) {
@@ -299,8 +286,27 @@ void RTSPAnalysisPage::setupConnections()
             }
         };
 
+        connect(m_tshark, &TSharkProcess::errorOccurred, this, [this](const QString& error) {
+            if (shouldSuppressRuntimeDialog(this)) {
+                return;
+            }
+            ModernMessageDialog::showError(this, "TShark Error", error);
+        });
+
+        connect(m_tshark, &TSharkProcess::packetReceived, this, [this](const TSharkPacket& packet) {
+            if (!m_packetDetailPresenter) {
+                return;
+            }
+            m_packetDetailPresenter->cacheFromLocalCaptureBackendId(
+                static_cast<uint64_t>(qMax(0, packet.frameNumber)),
+                packet.rawDetails);
+        });
+
         connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, ingestTsharkPackets);
         connect(m_tshark, &TSharkProcess::analysisFinished, this, ingestTsharkPackets);
+        connect(m_tshark, &TSharkProcess::packetReceived, this, [this, ingestTsharkPackets](const TSharkPacket& packet) {
+            ingestTsharkPackets(QVector<TSharkPacket>{packet});
+        });
     }
 
     if (m_probeReconnectTimer) {
@@ -330,6 +336,13 @@ void RTSPAnalysisPage::setupConnections()
                 this, &RTSPAnalysisPage::onGopSelected);
         connect(m_gopBarWidget, &GopBarWidget::viewModeChanged,
                 this, &RTSPAnalysisPage::onGopViewModeChanged);
+        connect(m_gopBarWidget, &GopBarWidget::followLiveEdgeChanged, this, [this](bool enabled) {
+            if (m_gopFollowToggleBtn && m_gopFollowToggleBtn->isChecked() != enabled) {
+                m_gopFollowToggleBtn->blockSignals(true);
+                m_gopFollowToggleBtn->setChecked(enabled);
+                m_gopFollowToggleBtn->blockSignals(false);
+            }
+        });
     }
     if (m_gopViewToggleBtn && m_gopBarWidget) {
         connect(m_gopViewToggleBtn, &QPushButton::toggled, this, [this](bool checked) {
@@ -360,7 +373,7 @@ void RTSPAnalysisPage::onExpertRowChanged(const QModelIndex& current, const QMod
     }
 
     const uint64_t backendFrameId = m_uiFrameToBackendFrame.value(frameId, frameId);
-    s_lastSelectedFrameForInfo = frameId;
+    m_lastSelectedFrameForInfo = frameId;
     m_packetDetailPresenter->showOrRequestDetail(frameId, backendFrameId, &packet);
 }
 
@@ -381,7 +394,7 @@ void RTSPAnalysisPage::onGopSelected(const GopSummaryItem& gop)
         packet.info = QString("GOP %1 summary").arg(gop.gopIndex);
     }
 
-    s_lastSelectedFrameForInfo = packet.frameNumber;
+    m_lastSelectedFrameForInfo = packet.frameNumber;
     const uint64_t backendFrameId = m_uiFrameToBackendFrame.value(packet.frameNumber, packet.frameNumber);
     m_packetDetailPresenter->showOrRequestDetail(packet.frameNumber, backendFrameId, &packet);
 

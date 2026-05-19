@@ -8,9 +8,6 @@
 
 namespace nccs {
 
-uint64_t s_lastSelectedFrameForInfo = 0;
-QMap<uint64_t, QString> s_smartInfoCache;
-
 void RTSPAnalysisPage::startWithUrl(const QString& url)
 {
     if (m_urlInput) {

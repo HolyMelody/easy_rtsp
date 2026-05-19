@@ -75,9 +75,6 @@ class PacketIndexManager;
 class RTSPAnalyzerThread;
 class TSharkProcess;
 
-// Shared across UI units: last selected frame id for detailed info view
-extern uint64_t s_lastSelectedFrameForInfo;
-
 class RTSPAnalysisPage : public QWidget
 {
     Q_OBJECT
@@ -174,6 +171,7 @@ private:
     void updateTabVisibility();
     void refreshTabScopedViews(QWidget* tabWidget, bool force = false);
     void refreshAiContextPreviewForActiveTab(bool force = false);
+    void updateExpertTableSmartInfo(uint64_t frameNumber, const QString& summary);
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);
     void updateLiveFingerprint(const SDPInfo& sdpInfo);
@@ -258,6 +256,7 @@ private:
     bool m_useBackendTruth = false;
     bool m_shouldBeConnected = false;
     bool m_isShuttingDown = false;
+    uint64_t m_lastSelectedFrameForInfo = 0;
     bool m_naluAutoScroll = true;
     qint64 m_sessionStartTimeMs = 0;
     qint64 m_lastBackendDataTime = 0;
