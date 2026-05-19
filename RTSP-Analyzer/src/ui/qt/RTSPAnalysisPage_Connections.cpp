@@ -231,10 +231,11 @@ void RTSPAnalysisPage::setupConnections()
             for (const auto& packet : packets) {
                 const uint64_t uiFrameNumber = m_packetManager->getNextSequence();
                 PacketSummary summary = makeSummaryFromTSharkPacket(packet, uiFrameNumber);
-                m_uiFrameToBackendFrame[uiFrameNumber] = uiFrameNumber;
                 if (packet.frameNumber > 0) {
-                    m_uiFrameToBackendFrame[uiFrameNumber] = static_cast<uint64_t>(packet.frameNumber);
                     if (m_packetDetailPresenter) {
+                        m_packetDetailPresenter->rememberUiBackendFrame(
+                            uiFrameNumber,
+                            static_cast<uint64_t>(packet.frameNumber));
                         m_packetDetailPresenter->cacheFromLocalCaptureBackendId(
                             static_cast<uint64_t>(packet.frameNumber),
                             packet.rawDetails);
@@ -293,18 +294,12 @@ void RTSPAnalysisPage::setupConnections()
             ModernMessageDialog::showError(this, "TShark Error", error);
         });
 
-        connect(m_tshark, &TSharkProcess::packetReceived, this, [this](const TSharkPacket& packet) {
-            if (!m_packetDetailPresenter) {
-                return;
-            }
-            m_packetDetailPresenter->cacheFromLocalCaptureBackendId(
-                static_cast<uint64_t>(qMax(0, packet.frameNumber)),
-                packet.rawDetails);
-        });
-
         connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, ingestTsharkPackets);
         connect(m_tshark, &TSharkProcess::analysisFinished, this, ingestTsharkPackets);
         connect(m_tshark, &TSharkProcess::packetReceived, this, [this, ingestTsharkPackets](const TSharkPacket& packet) {
+            if (m_isShuttingDown) {
+                return;
+            }
             ingestTsharkPackets(QVector<TSharkPacket>{packet});
         });
     }
@@ -372,8 +367,7 @@ void RTSPAnalysisPage::onExpertRowChanged(const QModelIndex& current, const QMod
         return;
     }
 
-    const uint64_t backendFrameId = m_uiFrameToBackendFrame.value(frameId, frameId);
-    m_lastSelectedFrameForInfo = frameId;
+    const uint64_t backendFrameId = m_packetDetailPresenter->backendFrameForUi(frameId);
     m_packetDetailPresenter->showOrRequestDetail(frameId, backendFrameId, &packet);
 }
 
@@ -394,8 +388,7 @@ void RTSPAnalysisPage::onGopSelected(const GopSummaryItem& gop)
         packet.info = QString("GOP %1 summary").arg(gop.gopIndex);
     }
 
-    m_lastSelectedFrameForInfo = packet.frameNumber;
-    const uint64_t backendFrameId = m_uiFrameToBackendFrame.value(packet.frameNumber, packet.frameNumber);
+    const uint64_t backendFrameId = m_packetDetailPresenter->backendFrameForUi(packet.frameNumber);
     m_packetDetailPresenter->showOrRequestDetail(packet.frameNumber, backendFrameId, &packet);
 
     if (m_gopSummaryLabel) {

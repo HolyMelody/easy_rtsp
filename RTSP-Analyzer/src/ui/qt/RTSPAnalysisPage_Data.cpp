@@ -140,6 +140,7 @@ void RTSPAnalysisPage::updateLiveFingerprint(const SDPInfo& sdpInfo)
 
     QString matchedRef;
     QString refFp;
+    QString refId;
     for (const auto& media : sdpInfo.mediaStreams) {
         QString b64;
         if (!media.spropParameterSets.isEmpty()) {
@@ -151,7 +152,7 @@ void RTSPAnalysisPage::updateLiveFingerprint(const SDPInfo& sdpInfo)
         const QByteArray decoded = QByteArray::fromBase64(b64.toUtf8());
         if (decoded.isEmpty()) continue;
         refFp = shortHash(decoded);
-        const QString refId = media.controlUrl.isEmpty()
+        refId = media.controlUrl.isEmpty()
             ? QString("%1/pt%2").arg(media.mediaType, QString::number(media.payloadType))
             : media.controlUrl;
         if (!liveFp.isEmpty() && liveFp == refFp) {
@@ -175,6 +176,9 @@ void RTSPAnalysisPage::updateLiveFingerprint(const SDPInfo& sdpInfo)
     lines << QString("Live Fingerprint: %1").arg(liveFp.isEmpty() ? "waiting" : liveFp);
     lines << QString("Live Summary: %1").arg(liveSummary);
     lines << QString("SDP Match: %1").arg(matchedRef.isEmpty() ? "no exact match yet" : matchedRef);
+    if (liveFp.isEmpty() && !refFp.isEmpty()) {
+        lines << QString("SDP Reference: %1 (%2)").arg(refFp, refId);
+    }
     m_liveFingerprintText->setPlainText(lines.join('\n'));
     markAiContextDirty();
 }
@@ -961,14 +965,6 @@ void RTSPAnalysisPage::updateScores()
     nccs::applyAssessmentSnapshot(ctx, snapshot);
 }
 
-void RTSPAnalysisPage::updateExpertTableSmartInfo(uint64_t frameNumber, const QString& summary)
-{
-    if (!m_expertModel) {
-        return;
-    }
-    m_expertModel->setSmartInfo(frameNumber, summary);
-}
-
 void RTSPAnalysisPage::onNaluAutoScrollToggled()
 {
     m_naluAutoScroll = !m_naluAutoScroll;
@@ -1002,7 +998,7 @@ void RTSPAnalysisPage::refreshTabScopedViews(QWidget* tabWidget, bool force)
     if (m_analysisTabs) {
         const int index = m_analysisTabs->indexOf(tabWidget);
         if (index >= 0) {
-            m_aiContextLastTabName = m_analysisTabs->tabText(index);
+            m_aiState.contextLastTabName = m_analysisTabs->tabText(index);
         }
     }
 

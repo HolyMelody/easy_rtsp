@@ -446,9 +446,18 @@ void PacketDetailPresenter::setProbeClient(ProbeClient* probeClient)
 void PacketDetailPresenter::clear()
 {
     m_tsharkDetailCache.clear();
+    m_uiToBackendFrameMap.clear();
     m_lastRequestedDetailFrame = 0;
     m_lastRequestedUiFrame = 0;
     m_lastRequestedBackendFrame = 0;
+}
+
+void PacketDetailPresenter::rememberUiBackendFrame(uint64_t uiFrameNumber, uint64_t backendFrameNumber)
+{
+    if (uiFrameNumber == 0) {
+        return;
+    }
+    m_uiToBackendFrameMap.insert(uiFrameNumber, backendFrameNumber > 0 ? backendFrameNumber : uiFrameNumber);
 }
 
 void PacketDetailPresenter::cacheDetailObject(uint64_t frameNumber, const QJsonObject& detail)
@@ -530,6 +539,11 @@ void PacketDetailPresenter::handleProbePacketDetail(uint64_t frameNumber, const 
 bool PacketDetailPresenter::hasCachedDetail(uint64_t frameNumber) const
 {
     return m_tsharkDetailCache.contains(frameNumber);
+}
+
+uint64_t PacketDetailPresenter::backendFrameForUi(uint64_t uiFrameId) const
+{
+    return m_uiToBackendFrameMap.value(uiFrameId, uiFrameId);
 }
 
 void PacketDetailPresenter::showOrRequestDetail(uint64_t uiFrameId, uint64_t backendFrameId, const PacketSummary* summary)

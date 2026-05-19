@@ -96,6 +96,7 @@ Forward path:
 - RTSP signaling facts: method, status, latency, state transitions, keepalive, retry, timeout.
 - SDP facts: media type, codec, payload type, clock rate, control URL, fmtp fields, warnings.
 - Live bitstream facts: SPS/PPS/VPS fingerprint, change type, parsed resolution, profile, level, SDP match.
+- Live fingerprint UI may show an SDP reference fingerprint when no in-stream SPS/PPS/VPS has been captured yet; keep that label distinct from the live in-stream fingerprint.
 - Packet and transport facts: loss, disorder, sequence gaps, jitter, RTT, bitrate trend.
 - Playback and decoder symptoms: first frame delay, freeze, GOP/IDR anomalies, black screen hints.
 
@@ -144,6 +145,7 @@ Forward path:
 - GOP follow mode should be driven by the widget's actual interaction state; any manual pan, wheel pan, or zoom interaction must clear live-edge follow so historical GOP cards can remain parked.
 - Deep Diagnosis data should be fed by both live-batch and offline-complete TShark outputs so the packet table cannot stall on one signal path only.
 - Deep Diagnosis packet data must enter the packet manager through one shared ingestion path for both single-packet and batch packet signals, then refresh the expert model after ingestion.
+- Shutdown-safe async callbacks must stop feeding UI state once teardown begins; late deferred startup work should early-return during close.
 - Deep Diagnosis tab visibility must not change the packet ingestion cadence; hiding the tab should never reduce TShark flush frequency to zero.
 - Diagnostic frame ingestion must not be throttled by the render loop; UI repaint can downsample, but GOP detection and keyframe classification must see every decoded frame.
 - Frame-expand mode should allow a higher zoom ceiling for inspection, and IDR frames should receive stronger visual emphasis than dependent frames when zoomed in.

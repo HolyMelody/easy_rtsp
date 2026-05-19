@@ -415,7 +415,6 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
 
     m_signalingShadowLog.clear();
     m_anomalySnapshots.clear();
-    m_uiFrameToBackendFrame.clear();
     m_useBackendTruth = false;
     m_lastBackendDataTime = 0;
     m_lastRealPacketTimestamp = 0.0;
@@ -622,20 +621,20 @@ void RTSPAnalysisPage::onRtspHistoryClearRequested()
 
 void RTSPAnalysisPage::loadAiProviderConfigs()
 {
-    m_aiProviderConfigs = AiProviderSettingsStore::load();
+    m_aiState.providerConfigs = AiProviderSettingsStore::load();
     rebuildAiProviderSelector();
 }
 
 void RTSPAnalysisPage::saveAiProviderConfigs()
 {
-    AiProviderSettingsStore::save(m_aiProviderConfigs);
+    AiProviderSettingsStore::save(m_aiState.providerConfigs);
 }
 
 void RTSPAnalysisPage::loadAiChatHistory()
 {
     QSettings settings("NCCS", "RTSPAnalyzer");
     const QByteArray raw = settings.value("ai/chat_history_json").toByteArray();
-    m_aiChatMessages.clear();
+    m_aiState.chatMessages.clear();
     if (raw.isEmpty()) {
         return;
     }
@@ -659,14 +658,14 @@ void RTSPAnalysisPage::loadAiChatHistory()
         if (!metadata.isEmpty()) {
             message["metadata"] = metadata.toVariantMap();
         }
-        m_aiChatMessages.push_back(message);
+        m_aiState.chatMessages.push_back(message);
     }
 }
 
 void RTSPAnalysisPage::saveAiChatHistory() const
 {
     QJsonArray messages;
-    for (const QVariant& value : m_aiChatMessages) {
+    for (const QVariant& value : m_aiState.chatMessages) {
         const QVariantMap message = value.toMap();
         QJsonObject obj;
         obj["role"] = message.value("role").toString();
@@ -691,7 +690,7 @@ void RTSPAnalysisPage::appendAiChatMessage(const QString& role,
     if (content.trimmed().isEmpty()) {
         return;
     }
-    m_aiChatMessages.push_back(chatMessage(role, content, metadata));
+    m_aiState.chatMessages.push_back(chatMessage(role, content, metadata));
     renderAiChatHistory();
     if (persist) {
         saveAiChatHistory();
@@ -706,10 +705,10 @@ void RTSPAnalysisPage::renderAiChatHistory()
 
     QString html;
     html += "<html><body style='font-family:Segoe UI,Arial,sans-serif;background:#FFFFFF;margin:0;'>";
-    if (m_aiChatMessages.isEmpty()) {
+    if (m_aiState.chatMessages.isEmpty()) {
         html += "<div style='color:#6B7280;padding:18px;'>No chat history yet.</div>";
     } else {
-        for (const QVariant& value : m_aiChatMessages) {
+        for (const QVariant& value : m_aiState.chatMessages) {
             html += chatBubbleHtml(value.toMap());
         }
     }
@@ -727,7 +726,7 @@ void RTSPAnalysisPage::rebuildAiProviderSelector()
     }
     QSignalBlocker blocker(m_aiProviderCombo);
     m_aiProviderCombo->clear();
-    for (const QVariant& v : m_aiProviderConfigs) {
+    for (const QVariant& v : m_aiState.providerConfigs) {
         const QVariantMap cfg = v.toMap();
         m_aiProviderCombo->addItem(cfg.value("provider").toString());
     }
@@ -735,7 +734,7 @@ void RTSPAnalysisPage::rebuildAiProviderSelector()
         m_aiProviderCombo->setCurrentIndex(0);
         onAiProviderSelectionChanged(0);
     } else {
-        m_activeAiProviderIndex = -1;
+        m_aiState.activeProviderIndex = -1;
         if (m_aiBaseUrlInput) m_aiBaseUrlInput->clear();
         if (m_aiModelCombo) m_aiModelCombo->clear();
         if (m_aiApiKeyInput) m_aiApiKeyInput->clear();
@@ -749,11 +748,11 @@ void RTSPAnalysisPage::rebuildAiProviderSelector()
 
 void RTSPAnalysisPage::onAiProviderSelectionChanged(int index)
 {
-    m_activeAiProviderIndex = index;
-    if (index < 0 || index >= m_aiProviderConfigs.size()) {
+    m_aiState.activeProviderIndex = index;
+    if (index < 0 || index >= m_aiState.providerConfigs.size()) {
         return;
     }
-    const QVariantMap cfg = m_aiProviderConfigs.at(index).toMap();
+    const QVariantMap cfg = m_aiState.providerConfigs.at(index).toMap();
     if (m_aiBaseUrlInput) m_aiBaseUrlInput->setText(cfg.value("base_url").toString());
     if (m_aiModelCombo) {
         QSignalBlocker blocker(m_aiModelCombo);
@@ -800,16 +799,16 @@ void RTSPAnalysisPage::onAiSaveConfig()
     cfg["temperature"] = m_aiTemperatureInput ? m_aiTemperatureInput->text().trimmed() : QString();
 
     int existing = -1;
-    for (int i = 0; i < m_aiProviderConfigs.size(); ++i) {
-        if (m_aiProviderConfigs.at(i).toMap().value("provider").toString() == provider) {
+    for (int i = 0; i < m_aiState.providerConfigs.size(); ++i) {
+        if (m_aiState.providerConfigs.at(i).toMap().value("provider").toString() == provider) {
             existing = i;
             break;
         }
     }
     if (existing >= 0) {
-        m_aiProviderConfigs[existing] = cfg;
+        m_aiState.providerConfigs[existing] = cfg;
     } else {
-        m_aiProviderConfigs.push_back(cfg);
+        m_aiState.providerConfigs.push_back(cfg);
     }
     saveAiProviderConfigs();
     rebuildAiProviderSelector();
@@ -817,10 +816,10 @@ void RTSPAnalysisPage::onAiSaveConfig()
 
 void RTSPAnalysisPage::onAiDeleteConfig()
 {
-    if (m_activeAiProviderIndex < 0 || m_activeAiProviderIndex >= m_aiProviderConfigs.size()) {
+    if (m_aiState.activeProviderIndex < 0 || m_aiState.activeProviderIndex >= m_aiState.providerConfigs.size()) {
         return;
     }
-    m_aiProviderConfigs.removeAt(m_activeAiProviderIndex);
+    m_aiState.providerConfigs.removeAt(m_aiState.activeProviderIndex);
     saveAiProviderConfigs();
     rebuildAiProviderSelector();
 }
@@ -1159,7 +1158,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     const QJsonDocument contextDoc(buildAiContextSnapshot(false));
     if (m_aiContextPreview) {
         m_aiContextPreview->setPlainText(buildAiContextPreviewText(contextDoc.object()));
-        m_aiContextDirty = false;
+        m_aiState.contextDirty = false;
     }
 
     const QJsonObject toolCatalog = buildAiToolCatalog(false);
@@ -1180,7 +1179,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
         m_aiStatusLabel->setText("Running AI analysis...");
     }
     appendAiChatMessage("assistant", "AI is thinking...", false);
-    const int thinkingMessageIndex = m_aiChatMessages.size() - 1;
+    const int thinkingMessageIndex = m_aiState.chatMessages.size() - 1;
 
     auto* manager = new QNetworkAccessManager(this);
     auto* elapsed = new QElapsedTimer();
@@ -1264,8 +1263,8 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                     if (m_aiStatusLabel) {
                         m_aiStatusLabel->setText(summary);
                     }
-                    if (thinkingMessageIndex >= 0 && thinkingMessageIndex < m_aiChatMessages.size()) {
-                        m_aiChatMessages.removeAt(thinkingMessageIndex);
+                    if (thinkingMessageIndex >= 0 && thinkingMessageIndex < m_aiState.chatMessages.size()) {
+                        m_aiState.chatMessages.removeAt(thinkingMessageIndex);
                     }
                     if (!resultText.trimmed().isEmpty()) {
                         appendAiChatMessage("assistant", resultText, true, diagnosisCardMetadata(contextDoc.object(), summary));
@@ -1304,8 +1303,8 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                 if (m_aiStatusLabel) {
                     m_aiStatusLabel->setText(summary);
                 }
-                if (thinkingMessageIndex >= 0 && thinkingMessageIndex < m_aiChatMessages.size()) {
-                    m_aiChatMessages.removeAt(thinkingMessageIndex);
+                if (thinkingMessageIndex >= 0 && thinkingMessageIndex < m_aiState.chatMessages.size()) {
+                    m_aiState.chatMessages.removeAt(thinkingMessageIndex);
                 }
                 appendAiChatMessage("assistant", resultText, true, diagnosisCardMetadata(contextDoc.object(), summary));
             }
@@ -1701,9 +1700,9 @@ QJsonObject RTSPAnalysisPage::executeLocalAiToolCall(const QString& toolName,
         QJsonArray recentEvents;
         QJsonArray recentWarnings;
         QJsonObject eventCounts;
-        const int eventStart = qMax(0, m_aiContextEvents.size() - maxEvents);
-        for (int i = 0; i < m_aiContextEvents.size(); ++i) {
-            const QVariantMap event = m_aiContextEvents.at(i).toMap();
+        const int eventStart = qMax(0, m_aiState.contextEvents.size() - maxEvents);
+        for (int i = 0; i < m_aiState.contextEvents.size(); ++i) {
+            const QVariantMap event = m_aiState.contextEvents.at(i).toMap();
             const QString type = event.value("event_type").toString();
             eventCounts[type] = eventCounts.value(type).toInt() + 1;
             if (i >= eventStart) {
@@ -1718,7 +1717,7 @@ QJsonObject RTSPAnalysisPage::executeLocalAiToolCall(const QString& toolName,
         result["tool_name"] = toolName;
         result["reason"] = reason.left(300);
         result["bounded"] = true;
-        result["total_events"] = m_aiContextEvents.size();
+        result["total_events"] = m_aiState.contextEvents.size();
         result["recent_events"] = recentEvents;
         result["recent_warnings"] = recentWarnings;
         result["event_counts"] = eventCounts;
@@ -2244,11 +2243,11 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     aiViewOverlay["source_id"] = "ai.analysis.sidebar";
     aiViewOverlay["source_scope"] = "tab_local_view_state";
     aiViewOverlay["source_freshness"] = "derived_on_demand";
-    aiViewOverlay["preview_refresh_ms"] = m_lastAiContextPreviewRefreshMs;
-    aiViewOverlay["context_dirty"] = m_aiContextDirty;
-    aiViewOverlay["active_provider_index"] = m_activeAiProviderIndex;
-    aiViewOverlay["chat_message_count"] = m_aiChatMessages.size();
-    aiViewOverlay["last_tab_name"] = m_aiContextLastTabName;
+    aiViewOverlay["preview_refresh_ms"] = m_aiState.lastContextPreviewRefreshMs;
+    aiViewOverlay["context_dirty"] = m_aiState.contextDirty;
+    aiViewOverlay["active_provider_index"] = m_aiState.activeProviderIndex;
+    aiViewOverlay["chat_message_count"] = m_aiState.chatMessages.size();
+    aiViewOverlay["last_tab_name"] = m_aiState.contextLastTabName;
 
     QJsonObject deepViewOverlay;
     deepViewOverlay["source_type"] = "deep_diagnosis_view_overlay";
@@ -2279,9 +2278,9 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
     QJsonArray recentEvents;
     QJsonArray recentWarnings;
     QJsonObject eventCounts;
-    const int eventStart = qMax(0, m_aiContextEvents.size() - 20);
-    for (int i = 0; i < m_aiContextEvents.size(); ++i) {
-        const QVariantMap event = m_aiContextEvents.at(i).toMap();
+    const int eventStart = qMax(0, m_aiState.contextEvents.size() - 20);
+    for (int i = 0; i < m_aiState.contextEvents.size(); ++i) {
+        const QVariantMap event = m_aiState.contextEvents.at(i).toMap();
         const QString type = event.value("event_type").toString();
         eventCounts[type] = eventCounts.value(type).toInt() + 1;
         if (i >= eventStart) {
@@ -2293,7 +2292,7 @@ QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) cons
         }
     }
     root["event_timeline"] = QJsonObject{
-        {"total_events", m_aiContextEvents.size()},
+        {"total_events", m_aiState.contextEvents.size()},
         {"recent_events", recentEvents},
         {"recent_warnings", recentWarnings},
         {"event_counts", eventCounts}
@@ -2475,7 +2474,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
 
 void RTSPAnalysisPage::markAiContextDirty()
 {
-    m_aiContextDirty = true;
+    m_aiState.contextDirty = true;
 }
 
 void RTSPAnalysisPage::appendAiContextEvent(const QString& type,
@@ -2485,12 +2484,12 @@ void RTSPAnalysisPage::appendAiContextEvent(const QString& type,
                                             const QJsonObject& evidence)
 {
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-    const qint64 lastMs = m_lastAiContextEventByTypeMs.value(type, 0);
+    const qint64 lastMs = m_aiState.lastEventByTypeMs.value(type, 0);
     if (lastMs > 0 && nowMs - lastMs < 10000 && severity == "info") {
         markAiContextDirty();
         return;
     }
-    m_lastAiContextEventByTypeMs[type] = nowMs;
+    m_aiState.lastEventByTypeMs[type] = nowMs;
 
     QVariantMap event;
     event["time"] = QDateTime::fromMSecsSinceEpoch(nowMs).toString(Qt::ISODate);
@@ -2500,9 +2499,9 @@ void RTSPAnalysisPage::appendAiContextEvent(const QString& type,
     event["summary"] = summary.left(500);
     event["severity"] = severity;
     event["evidence"] = evidence.toVariantMap();
-    m_aiContextEvents.append(event);
-    while (m_aiContextEvents.size() > 200) {
-        m_aiContextEvents.removeFirst();
+    m_aiState.contextEvents.append(event);
+    while (m_aiState.contextEvents.size() > 200) {
+        m_aiState.contextEvents.removeFirst();
     }
     markAiContextDirty();
 }
@@ -2512,14 +2511,14 @@ void RTSPAnalysisPage::refreshAiContextPreview(bool force)
     if (!m_aiContextPreview) {
         return;
     }
-    if (!force && !m_aiContextDirty) {
+    if (!force && !m_aiState.contextDirty) {
         return;
     }
     if (!force && m_analysisTabs && m_analysisTabs->currentWidget() != m_aiAnalysisWidget) {
         return;
     }
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-    if (!force && m_lastAiContextPreviewRefreshMs > 0 && nowMs - m_lastAiContextPreviewRefreshMs < 5000) {
+    if (!force && m_aiState.lastContextPreviewRefreshMs > 0 && nowMs - m_aiState.lastContextPreviewRefreshMs < 5000) {
         return;
     }
     if (!force) {
@@ -2531,8 +2530,8 @@ void RTSPAnalysisPage::refreshAiContextPreview(bool force)
     }
     const QJsonObject context = buildAiContextSnapshot(false);
     m_aiContextPreview->setPlainText(buildAiContextPreviewText(context));
-    m_lastAiContextPreviewRefreshMs = nowMs;
-    m_aiContextDirty = false;
+    m_aiState.lastContextPreviewRefreshMs = nowMs;
+    m_aiState.contextDirty = false;
 }
 
 void RTSPAnalysisPage::refreshAiContextPreviewForActiveTab(bool force)
@@ -2550,7 +2549,7 @@ void RTSPAnalysisPage::onAiCopyContext()
     const QJsonDocument doc(buildAiContextSnapshot(false));
     if (m_aiContextPreview) {
         m_aiContextPreview->setPlainText(buildAiContextPreviewText(doc.object()));
-        m_aiContextDirty = false;
+        m_aiState.contextDirty = false;
     }
     QGuiApplication::clipboard()->setText(QString::fromUtf8(doc.toJson(QJsonDocument::Indented)));
 }
@@ -2577,12 +2576,12 @@ void RTSPAnalysisPage::onAiExportChatHistory()
     QTextStream out(&file);
     if (filePath.endsWith(".html", Qt::CaseInsensitive)) {
         out << "<html><body style='font-family:Segoe UI,Arial,sans-serif;'>\n";
-        for (const QVariant& value : m_aiChatMessages) {
+        for (const QVariant& value : m_aiState.chatMessages) {
             out << chatBubbleHtml(value.toMap()) << "\n";
         }
         out << "</body></html>\n";
     } else {
-        for (const QVariant& value : m_aiChatMessages) {
+        for (const QVariant& value : m_aiState.chatMessages) {
             const QVariantMap message = value.toMap();
             out << "## " << chatRoleLabel(message.value("role").toString())
                 << " - " << message.value("timestamp").toString() << "\n\n";
@@ -2598,7 +2597,7 @@ void RTSPAnalysisPage::onAiExportChatHistory()
 
 void RTSPAnalysisPage::onAiClearChatHistory()
 {
-    m_aiChatMessages.clear();
+    m_aiState.chatMessages.clear();
     saveAiChatHistory();
     renderAiChatHistory();
     if (m_aiStatusLabel) {
@@ -2608,12 +2607,12 @@ void RTSPAnalysisPage::onAiClearChatHistory()
 
 void RTSPAnalysisPage::onAiToggleImmersiveChat()
 {
-    applyAiChatImmersiveMode(!m_aiChatImmersive);
+    applyAiChatImmersiveMode(!m_aiState.chatImmersive);
 }
 
 void RTSPAnalysisPage::applyAiChatImmersiveMode(bool enabled)
 {
-    m_aiChatImmersive = enabled;
+    m_aiState.chatImmersive = enabled;
     if (m_videoContainer) {
         m_videoContainer->setVisible(!enabled);
     }

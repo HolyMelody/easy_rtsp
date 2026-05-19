@@ -75,36 +75,7 @@ void RTSPAnalysisPage::changeEvent(QEvent* event)
 
 void RTSPAnalysisPage::closeEvent(QCloseEvent* event)
 {
-    m_isShuttingDown = true;
-    setProperty("closing", true);
-
-    if (m_probeReconnectTimer) {
-        m_probeReconnectTimer->stop();
-    }
-    if (m_analyzer) {
-        m_analyzer->stopAnalysis();
-        if (m_analyzer->isRunning() && !m_analyzer->wait(5000)) {
-            qWarning() << "[RTSPAnalysisPage] Analyzer did not stop before close timeout.";
-        }
-    }
-    if (m_tshark && m_tshark->isRunning()) {
-        m_tshark->stopCapture();
-    }
-    if (m_probeClient && m_probeClient->isConnected()) {
-        m_probeClient->sendStopCapture();
-    }
-    if (m_probeClient) {
-        m_probeClient->disconnectFromProbe();
-    }
-    if (m_videoWidget) {
-        m_videoWidget->stop();
-    }
-    if (m_probeClient) {
-        disconnect(m_probeClient, nullptr, this, nullptr);
-    }
-    if (m_tshark) {
-        disconnect(m_tshark, nullptr, this, nullptr);
-    }
+    beginShutdown();
     m_isAnalyzing = false;
 
     event->accept();

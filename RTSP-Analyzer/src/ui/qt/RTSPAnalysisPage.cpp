@@ -79,26 +79,44 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 
     qDebug() << "[RTSPAnalysisPage] Initialized with" << (m_analysisTabs ? m_analysisTabs->count() : 0) << "tabs";
     QTimer::singleShot(1000, this, [this]() {
+        if (m_isShuttingDown) {
+            return;
+        }
         qDebug() << "[RTSPAnalysisPage] Deferred startup: wire signals";
         setupConnections();
     });
     QTimer::singleShot(1500, this, [this]() {
+        if (m_isShuttingDown) {
+            return;
+        }
         qDebug() << "[RTSPAnalysisPage] Deferred startup: log tailer";
         initializeLogTailer();
     });
     QTimer::singleShot(2000, this, [this]() {
+        if (m_isShuttingDown) {
+            return;
+        }
         qDebug() << "[RTSPAnalysisPage] Deferred startup: environment";
         updateEnvironmentStatus();
     });
     QTimer::singleShot(2500, this, [this]() {
+        if (m_isShuttingDown) {
+            return;
+        }
         qDebug() << "[RTSPAnalysisPage] Deferred startup: probe signals";
         reconnectProbeSignals();
     });
     QTimer::singleShot(3000, this, [this]() {
+        if (m_isShuttingDown) {
+            return;
+        }
         qDebug() << "[RTSPAnalysisPage] Deferred startup: persistent settings";
         loadPersistentSettings();
     });
     QTimer::singleShot(3500, this, [this]() {
+        if (m_isShuttingDown) {
+            return;
+        }
         qDebug() << "[RTSPAnalysisPage] Deferred startup: probe connect";
         if (m_probeClient) {
             m_probeClient->connectToProbe("127.0.0.1", 9999);
@@ -110,8 +128,36 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
 RTSPAnalysisPage::~RTSPAnalysisPage()
 {
     qDebug() << "[RTSPAnalysisPage] Destructor called, cleaning up threads...";
+    beginShutdown();
+    delete m_complianceScorer;
+    m_complianceScorer = nullptr;
+    delete m_transportScorer;
+    m_transportScorer = nullptr;
+    delete m_codecScorer;
+    m_codecScorer = nullptr;
+    m_packetDetailPresenter = nullptr;
+
+    qDebug() << "[RTSPAnalysisPage] Destructor complete";
+}
+
+void RTSPAnalysisPage::beginShutdown()
+{
+    if (m_isShuttingDown) {
+        return;
+    }
+
     m_isShuttingDown = true;
     setProperty("closing", true);
+
+    if (m_probeReconnectTimer) {
+        m_probeReconnectTimer->stop();
+    }
+    if (m_logFileTailer) {
+        m_logFileTailer->stop();
+    }
+    if (m_uiRefreshTimer) {
+        m_uiRefreshTimer->stop();
+    }
 
     if (m_analyzer) {
         disconnect(m_analyzer, nullptr, this, nullptr);
@@ -124,6 +170,12 @@ RTSPAnalysisPage::~RTSPAnalysisPage()
     }
     if (m_packetManager) {
         disconnect(m_packetManager, nullptr, this, nullptr);
+    }
+    if (m_probeClient) {
+        disconnect(m_probeClient, nullptr, this, nullptr);
+    }
+    if (m_tshark) {
+        disconnect(m_tshark, nullptr, this, nullptr);
     }
 
     if (m_analyzer) {
@@ -141,28 +193,10 @@ RTSPAnalysisPage::~RTSPAnalysisPage()
     }
     if (m_probeClient) {
         m_probeClient->disconnectFromProbe();
-        disconnect(m_probeClient, nullptr, this, nullptr);
     }
-
-    if (m_probeReconnectTimer) {
-        m_probeReconnectTimer->stop();
+    if (m_videoWidget) {
+        m_videoWidget->stop();
     }
-    if (m_logFileTailer) {
-        m_logFileTailer->stop();
-    }
-    if (m_uiRefreshTimer) {
-        m_uiRefreshTimer->stop();
-    }
-
-    delete m_complianceScorer;
-    m_complianceScorer = nullptr;
-    delete m_transportScorer;
-    m_transportScorer = nullptr;
-    delete m_codecScorer;
-    m_codecScorer = nullptr;
-    m_packetDetailPresenter = nullptr;
-
-    qDebug() << "[RTSPAnalysisPage] Destructor complete";
 }
 
 } // namespace nccs

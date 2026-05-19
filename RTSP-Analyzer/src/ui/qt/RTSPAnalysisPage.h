@@ -171,7 +171,6 @@ private:
     void updateTabVisibility();
     void refreshTabScopedViews(QWidget* tabWidget, bool force = false);
     void refreshAiContextPreviewForActiveTab(bool force = false);
-    void updateExpertTableSmartInfo(uint64_t frameNumber, const QString& summary);
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);
     void updateLiveFingerprint(const SDPInfo& sdpInfo);
@@ -214,6 +213,7 @@ private:
                              const QVariantMap& metadata = QVariantMap());
     void renderAiChatHistory();
     void applyAiChatImmersiveMode(bool enabled);
+    void beginShutdown();
     QJsonObject buildAiToolCatalog(bool includeSensitive) const;
     QJsonObject executeLocalAiToolCall(const QString& toolName,
                                        const QJsonObject& arguments,
@@ -242,6 +242,18 @@ private:
     QString summarizeLiveFingerprint() const;
     static bool isKeepAliveRecord(const SignalingRecord& record);
 
+    struct AiState {
+        QVariantList providerConfigs;
+        QVariantList chatMessages;
+        QVariantList contextEvents;
+        QMap<QString, qint64> lastEventByTypeMs;
+        bool contextDirty = true;
+        bool chatImmersive = false;
+        qint64 lastContextPreviewRefreshMs = 0;
+        int activeProviderIndex = -1;
+        QString contextLastTabName;
+    };
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
@@ -256,7 +268,6 @@ private:
     bool m_useBackendTruth = false;
     bool m_shouldBeConnected = false;
     bool m_isShuttingDown = false;
-    uint64_t m_lastSelectedFrameForInfo = 0;
     bool m_naluAutoScroll = true;
     qint64 m_sessionStartTimeMs = 0;
     qint64 m_lastBackendDataTime = 0;
@@ -417,7 +428,6 @@ private:
     QVector<RTPStats> m_qosSamples;
     QSet<QString> m_historicalDeductionKeys;
     QMap<QString, QString> m_historicalDeductionDetails;
-    QMap<uint64_t, uint64_t> m_uiFrameToBackendFrame;
     QSet<QString> m_discoveredProtocols;
     QString m_signalingShadowLog;
     QString m_activeSessionUrl;
@@ -426,15 +436,7 @@ private:
     QString m_lastLiveFingerprintSummary;
     PacketDetailPresenter* m_packetDetailPresenter = nullptr;
     QStringList m_rtspHistory;
-    QVariantList m_aiProviderConfigs;
-    QVariantList m_aiChatMessages;
-    QVariantList m_aiContextEvents;
-    QMap<QString, qint64> m_lastAiContextEventByTypeMs;
-    bool m_aiContextDirty = true;
-    bool m_aiChatImmersive = false;
-    qint64 m_lastAiContextPreviewRefreshMs = 0;
-    int m_activeAiProviderIndex = -1;
-    QString m_aiContextLastTabName;
+    AiState m_aiState;
 
     // GOP Metrics
     int m_gopIdrCount = 0;

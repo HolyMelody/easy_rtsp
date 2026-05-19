@@ -456,3 +456,18 @@
 - Production Risk Decision: Medium
 - Reuse Instruction for Next Agent: split shared diagnostic caches from per-tab UI state, and keep AI context preview builders aligned with the full bounded context
 - Related Commit(s): pending
+
+---
+- Lesson ID: LL-20260519-003
+- Date: 2026-05-19
+- Task/Scope: live fingerprint visibility and shutdown serialization
+- Symptom: the live SPS fingerprint panel stayed on waiting even when SDP already carried parameter sets, and closing the window without Stop could surface debug errors from late async callbacks
+- Root Cause: live fingerprint output only exposed in-stream SPS/PPS/VPS state, while shutdown relied on scattered stop paths and delayed startup callbacks could still run during teardown
+- Fix: added an SDP reference fingerprint line when no live NALU fingerprint is available, centralized close/destructor teardown through `beginShutdown()`, and guarded deferred startup callbacks plus packet ingestion during shutdown
+- New Guardrail Added: async startup and packet callbacks must early-return once shutdown begins, and live fingerprint UI should distinguish in-stream evidence from SDP reference evidence
+- Verification Evidence (paths): RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage.cpp; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Data.cpp; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Events.cpp; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_Connections.cpp; docs_cowokr/Architecture/16-Device-Side-Encoding-Diagnostic-Data-Contract.md
+- Agent Tool-Call Notes: kept the fix local to the page lifecycle and direct packet/live-fingerprint path
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if close-time errors reappear, audit delayed `singleShot` work and packet callbacks before broadening the shutdown path
+- Related Commit(s): pending

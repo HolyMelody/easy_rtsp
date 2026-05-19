@@ -24,12 +24,13 @@ void RTSPAnalysisPage::reconnectProbeSignals()
             const uint64_t uiFrameId = m_packetManager->getNextSequence();
             packet.frameNumber = uiFrameId;
             m_packetManager->addPacket(packet);
-            const uint64_t mappedBackendId = backendFrameId > 0 ? backendFrameId : uiFrameId;
-            m_uiFrameToBackendFrame[uiFrameId] = mappedBackendId;
+            if (m_packetDetailPresenter) {
+                m_packetDetailPresenter->rememberUiBackendFrame(uiFrameId, backendFrameId);
+            }
             if (s_probePacketInCount <= 5 || (s_probePacketInCount % 200) == 0) {
                 qDebug() << "[DeepDiagnosis][Probe->UI] count=" << s_probePacketInCount
                          << "uiFrame=" << (qulonglong)uiFrameId
-                         << "backendFrame=" << (qulonglong)mappedBackendId
+                         << "backendFrame=" << (qulonglong)(backendFrameId > 0 ? backendFrameId : uiFrameId)
                          << "proto=" << packet.protocol
                          << "managerCount=" << (qulonglong)m_packetManager->count();
             }
