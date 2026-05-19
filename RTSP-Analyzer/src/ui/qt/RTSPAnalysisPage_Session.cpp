@@ -428,6 +428,8 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
     m_naluPendingQueue.clear();
     m_historicalDeductionKeys.clear();
     m_historicalDeductionDetails.clear();
+    m_gopFrameSequence = 0;
+    m_gopBandSequence = 0;
 
     if (m_packetManager) {
         m_packetManager->clear();

@@ -132,6 +132,7 @@ Forward path:
 - For GOP diagnosis, present the GOP as a selectable unit with a clear OK/WARN/FAIL verdict, and keep the legacy frame strip as a reversible fallback view.
 - For GOP band view labels, use a sequential GOP index for the visual title and keep the representative frame number as secondary metadata.
 - Keep `video_frame_no` as the monotonic frame identity for packet/health lookup and use a separate `gop_index` for GOP band grouping; do not reuse one field for both purposes.
+- GOP band grouping should prefer explicit `gop_index` when present and fall back to IDR boundaries for older or partial histories.
 - Tab-local view overlays should remain separate from shared diagnostics; the AI consumer should treat `context_layers.shared` as authoritative and `context_layers.views` as secondary.
 
 ## Read Next

@@ -44,6 +44,14 @@ QVector<GopSpan> buildGopSpans(const QVector<NALUInfo>& history, RTSPAnalysisPag
         return spans;
     }
 
+    bool hasExplicitGopIndex = false;
+    for (const auto& item : history) {
+        if (item.gopIndex > 0) {
+            hasExplicitGopIndex = true;
+            break;
+        }
+    }
+
     int currentStart = 0;
     auto flushSpan = [&](int start, int end) {
         if (start < 0 || end < start || end >= history.size()) {
@@ -75,13 +83,15 @@ QVector<GopSpan> buildGopSpans(const QVector<NALUInfo>& history, RTSPAnalysisPag
     };
 
     for (int i = 0; i < history.size(); ++i) {
-        const uint64_t currentGopIndex = history.at(i).gopIndex > 0
-            ? history.at(i).gopIndex
-            : static_cast<uint64_t>(spans.size() + 1);
-        const uint64_t startGopIndex = history.at(currentStart).gopIndex > 0
-            ? history.at(currentStart).gopIndex
-            : currentGopIndex;
-        if (i > currentStart && currentGopIndex != startGopIndex) {
+        bool shouldSplit = false;
+        if (hasExplicitGopIndex) {
+            const uint64_t currentGopIndex = history.at(i).gopIndex;
+            const uint64_t startGopIndex = history.at(currentStart).gopIndex;
+            shouldSplit = (i > currentStart && currentGopIndex > 0 && startGopIndex > 0 && currentGopIndex != startGopIndex);
+        } else {
+            shouldSplit = (i > currentStart && history.at(i).type == NALUType::IDR);
+        }
+        if (shouldSplit) {
             flushSpan(currentStart, i - 1);
             currentStart = i;
         }

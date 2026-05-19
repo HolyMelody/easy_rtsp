@@ -275,6 +275,19 @@ void RTSPAnalysisPage::setupConnections()
                     } else {
                         nalu.type = NALUType::Slice;
                     }
+                    if (nalu.videoFrameNo == 0) {
+                        nalu.videoFrameNo = ++m_gopFrameSequence;
+                    }
+                    if (nalu.type == NALUType::IDR) {
+                        if (m_gopBandSequence == 0) {
+                            m_gopBandSequence = 1;
+                        } else {
+                            ++m_gopBandSequence;
+                        }
+                    } else if (m_gopBandSequence == 0) {
+                        m_gopBandSequence = 1;
+                    }
+                    nalu.gopIndex = m_gopBandSequence;
                     onNaluCaptured(nalu);
                 }
 

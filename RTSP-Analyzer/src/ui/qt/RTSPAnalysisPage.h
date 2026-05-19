@@ -417,6 +417,8 @@ private:
     // Data Storage
     QVector<NALUInfo> m_naluPendingQueue;
     QVector<NALUInfo> m_gopHistory;
+    uint64_t m_gopFrameSequence = 0;
+    uint64_t m_gopBandSequence = 0;
     QVector<RTPStats> m_qosSamples;
     QSet<QString> m_historicalDeductionKeys;
     QMap<QString, QString> m_historicalDeductionDetails;
