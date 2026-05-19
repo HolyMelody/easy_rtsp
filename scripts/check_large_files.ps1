@@ -4,17 +4,16 @@
 )
 
 $ErrorActionPreference = "Stop"
-Set-Location $RepoRoot
 
 $maxBytes = $MaxFileSizeMB * 1MB
-$bytes = [System.Text.Encoding]::UTF8.GetBytes((git ls-files -z))
+$bytes = [System.Text.Encoding]::UTF8.GetBytes((& git -C $RepoRoot ls-files -z))
 if ($bytes.Length -eq 0) {
   Write-Host "No tracked files."
   exit 0
 }
 
 # Split NUL-delimited output.
-$tracked = (git ls-files -z) -split "`0" | Where-Object { $_ }
+$tracked = (& git -C $RepoRoot ls-files -z) -split "`0" | Where-Object { $_ }
 $violations = @()
 
 foreach ($f in $tracked) {

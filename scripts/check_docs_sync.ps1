@@ -4,9 +4,8 @@
 
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $false
-Set-Location $RepoRoot
 
-$changed = & git -c core.safecrlf=false diff --name-only HEAD -- 2>$null
+$changed = & git -C $RepoRoot -c core.safecrlf=false diff --name-only HEAD -- 2>$null
 if (-not $changed) {
   Write-Host "No working-tree changes detected."
   exit 0

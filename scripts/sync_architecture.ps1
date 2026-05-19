@@ -57,34 +57,39 @@ function Is-Core([string]$p) {
   return $true
 }
 
+function Trim-ProjectPrefix([string]$path, [string]$prefix) {
+  if ($path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    return $path.Substring($prefix.Length)
+  }
+  return $path
+}
+
 $items = @()
 
-Push-Location $front
-$frontFiles = rg --files src | ForEach-Object { Norm $_ }
-Pop-Location
+$frontFiles = & git -C $RepoRoot ls-files -- 'RTSP-Analyzer/src/**' | ForEach-Object { Norm $_ }
 foreach ($f in $frontFiles) {
-  $module = Get-Module $f
+  $rel = Trim-ProjectPrefix $f 'RTSP-Analyzer/'
+  $module = Get-Module $rel
   $items += [pscustomobject]@{
-    path = "RTSP-Analyzer/$f"
+    path = $f
     project = 'frontend'
     module = $module
-    role = (Get-Role $f $module)
-    core = (Is-Core $f)
-    ignore_by_default = ($f -like '*.bak')
+    role = (Get-Role $rel $module)
+    core = (Is-Core $rel)
+    ignore_by_default = ($rel -like '*.bak')
   }
 }
 
-Push-Location $back
-$backFiles = rg --files src | ForEach-Object { Norm $_ }
-Pop-Location
+$backFiles = & git -C $RepoRoot ls-files -- 'RTSP-Analyzer - back/src/**' | ForEach-Object { Norm $_ }
 foreach ($f in $backFiles) {
-  $module = Get-Module $f
+  $rel = Trim-ProjectPrefix $f 'RTSP-Analyzer - back/'
+  $module = Get-Module $rel
   $items += [pscustomobject]@{
-    path = "RTSP-Analyzer - back/$f"
+    path = $f
     project = 'backend'
     module = $module
-    role = (Get-Role $f $module)
-    core = (Is-Core $f)
+    role = (Get-Role $rel $module)
+    core = (Is-Core $rel)
     ignore_by_default = $false
   }
 }

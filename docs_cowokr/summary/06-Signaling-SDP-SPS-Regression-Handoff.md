@@ -6,7 +6,7 @@
 - AI context must consume bounded semantic summaries, not raw dumps.
 
 ## Current Status
-- The active fix path centers on semantic signaling labels, bounded SDP translation, live SPS fingerprint summaries, keepalive-aware sequence rendering, and a semantic deep-analysis distribution instead of raw RTP-heavy counts.
+- The active fix path centers on semantic signaling labels, bounded SDP translation, live SPS fingerprint summaries, and keepalive-aware sequence rendering.
 - The contract source of truth is [Architecture/16](/D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/docs_cowokr/Architecture/16-Device-Side-Encoding-Diagnostic-Data-Contract.md).
 - This summary is intentionally short; detailed history belongs in the architecture contract and task notes.
 
@@ -15,8 +15,7 @@
 - SDP translation favors a bounded semantic excerpt over full raw text.
 - Live SPS fingerprint state is surfaced as `new`, `stable`, or `changed`, with SDP match context.
 - Sequence diagram rendering de-emphasizes keepalive traffic.
-- Deep analysis now uses RTSP/SDP/RTCP/parameter-set semantics to avoid a misleading RTP-only presentation.
-- AI context now separates `control_plane_summary`, `declaration_plane_summary`, and `in_band_plane_summary` while keeping bounded `signaling_summary` and `sdp_summary` fields.
+- AI context includes bounded `signaling_summary`, `sdp_summary`, and `sps_summary` fields.
 
 ## Remaining Work
 - Validate live runtime behavior in the UI.
