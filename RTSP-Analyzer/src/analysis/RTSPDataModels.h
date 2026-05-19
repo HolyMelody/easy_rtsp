@@ -288,8 +288,8 @@ struct PacketSummary {
     enum Health { HEALTHY, DAMAGED, CRITICAL };
     Health   healthStatus = HEALTHY;
 
-    // --- [鏂板] 鐪熷€兼潵婧? ---
-    enum TruthSource { NONE = 0, TSHARK = 1, PROBE = 2 };
+    // --- [鏂板] 鐪熷€兼潵婧?(鐢ㄤ簬鍗曡皟鍗囩骇/閬垮厤鍥為€€) ---
+    enum TruthSource { NONE = 0, SHADOW = 1, TSHARK = 2, PROBE = 3 };
     TruthSource truthSource = NONE;
 };
 

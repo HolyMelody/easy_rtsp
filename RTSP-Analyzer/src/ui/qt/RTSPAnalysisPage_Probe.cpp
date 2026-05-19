@@ -17,6 +17,8 @@ void RTSPAnalysisPage::reconnectProbeSignals()
     connect(m_probeClient, &ProbeClient::packetSummaryReceived, this, [this](PacketSummary packet) {
         m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
         m_useBackendTruth = true;
+        static quint64 s_probePacketInCount = 0;
+        ++s_probePacketInCount;
         const uint64_t backendFrameId = packet.frameNumber;
         if (m_packetManager) {
             const uint64_t uiFrameId = m_packetManager->getNextSequence();
@@ -24,6 +26,13 @@ void RTSPAnalysisPage::reconnectProbeSignals()
             m_packetManager->addPacket(packet);
             const uint64_t mappedBackendId = backendFrameId > 0 ? backendFrameId : uiFrameId;
             m_uiFrameToBackendFrame[uiFrameId] = mappedBackendId;
+            if (s_probePacketInCount <= 5 || (s_probePacketInCount % 200) == 0) {
+                qDebug() << "[DeepDiagnosis][Probe->UI] count=" << s_probePacketInCount
+                         << "uiFrame=" << (qulonglong)uiFrameId
+                         << "backendFrame=" << (qulonglong)mappedBackendId
+                         << "proto=" << packet.protocol
+                         << "managerCount=" << (qulonglong)m_packetManager->count();
+            }
         }
     });
 

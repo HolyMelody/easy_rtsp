@@ -259,73 +259,24 @@ QJsonObject AiAnalysisOrchestrator::buildMessageBody(const QString& model,
 QString AiAnalysisOrchestrator::extractCompletionText(const QByteArray& payload)
 {
     const QJsonDocument doc = QJsonDocument::fromJson(payload);
-    if (!doc.isObject()) {
-        return QString::fromUtf8(payload).left(8000);
-    }
     const QJsonArray choices = doc.object().value("choices").toArray();
+    QString text;
     if (!choices.isEmpty()) {
-        const QJsonObject message = choices.first().toObject().value("message").toObject();
-        const QString content = message.value("content").toString().trimmed();
-        if (!content.isEmpty()) {
-            return content;
-        }
-        if (message.value("tool_calls").isArray()) {
-            return QString();
-        }
-        const QString reasoning = message.value("reasoning_content").toString().trimmed();
-        if (!reasoning.isEmpty()) {
-            return QString();
-        }
+        text = choices.first().toObject().value("message").toObject().value("content").toString().trimmed();
     }
-    return QString::fromUtf8(payload).left(8000);
+    if (text.isEmpty()) {
+        text = QString::fromUtf8(payload).left(8000);
+    }
+    return text;
 }
 
 bool AiAnalysisOrchestrator::extractToolRequestFromPayload(const QByteArray& payload,
-                                                           QJsonArray* toolCalls,
-                                                           bool* finalFlag,
-                                                           QString* reason)
+                                                            QJsonArray* toolCalls,
+                                                            bool* finalFlag,
+                                                            QString* reason)
 {
-    bool ok = false;
-    const QJsonDocument doc = QJsonDocument::fromJson(payload);
-    if (!doc.isObject()) {
-        if (toolCalls) {
-            *toolCalls = QJsonArray();
-        }
-        if (finalFlag) {
-            *finalFlag = true;
-        }
-        if (reason) {
-            reason->clear();
-        }
-        return false;
-    }
-
-    const QJsonArray choices = doc.object().value("choices").toArray();
-    if (choices.isEmpty()) {
-        if (toolCalls) {
-            *toolCalls = QJsonArray();
-        }
-        if (finalFlag) {
-            *finalFlag = true;
-        }
-        if (reason) {
-            reason->clear();
-        }
-        return false;
-    }
-
-    const QJsonObject message = choices.first().toObject().value("message").toObject();
-    const QJsonArray calls = message.value("tool_calls").toArray();
-    if (toolCalls) {
-        *toolCalls = calls;
-    }
-    if (finalFlag) {
-        *finalFlag = calls.isEmpty();
-    }
-    if (reason) {
-        *reason = message.value("reason").toString().trimmed();
-    }
-    return !calls.isEmpty();
+    const QString text = extractCompletionText(payload);
+    return parseToolRequest(text, toolCalls, finalFlag, reason);
 }
 
 bool AiAnalysisOrchestrator::parseToolRequest(const QString& assistantText,

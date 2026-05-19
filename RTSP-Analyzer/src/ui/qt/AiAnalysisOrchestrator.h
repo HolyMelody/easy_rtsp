@@ -35,7 +35,7 @@ public:
     static QString extractCompletionText(const QByteArray& payload);
     static bool extractToolRequestFromPayload(const QByteArray& payload,
                                               QJsonArray* toolCalls,
-                                              bool* finalFlag = nullptr,
+                                              bool* finalFlag,
                                               QString* reason = nullptr);
     static bool parseToolRequest(const QString& assistantText,
                                  QJsonArray* toolCalls,

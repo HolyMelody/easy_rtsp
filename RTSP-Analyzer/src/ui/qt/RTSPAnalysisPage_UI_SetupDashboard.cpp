@@ -65,7 +65,7 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_enableQosCheck->setChecked(false);
     m_enableSdpCheck->setChecked(false);
     m_enableAiCheck->setChecked(false);
-    m_hideKeepAliveCheck->setChecked(true);
+    m_hideKeepAliveCheck->setChecked(false);
 
     auto* optionsGrid = new QGridLayout();
     optionsGrid->setHorizontalSpacing(18);

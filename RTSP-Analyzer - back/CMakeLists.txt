@@ -15,50 +15,6 @@ set(CMAKE_PREFIX_PATH "E:/QT/6.11.0/msvc2022_64")
 
 find_package(Qt6 6.11.0 REQUIRED COMPONENTS Widgets Concurrent Network PrintSupport)
 
-set(FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg")
-set(FFMPEG_INCLUDE_DIR "${FFMPEG_ROOT}/include")
-set(FFMPEG_LIBRARY_DIR "${FFMPEG_ROOT}/lib")
-set(FFMPEG_IMPORT_LIBRARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg-import-libs")
-set(FFMPEG_LIBRARIES avcodec avformat avutil swresample swscale)
-
-if(MSVC)
-    set(_ffmpeg_import_libraries)
-    set(_ffmpeg_defs
-        avcodec avcodec-62.def
-        avformat avformat-62.def
-        avutil avutil-60.def
-        swresample swresample-6.def
-        swscale swscale-9.def
-    )
-    list(LENGTH _ffmpeg_defs _ffmpeg_defs_len)
-    math(EXPR _ffmpeg_defs_last "${_ffmpeg_defs_len} - 1")
-    foreach(_idx RANGE 0 ${_ffmpeg_defs_last} 2)
-        math(EXPR _def_idx "${_idx} + 1")
-        list(GET _ffmpeg_defs ${_idx} _lib_name)
-        list(GET _ffmpeg_defs ${_def_idx} _def_name)
-        set(_def_path "${FFMPEG_LIBRARY_DIR}/${_def_name}")
-        set(_import_lib "${FFMPEG_IMPORT_LIBRARY_DIR}/${_lib_name}.lib")
-        if(EXISTS "${_def_path}")
-            add_custom_command(
-                OUTPUT "${_import_lib}"
-                COMMAND ${CMAKE_COMMAND} -E make_directory "${FFMPEG_IMPORT_LIBRARY_DIR}"
-                COMMAND "${CMAKE_AR}" /machine:${CMAKE_VS_PLATFORM_NAME} /def:${_def_path} /out:${_import_lib}
-                DEPENDS "${_def_path}"
-                VERBATIM
-                COMMENT "Generating ${_lib_name}.lib from ${_def_name}"
-            )
-            list(APPEND _ffmpeg_import_libraries "${_import_lib}")
-        else()
-            message(WARNING "FFmpeg import definition not found: ${_def_path}")
-            list(APPEND _ffmpeg_import_libraries "${_lib_name}")
-        endif()
-    endforeach()
-    if(_ffmpeg_import_libraries)
-        add_custom_target(ffmpeg_import_libs DEPENDS ${_ffmpeg_import_libraries})
-    endif()
-    set(FFMPEG_LIBRARIES ${_ffmpeg_import_libraries})
-endif()
-
 # --- 1. Common Shared Resources ---
 set(COMMON_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/logging/Logger.cpp
@@ -97,23 +53,21 @@ set(PROBE_SOURCES
 add_executable(RTSPProbe ${PROBE_SOURCES})
 target_include_directories(RTSPProbe PRIVATE 
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${FFMPEG_INCLUDE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/include
 )
 
 target_link_directories(RTSPProbe PRIVATE
-    ${FFMPEG_LIBRARY_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/lib
 )
 
 target_link_libraries(RTSPProbe PRIVATE 
     rtsp_common 
     Qt6::Core 
     Qt6::Network
-    ${FFMPEG_LIBRARIES}
+    avcodec
+    avformat
+    avutil
 )
-
-if(TARGET ffmpeg_import_libs)
-    add_dependencies(RTSPProbe ffmpeg_import_libs)
-endif()
 
 if(WIN32)
     target_link_libraries(RTSPProbe PRIVATE iphlpapi ws2_32)
@@ -135,4 +89,15 @@ if(WIN32)
         message(WARNING "windeployqt not found at: ${_qt_windeployqt}. RTSPProbe.exe may fail to run due to missing Qt DLLs.")
     endif()
 
+    # --- Deploy FFmpeg DLLs ---
+    add_custom_command(TARGET RTSPProbe POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/bin/avcodec-62.dll"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/bin/avformat-62.dll"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/bin/avutil-60.dll"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/bin/swresample-6.dll"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/bin/swscale-9.dll"
+        "$<TARGET_FILE_DIR:RTSPProbe>"
+        COMMENT "Copying FFmpeg DLLs to output directory"
+    )
 endif()
