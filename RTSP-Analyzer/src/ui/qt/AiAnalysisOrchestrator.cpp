@@ -199,22 +199,36 @@ QVector<AiAnalysisOrchestrator::ToolSuggestion> AiAnalysisOrchestrator::suggestT
 
 QString AiAnalysisOrchestrator::buildStrategyHint(const QString& question, const QJsonObject& contextSnapshot)
 {
+    const QJsonObject layers = contextSnapshot.value("context_layers").toObject();
+    const bool hasSharedLayer = layers.contains("shared");
+    const bool hasViewLayer = layers.contains("views");
     const QVector<ToolSuggestion> suggestions = suggestTools(question, contextSnapshot);
     if (suggestions.isEmpty()) {
-        return "Start from the compact AI context and only expand if the summary cannot explain the issue.";
+        return hasSharedLayer && hasViewLayer
+            ? "Start from the shared diagnostics layer and only consult view overlays when the issue is tab-scoped."
+            : "Start from the compact AI context and only expand if the summary cannot explain the issue.";
     }
     return QString("Likely tools: %1").arg(suggestions.first().toolName);
 }
 
 QString AiAnalysisOrchestrator::buildToolSelectionPrompt(const QString& question, const QJsonObject& contextSnapshot)
 {
+    const QJsonObject layers = contextSnapshot.value("context_layers").toObject();
+    const QJsonObject sharedLayer = layers.value("shared").toObject();
+    const QJsonObject viewLayer = layers.value("views").toObject();
     const QVector<ToolSuggestion> suggestions = suggestTools(question, contextSnapshot);
     if (suggestions.isEmpty()) {
+        if (!sharedLayer.isEmpty() || !viewLayer.isEmpty()) {
+            return "No obvious local tool is required. Use the shared diagnostics layer first, then consult view overlays only for tab-local state.";
+        }
         return "No obvious local tool is required. Answer from the compact AI context first, and expand only if needed.";
     }
 
     QStringList lines;
     lines << "Local expansion candidates:";
+    if (!sharedLayer.isEmpty() || !viewLayer.isEmpty()) {
+        lines << "Context layering: shared diagnostics are authoritative; view overlays are secondary and tab-scoped.";
+    }
     for (const ToolSuggestion& suggestion : suggestions) {
         lines << QString("- %1: %2").arg(suggestion.toolName, suggestion.reason);
     }

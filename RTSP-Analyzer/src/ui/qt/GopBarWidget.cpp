@@ -31,6 +31,7 @@ QColor frameColor(const NALUInfo& nalu)
 struct GopSpan {
     int start = 0;
     int end = 0;
+    int index = 0;
     uint64_t representativeFrameNo = 0;
     int health = PacketSummary::HEALTHY;
 };
@@ -50,6 +51,7 @@ QVector<GopSpan> buildGopSpans(const QVector<NALUInfo>& history, RTSPAnalysisPag
         GopSpan span;
         span.start = start;
         span.end = end;
+        span.index = spans.size() + 1;
         span.representativeFrameNo = history.at(start).videoFrameNo;
         span.health = PacketSummary::HEALTHY;
 
@@ -208,7 +210,9 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
             painter.setPen(Qt::white);
             painter.setFont(QFont("Segoe UI", 8, QFont::Bold));
             painter.drawText(gopRect.adjusted(4, 0, -4, 0), Qt::AlignVCenter | Qt::AlignLeft,
-                             QString("GOP %1").arg(span.representativeFrameNo));
+                             QString("GOP %1").arg(span.index));
+            painter.drawText(gopRect.adjusted(4, 0, -4, 0), Qt::AlignVCenter | Qt::AlignHCenter,
+                             QString("#%1").arg(span.representativeFrameNo));
             painter.drawText(gopRect.adjusted(4, 0, -4, 0), Qt::AlignVCenter | Qt::AlignRight,
                              span.health == PacketSummary::CRITICAL ? "FAIL"
                              : (span.health == PacketSummary::DAMAGED ? "WARN" : "OK"));

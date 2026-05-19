@@ -27,6 +27,21 @@
 - Related Commit(s): pending
 
 ---
+- Lesson ID: LL-20260519-017
+- Date: 2026-05-19
+- Task/Scope: GOP band labels and mirror-tree repo hygiene
+- Symptom: GOP band view could look stuck on `GOP 1`, and `_rehost/` stayed in the working tree as a mirror artifact
+- Root Cause: the band title still depended on the representative frame label, and the mirror directory was left as an untracked workspace tree instead of a local ignore rule
+- Fix: switched the GOP band title to a sequential GOP index while keeping the representative frame number as secondary metadata, and added `/_rehost/` to `.gitignore`
+- New Guardrail Added: visual GOP labels should be based on band order, not just frame numbers; mirror trees belong in ignore rules unless they are intentionally versioned
+- Verification Evidence (paths): RTSP-Analyzer/src/ui/qt/GopBarWidget.cpp; .gitignore
+- Agent Tool-Call Notes: the safest fix was to preserve the existing frame mapping for click-through while changing only the band label semantics
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: if a GOP band title looks stuck, inspect the label source before changing the span builder
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260519-016
 - Date: 2026-05-19
 - Task/Scope: AI context layering and tab-scoped refresh decoupling

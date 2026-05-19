@@ -130,6 +130,8 @@ Forward path:
 - Feed bounded facts into AI context.
 - Keep raw data as evidence, not as the main presentation layer.
 - For GOP diagnosis, present the GOP as a selectable unit with a clear OK/WARN/FAIL verdict, and keep the legacy frame strip as a reversible fallback view.
+- For GOP band view labels, use a sequential GOP index for the visual title and keep the representative frame number as secondary metadata.
+- Tab-local view overlays should remain separate from shared diagnostics; the AI consumer should treat `context_layers.shared` as authoritative and `context_layers.views` as secondary.
 
 ## Read Next
 - [LESSONS_LEARNED](/D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/docs_cowokr/changelog/05-LESSONS_LEARNED.md)

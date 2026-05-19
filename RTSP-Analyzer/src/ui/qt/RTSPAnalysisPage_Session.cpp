@@ -2298,6 +2298,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
     lines << "Preview: condensed summary. Send, Copy Context, and Export Context use the complete bounded JSON.";
     lines << "";
     lines << "Shared Diagnostics";
+    lines << "This section is authoritative and independent of the active tab.";
     lines << QString("RTSP: %1").arg(session.value("active_url").toString().isEmpty()
         ? session.value("target_url").toString()
         : session.value("active_url").toString());
@@ -2334,6 +2335,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
     lines << QString("Events: %1 recorded").arg(timeline.value("total_events").toInt());
     lines << "";
     lines << "Deep Diagnosis Overlay";
+    lines << "This section is tab-scoped UI state layered on top of shared diagnostics.";
     const QJsonObject deepView = viewLayers.value("deep_diagnosis").toObject();
     if (!deepView.isEmpty()) {
         lines << QString("Source: %1 / %2")
@@ -2353,6 +2355,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
     }
     lines << "";
     lines << "AI View State";
+    lines << "This section reflects the AI sidebar state, not additional capture evidence.";
     const QJsonObject aiView = viewLayers.value("ai_analysis").toObject();
     if (!aiView.isEmpty()) {
         lines << QString("Source: %1 / %2")
