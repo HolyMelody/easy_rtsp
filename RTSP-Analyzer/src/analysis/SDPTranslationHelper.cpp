@@ -2,6 +2,8 @@
 #include "analysis/SDPTranslator.h"
 
 #include <QDebug>
+#include <QTextEdit>
+#include <QStringList>
 #include <QString>
 
 namespace nccs {
@@ -14,6 +16,18 @@ void updateSDPTranslationWidget(QTextEdit* textWidget, const SDPInfo& sdpInfo)
 
     SDPTranslator translator;
     QString translation = translator.translate(sdpInfo);
+
+    QStringList semanticHeader;
+    semanticHeader << QString("SDP streams: %1").arg(sdpInfo.mediaStreams.size());
+    semanticHeader << QString("warnings: %1").arg(sdpInfo.warnings.size());
+    if (!sdpInfo.sessionName.isEmpty()) {
+        semanticHeader << QString("session: %1").arg(sdpInfo.sessionName);
+    }
+    if (!sdpInfo.connectionAddr.isEmpty()) {
+        semanticHeader << QString("connection: %1").arg(sdpInfo.connectionAddr);
+    }
+    translation.prepend(QString("=== Semantic SDP Summary ===\n%1\n\n")
+        .arg(semanticHeader.join(" | ")));
 
     if (!sdpInfo.rawLines.isEmpty()) {
         const int maxRawLines = 24;

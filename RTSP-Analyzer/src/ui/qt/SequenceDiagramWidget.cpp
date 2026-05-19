@@ -6,6 +6,40 @@
 
 namespace nccs {
 
+namespace {
+
+QString stateLabel(const SignalingRecord& rec)
+{
+    const QString method = rec.method.trimmed().toUpper();
+    if (method == "GET_PARAMETER") {
+        return "control keepalive";
+    }
+    if (method == "OPTIONS" && rec.statusCode == 0 && rec.rawBody.isEmpty()) {
+        return "control keepalive";
+    }
+    if (rec.statusCode >= 400) {
+        return QString("control error %1").arg(rec.statusCode);
+    }
+    if (method == "DESCRIBE" && rec.statusCode >= 200 && rec.statusCode < 300) {
+        return "control wait setup";
+    }
+    if (method == "SETUP" && rec.statusCode >= 200 && rec.statusCode < 300) {
+        return "control wait play";
+    }
+    if (method == "PLAY" && rec.statusCode >= 200 && rec.statusCode < 300) {
+        return "control wait first rtp";
+    }
+    if (method == "OPTIONS") {
+        return "control wait describe";
+    }
+    if (rec.statusCode >= 200 && rec.statusCode < 300) {
+        return "control ok";
+    }
+    return "control active";
+}
+
+} // namespace
+
 SequenceDiagramWidget::SequenceDiagramWidget(QWidget* parent)
     : QWidget(parent)
 {
@@ -99,34 +133,35 @@ void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
     QFont smallFont("Segoe UI", 8);
     int y = topY;
 
-    auto isKeepAliveRecord = [](const SignalingRecord& rec) {
-        const QString method = rec.method.trimmed().toUpper();
-        if (method == "GET_PARAMETER") return true;
-        return method == "OPTIONS" && rec.statusCode == 0 && rec.rawBody.isEmpty();
-    };
-
     for (int i = 0; i < m_records.size(); ++i) {
         const auto& rec = m_records[i];
+        const bool keepAlive = (rec.method.trimmed().toUpper() == "GET_PARAMETER")
+            || (rec.method.trimmed().toUpper() == "OPTIONS" && rec.statusCode == 0 && rec.rawBody.isEmpty());
 
         // --- Noise Reduction: Keep-Alive folding ---
-        if (m_hideKeepAlive && isKeepAliveRecord(rec)) {
+        if (m_hideKeepAlive && keepAlive) {
             continue;
         }
 
         // Build label
-        QString label = rec.method;
+        QString methodLabel = rec.method.trimmed().isEmpty() ? QString("STATUS %1").arg(rec.statusCode) : rec.method.trimmed().toUpper();
         if (rec.statusCode > 0) {
-            label = QString("%1 %2").arg(rec.statusCode).arg(rec.method);
+            methodLabel = QString("%1 %2").arg(rec.statusCode).arg(methodLabel);
         }
-        if (isKeepAliveRecord(rec)) {
-            label = QString("KEEPALIVE · %1").arg(rec.method);
+        QString label = methodLabel;
+        const QString state = stateLabel(rec);
+        if (!state.isEmpty()) {
+            label += QString("\n%1").arg(state);
+        }
+        if (keepAlive) {
+            label = QString("CONTROL KEEPALIVE\n%1").arg(state);
         }
 
         // Choose colors based on direction
         bool isRequest = (rec.direction == "C->S");
         QColor arrowColor = isRequest ? QColor("#0078D4") : QColor("#107C10");
         QColor bgColor = isRequest ? QColor("#E8F4FD") : QColor("#E8F5E9");
-        if (isKeepAliveRecord(rec)) {
+        if (keepAlive) {
             arrowColor = QColor("#6B7280");
             bgColor = QColor("#F3F4F6");
         }
@@ -159,22 +194,24 @@ void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
         // Label background pill
         p.setFont(labelFont);
         QFontMetrics fm(labelFont);
-        int textW = fm.horizontalAdvance(label) + 16;
-        int textH = fm.height() + 8;
+        const QRect textBounds = fm.boundingRect(QRect(0, 0, 280, 200), Qt::TextWordWrap, label);
+        int textW = qMax(110, textBounds.width() + 16);
+        int textH = qMax(fm.height() + 8, textBounds.height() + 10);
         int labelX = (leftX + rightX) / 2 - textW / 2;
         int labelY = y - textH / 2 - 2;
 
         p.setPen(Qt::NoPen);
         p.setBrush(bgColor);
-        p.drawRoundedRect(labelX, labelY, textW, textH, 4, 4);
+        const QRect labelRect(labelX, labelY, textW, textH);
+        p.drawRoundedRect(labelRect, 4, 4);
 
         // Label text
         p.setPen(arrowColor.darker(120));
         p.setFont(labelFont);
-        p.drawText(QRect(labelX, labelY, textW, textH), Qt::AlignCenter, label);
+        p.drawText(labelRect, Qt::AlignCenter | Qt::TextWordWrap, label);
 
         // Store click area for linkage
-        m_clickAreas.append({ QRect(labelX, labelY, textW, textH), i });
+        m_clickAreas.append({ labelRect, i });
 
         // Timestamp annotation
         p.setPen(QColor("#999999"));
@@ -188,7 +225,7 @@ void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
                 p.setPen(QColor("#FF9500")); // Warning color for high RTT
             }
         }
-        if (isKeepAliveRecord(rec)) {
+        if (keepAlive) {
             tsText += " [keepalive]";
         }
         p.drawText(leftX - 55, y + 4, tsText);

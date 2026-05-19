@@ -226,6 +226,10 @@ private:
                                            const QString& systemPrompt,
                                            const QString& userContent) const;
     QString extractAiCompletionText(const QByteArray& payload) const;
+    bool extractAiToolRequestFromPayload(const QByteArray& payload,
+                                         QJsonArray* toolCalls,
+                                         bool* finalFlag = nullptr,
+                                         QString* reason = nullptr) const;
     bool parseAiToolRequest(const QString& assistantText,
                             QJsonArray* toolCalls,
                             bool* finalFlag,

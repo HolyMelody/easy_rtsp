@@ -23,6 +23,7 @@ CaptureContext::CaptureContext(const QString& url, QObject* parent)
 
     connect(m_tshark, &nccs::TSharkProcess::errorOccurred, this, [this](const QString& err) {
         qWarning() << "[CaptureContext] TShark error:" << err;
+        emit captureStatus(QString("TShark error: %1").arg(err), "ERROR");
     });
     m_latencyBuckets.resize(6);
     m_latencyBuckets.fill(0);
@@ -41,7 +42,13 @@ bool CaptureContext::start(const QString& interfaceName) {
         qWarning() << "Failed to open PacketIndexer at" << m_baseFilePath;
     }
 
-    return m_tshark->startLiveCapture(interfaceName, "", m_baseFilePath + ".pcap");
+    const bool started = m_tshark->startLiveCapture(interfaceName, "", m_baseFilePath + ".pcap");
+    if (started) {
+        emit captureStatus(QString("Capture started on interface '%1'.").arg(interfaceName), "INFO");
+    } else {
+        emit captureStatus(QString("Capture start failed on interface '%1'.").arg(interfaceName), "ERROR");
+    }
+    return started;
 }
 
 void CaptureContext::setPushLoadFactor(int factor) {

@@ -144,7 +144,7 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     rightWidget->setMinimumWidth(240);
     auto* rightLayout = new QVBoxLayout(rightWidget);
     m_protocolPieWidget = new ProtocolPieWidget(rightWidget);
-    rightLayout->addWidget(new QLabel("Protocol Distribution", rightWidget), 0, Qt::AlignCenter);
+    rightLayout->addWidget(new QLabel("Diagnostic Layer Distribution", rightWidget), 0, Qt::AlignCenter);
     rightLayout->addWidget(m_protocolPieWidget, 1);
     mainHSplitter->addWidget(rightWidget);
 

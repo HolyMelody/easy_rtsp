@@ -512,49 +512,47 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
                          << "=> health=" << health;
             }
 
-            // Build and emit enhanced PacketSummary
-            nccs::PacketSummary shadowPkt;
-            shadowPkt.timestamp = static_cast<double>(now - m_sessionStartTimeMs) / 1000.0;
-            shadowPkt.protocol = "RTP";
-            shadowPkt.srcIp = "127.0.0.1";
-            shadowPkt.dstIp = "127.0.0.1";
-            shadowPkt.length = static_cast<uint32_t>(size);
-            shadowPkt.rtpSeq = rtpSeq;
-            shadowPkt.videoFrameNo = frameNo;
-            shadowPkt.hasSeqGap = seqGapDetected || (probeLossDelta > 0) || arrivalAnomalyDetected;
-            shadowPkt.lossCount = qMax(seqGapLoss, probeLossDelta);
-            shadowPkt.isKeyframe = isKeyFrame;
-            shadowPkt.naluType = rawNaluType;
-            shadowPkt.fuStart = fuStartBit;
-            shadowPkt.fuEnd = fuEndBit;
-            shadowPkt.isComplete = frameComplete;
-            shadowPkt.healthStatus = health;
-            shadowPkt.truthSource = PacketSummary::SHADOW;
+            // Build and emit enhanced frame summary from real frame data only.
+            nccs::PacketSummary pkt;
+            pkt.timestamp = static_cast<double>(now - m_sessionStartTimeMs) / 1000.0;
+            pkt.protocol = "RTP";
+            pkt.srcIp.clear();
+            pkt.dstIp.clear();
+            pkt.length = static_cast<uint32_t>(size);
+            pkt.rtpSeq = rtpSeq;
+            pkt.videoFrameNo = frameNo;
+            pkt.hasSeqGap = seqGapDetected || (probeLossDelta > 0) || arrivalAnomalyDetected;
+            pkt.lossCount = qMax(seqGapLoss, probeLossDelta);
+            pkt.isKeyframe = isKeyFrame;
+            pkt.naluType = rawNaluType;
+            pkt.fuStart = fuStartBit;
+            pkt.fuEnd = fuEndBit;
+            pkt.isComplete = frameComplete;
+            pkt.healthStatus = health;
+            pkt.truthSource = PacketSummary::NONE;
 
-            // Build info string with diagnostic summary
             if (health == PacketSummary::CRITICAL) {
-                shadowPkt.info = QString("IDR DAMAGED seq=%1").arg(rtpSeq);
+                pkt.info = QString("IDR DAMAGED seq=%1").arg(rtpSeq);
             } else if (health == PacketSummary::DAMAGED) {
-                shadowPkt.info = QString("P DAMAGED seq=%1").arg(rtpSeq);
+                pkt.info = QString("P DAMAGED seq=%1").arg(rtpSeq);
             } else {
-                shadowPkt.info = QString("%1 seq=%2 ok")
+                pkt.info = QString("%1 seq=%2 ok")
                     .arg(isKeyFrame ? "IDR" : "P")
                     .arg(rtpSeq);
             }
             if (!hasRtpSeq) {
-                shadowPkt.info = QString("%1 (no seq)").arg(isKeyFrame ? "IDR" : "P");
+                pkt.info = QString("%1 (seq missing)").arg(isKeyFrame ? "IDR" : "P");
             }
 
-            // Map health to legacy status field for backward compatibility
             if (health == PacketSummary::CRITICAL) {
-                shadowPkt.status = 1; // Loss
+                pkt.status = 1;
             } else if (health == PacketSummary::DAMAGED) {
-                shadowPkt.status = 2; // Disorder
+                pkt.status = 2;
             }
 
-            static int shadowLogCount = 0;
-            if (++shadowLogCount <= 5 || health != PacketSummary::HEALTHY) {
-                qDebug() << "[ShadowSignal] emit shadowPacketReceived:"
+            static int logCount = 0;
+            if (++logCount <= 5 || health != PacketSummary::HEALTHY) {
+                qDebug() << "[FrameSignal] frame summary:"
                          << "frameNo=" << frameNo
                          << "isKey=" << isKeyFrame
                          << "naluType=" << rawNaluType
@@ -562,8 +560,6 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
                                          health == PacketSummary::DAMAGED ? "DAMAGED" : "CRITICAL")
                          << "rtpSeq=" << rtpSeq;
             }
-
-            emit shadowPacketReceived(shadowPkt);
         }
     }
 }

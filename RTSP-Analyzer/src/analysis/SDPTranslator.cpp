@@ -96,11 +96,16 @@ QString SDPTranslator::translateSingleMedia(const SDPMediaDesc& media)
         result += QString::fromUtf8("端口: %1\n").arg(media.port);
     }
     
-    // Control URL
+    // Control / declaration separation
     if (!media.controlUrl.isEmpty()) {
-        result += QString::fromUtf8("控制URL: %1\n").arg(media.controlUrl);
+        result += QString::fromUtf8("控制声明: %1\n").arg(media.controlUrl);
     }
-    
+
+    if (!media.spropParameterSets.isEmpty() || media.attributes.contains("sprop-vps")
+        || media.attributes.contains("sprop-sps") || media.attributes.contains("sprop-pps")) {
+        result += QString::fromUtf8("参数集声明: SDP 声明参考，不能替代 in-band 命中\n");
+    }
+
     // SPS/PPS deep analysis
     bool isH264 = media.codec.toUpper().contains("H264") || media.codec.toUpper().contains("AVC");
     bool isH265 = media.codec.toUpper().contains("H265") || media.codec.toUpper().contains("HEVC");
@@ -129,14 +134,14 @@ QString SDPTranslator::translateSingleMedia(const SDPMediaDesc& media)
     }
 
     if (!media.spropParameterSets.isEmpty()) {
-        result += QString::fromUtf8("参数集 (Sprop): %1\n").arg(formatBytes(media.spropParameterSets));
+        result += QString::fromUtf8("Sprop 声明值: %1\n").arg(formatBytes(media.spropParameterSets));
     }
 
     // H.265 Specific Attributes Display
     if (isH265) {
-        if (media.attributes.contains("sprop-vps")) result += QString::fromUtf8("VPS 原始数据: %1\n").arg(formatBytes(media.attributes["sprop-vps"]));
-        if (media.attributes.contains("sprop-sps")) result += QString::fromUtf8("SPS 原始数据: %1\n").arg(formatBytes(media.attributes["sprop-sps"]));
-        if (media.attributes.contains("sprop-pps")) result += QString::fromUtf8("PPS 原始数据: %1\n").arg(formatBytes(media.attributes["sprop-pps"]));
+        if (media.attributes.contains("sprop-vps")) result += QString::fromUtf8("VPS 声明值: %1\n").arg(formatBytes(media.attributes["sprop-vps"]));
+        if (media.attributes.contains("sprop-sps")) result += QString::fromUtf8("SPS 声明值: %1\n").arg(formatBytes(media.attributes["sprop-sps"]));
+        if (media.attributes.contains("sprop-pps")) result += QString::fromUtf8("PPS 声明值: %1\n").arg(formatBytes(media.attributes["sprop-pps"]));
     }
     
     // Media attributes

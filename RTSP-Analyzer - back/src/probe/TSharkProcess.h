@@ -33,6 +33,7 @@ struct TSharkPacket {
 
 class TSharkParserWorker;
 class TSharkBatchDispatcher;
+class TSharkInterfaceResolver;
 
 class TSharkProcess : public QObject {
     Q_OBJECT

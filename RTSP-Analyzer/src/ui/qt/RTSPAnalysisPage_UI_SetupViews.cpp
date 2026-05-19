@@ -390,14 +390,17 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     titleRow->addWidget(m_naluAutoScrollBtn);
     layout->addLayout(titleRow);
 
-    m_gopHealthLabel = new QLabel("Waiting for GOP metrics...", m_naluTimelineWidget);
-    m_gopPatternLabel = new QLabel("Pattern: waiting...", m_naluTimelineWidget);
-    m_gopCountLabel = new QLabel("Frame counters: waiting...", m_naluTimelineWidget);
-    m_gopIntervalLabel = new QLabel("IDR interval: waiting...", m_naluTimelineWidget);
+    m_gopStatsLabel = new QLabel("GOP Status: Waiting for stream data", m_naluTimelineWidget);
+    m_gopStatsLabel->setStyleSheet("QLabel{background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;padding:8px;color:#0F172A;}");
+    m_gopHealthLabel = new QLabel("Stability: waiting", m_naluTimelineWidget);
+    m_gopPatternLabel = new QLabel("Pattern: waiting", m_naluTimelineWidget);
+    m_gopCountLabel = new QLabel("Frames: waiting", m_naluTimelineWidget);
+    m_gopIntervalLabel = new QLabel("IDR interval: waiting", m_naluTimelineWidget);
     m_metadataLabel = new QLabel("Stream metadata: waiting...", m_naluTimelineWidget);
     m_naluComplianceLabel = new QLabel("NALU compliance: waiting...", m_naluTimelineWidget);
     m_lossDetailsLabel = new QLabel("Loss summary: waiting...", m_naluTimelineWidget);
 
+    layout->addWidget(m_gopStatsLabel);
     layout->addWidget(m_gopHealthLabel);
     layout->addWidget(m_gopPatternLabel);
     layout->addWidget(m_gopCountLabel);

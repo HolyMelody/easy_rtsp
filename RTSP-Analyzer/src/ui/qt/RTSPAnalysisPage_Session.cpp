@@ -345,7 +345,7 @@ QString diagnosisCardHtml(const QVariantMap& metadata)
             html += QString(
                 "<div style='border:1px solid #E5E7EB;border-radius:6px;padding:6px 8px;margin:4px 0;background:#FFFFFF;'>"
                 "<div style='font-weight:600;color:#111827;'>%1</div>"
-                "<div style='font-size:11px;color:#6B7280;'>%2 · %3 · %4 %5 · confidence %6</div>"
+                "<div style='font-size:11px;color:#6B7280;'>%2 璺?%3 璺?%4 %5 璺?confidence %6</div>"
                 "</div>")
                 .arg(source.value("title").toString().toHtmlEscaped(),
                      source.value("source_type").toString().toHtmlEscaped(),
@@ -434,7 +434,23 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
         m_packetManager->resetSequence(0);
         m_packetManager->setForceOverwriteSequence(false);
     }
+    if (m_freezeBtn && m_freezeBtn->isChecked()) {
+        m_freezeBtn->setChecked(false);
+    }
+    if (m_autoScrollBtn) {
+        m_autoScrollBtn->setChecked(true);
+    }
+    if (m_filterSource) {
+        m_filterSource->clear();
+    }
+    if (m_filterDest) {
+        m_filterDest->clear();
+    }
+    if (m_filterProtocol) {
+        m_filterProtocol->clear();
+    }
     if (m_expertModel) {
+        m_expertModel->setFrozen(false);
         m_expertModel->setFilter(QString(), QString(), QString());
         m_expertModel->forceRefresh();
     }
@@ -484,19 +500,8 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
         if (iface == "AUTO") {
             iface.clear();
         }
-        if (iface.isEmpty() && m_tshark) {
-            const QString host = QUrl(url).host();
-            m_tshark->cacheInterfaceList();
-            iface = m_tshark->detectInterfaceForHost(host);
-            if (iface.isEmpty()) {
-                if (m_statusLabel) {
-                    m_statusLabel->setText("Probe interface auto-detection failed. Select a capture NIC manually.");
-                }
-                if (m_probeLogView) {
-                    m_probeLogView->append(QString("[WARN] Probe interface auto-detection failed for %1. Manual selection is required.").arg(host));
-                }
-                return;
-            }
+        if (iface.isEmpty() && m_probeLogView) {
+            m_probeLogView->append("[INFO] Probe capture interface: AUTO. Backend resolver will choose the NIC.");
         }
         m_probeClient->sendSubscribeDiagnosis();
         m_probeClient->sendStartCapture(url, iface);

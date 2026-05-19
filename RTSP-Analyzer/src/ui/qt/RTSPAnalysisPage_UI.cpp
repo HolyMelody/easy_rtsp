@@ -30,6 +30,9 @@ void RTSPAnalysisPage::onToggleProbeLinkage(bool enabled)
     m_probeClient->sendSubscribeDiagnosis();
     if (m_isAnalyzing && m_urlInput && !m_urlInput->text().trimmed().isEmpty()) {
         const QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString() : QString("AUTO");
+        if (iface == "AUTO" && m_statusLabel) {
+            m_statusLabel->setText("Probe auto-detection is local-only; if capture looks wrong, select the correct interface manually.");
+        }
         m_probeClient->sendStartCapture(m_urlInput->text().trimmed(), iface == "AUTO" ? QString() : iface);
     }
 }

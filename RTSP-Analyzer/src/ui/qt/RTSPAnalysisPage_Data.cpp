@@ -411,6 +411,17 @@ void RTSPAnalysisPage::onConnectionStatusChanged(const QString& status)
     if (m_statusLabel) {
         m_statusLabel->setText(status);
     }
+    const QString lowered = status.trimmed().toLower();
+    if (m_probeClient && m_probeClient->isConnected() && m_isAnalyzing
+        && m_urlInput && !m_urlInput->text().trimmed().isEmpty()
+        && (lowered.contains("playing") || lowered.contains("connected"))) {
+        const QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString() : QString("AUTO");
+        m_probeClient->sendSubscribeDiagnosis();
+        m_probeClient->sendStartCapture(m_urlInput->text().trimmed(), iface == "AUTO" ? QString() : iface);
+        if (m_probeLogView) {
+            m_probeLogView->append(QString("[INFO] Probe capture armed from status change: %1").arg(status));
+        }
+    }
     appendAiContextEvent("connection_status_changed", "session", status, "info");
 }
 

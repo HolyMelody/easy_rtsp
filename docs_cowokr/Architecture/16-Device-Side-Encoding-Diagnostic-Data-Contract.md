@@ -30,6 +30,11 @@
 7. recent anomalies
 8. bounded evidence excerpts
 
+## 3.1 Evidence Planes
+- Control Plane: RTSP signaling state, keepalive, retries, latency, and negotiation progress.
+- Declaration Plane: SDP media declarations, control URLs, profile-level hints, and sprop fields.
+- In-band Plane: observed SPS/PPS/VPS fingerprints, live change type, and SDP match outcome.
+
 ## 4. Summary Contract
 The active AI/UI contract uses these fields:
 - `session_summary`
@@ -39,6 +44,9 @@ The active AI/UI contract uses these fields:
 - `fingerprint_summary`
 - `qos_network_summary`
 - `packet_protocol_layer_summary`
+- `control_plane_summary`
+- `declaration_plane_summary`
+- `in_band_plane_summary`
 
 Rules:
 - Use semantic summaries first.
@@ -96,6 +104,8 @@ Forward path:
 - RTSP signaling facts: method, status, latency, state transitions, keepalive, retry, timeout.
 - SDP facts: media type, codec, payload type, clock rate, control URL, fmtp fields, warnings.
 - Live bitstream facts: SPS/PPS/VPS fingerprint, change type, parsed resolution, profile, level, SDP match.
+- If no in-band SPS/PPS/VPS is observed, the UI may fall back to a declared SDP parameter-set summary and must label the source explicitly.
+- Do not merge control-plane labels, declaration-plane labels, and in-band labels into one summary string.
 - Packet and transport facts: loss, disorder, sequence gaps, jitter, RTT, bitrate trend.
 - Playback and decoder symptoms: first frame delay, freeze, GOP/IDR anomalies, black screen hints.
 

@@ -32,9 +32,11 @@ void TSharkInterfaceResolver::cacheInterfaceList()
         output = QString::fromUtf8(rawOutput);
     }
 
+    qDebug() << "[TShark] -D output begin";
     for (const QString& line : output.split('\n')) {
         const QString trimmed = line.trimmed();
         if (trimmed.isEmpty()) continue;
+        qDebug() << "[TShark] -D:" << trimmed;
 
         m_interfaceList.append(trimmed);
 
@@ -114,14 +116,6 @@ QString TSharkInterfaceResolver::detectInterfaceForHost(const QString& hostIp)
                             }
                         }
                     }
-                }
-
-                const QString fallbackName = iface.name().trimmed();
-                if (!fallbackName.isEmpty()) {
-                    qWarning() << "[TShark] detectInterfaceForHost: tshark -D did not produce a stable match for"
-                               << iface.humanReadableName()
-                               << "- falling back to local interface name" << fallbackName;
-                    return fallbackName;
                 }
 
                 qDebug() << "[TShark] detectInterfaceForHost: no tshark interface match for" << iface.humanReadableName();

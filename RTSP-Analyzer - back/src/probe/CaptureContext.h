@@ -40,6 +40,9 @@ public:
     // Packet Detail
     QByteArray getPacketDetail(quint64 frameId);
 
+signals:
+    void captureStatus(const QString& message, const QString& level);
+
 private slots:
     void onPacketReceived(const nccs::TSharkPacket& packet);
 

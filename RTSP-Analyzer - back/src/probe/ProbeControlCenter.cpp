@@ -422,6 +422,13 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             CaptureContext* ctx = new CaptureContext(url, this);
             m_clientContexts[client] = ctx;
             qInfo() << "[PROBE] Created CaptureContext for" << url << "interface:" << (requestedIface.isEmpty() ? "AUTO" : requestedIface);
+            connect(ctx, &CaptureContext::captureStatus, this, [this, client](const QString& message, const QString& level) {
+                if (!client || client->state() != QAbstractSocket::ConnectedState) {
+                    return;
+                }
+                sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
+                          makeTextAckPayload(QString("[%1] %2").arg(level, message)));
+            });
 
             QString targetInterface;
             if (!requestedIface.isEmpty() && requestedIface.compare("AUTO", Qt::CaseInsensitive) != 0) {
