@@ -30,6 +30,8 @@ private:
     };
 
     QVector<Slice> m_slices;
+    QMap<QString, double> m_lastDistribution;
+    QString m_lastDistributionKey;
     QStringList m_extraOrder;
     int m_total = 0;
 

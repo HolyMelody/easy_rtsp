@@ -320,33 +320,34 @@ QString diagnosisCardHtml(const QVariantMap& metadata)
     }
 
     QString html;
-    html += "<div style='margin-top:10px;border-top:1px solid #E5E7EB;padding-top:8px;'>";
-    html += "<div style='font-size:12px;font-weight:700;color:#374151;margin-bottom:4px;'>Confidence</div>";
+    html += "<div style='margin-top:10px;padding-top:10px;border-top:1px solid #E2E8F0;'>";
+    html += "<div style='font-size:11px;font-weight:800;color:#2563EB;letter-spacing:0.8px;text-transform:uppercase;margin-bottom:6px;'>Confidence</div>";
     html += QString(
-        "<div style='background:#EEF6FF;border:1px solid #BFDBFE;border-radius:6px;padding:7px 8px;color:#1F2937;'>"
-        "<b>%1</b><br><span style='color:#4B5563;'>%2</span></div>")
+        "<div style='background:#F8FBFF;border:1px solid #BFDBFE;border-radius:12px;padding:10px 12px;color:#0F172A;'>"
+        "<div style='font-weight:800;color:#1D4ED8;margin-bottom:4px;'>%1</div>"
+        "<div style='color:#475569;line-height:1.45;'>%2</div></div>")
         .arg(metadata.value("confidence_label").toString().toHtmlEscaped(),
              metadata.value("confidence_note").toString().toHtmlEscaped());
 
     const QString status = metadata.value("status").toString();
     if (!status.isEmpty()) {
-        html += QString("<div style='font-size:12px;color:#6B7280;margin-top:6px;'>%1</div>")
+        html += QString("<div style='font-size:12px;color:#64748B;margin-top:8px;line-height:1.45;'>%1</div>")
             .arg(status.toHtmlEscaped());
     }
 
     const QVariantList sources = metadata.value("sources").toList();
-    html += "<div style='font-size:12px;font-weight:700;color:#374151;margin:9px 0 4px 0;'>Sources</div>";
+    html += "<div style='font-size:11px;font-weight:800;color:#2563EB;letter-spacing:0.8px;text-transform:uppercase;margin:12px 0 6px 0;'>Sources</div>";
     if (sources.isEmpty()) {
-        html += "<div style='color:#6B7280;'>No bounded evidence source was attached.</div>";
+        html += "<div style='color:#64748B;'>No bounded evidence source was attached.</div>";
     } else {
         html += "<div style='display:block;'>";
         const int maxSources = qMin(6, sources.size());
         for (int i = 0; i < maxSources; ++i) {
             const QVariantMap source = sources.at(i).toMap();
             html += QString(
-                "<div style='border:1px solid #E5E7EB;border-radius:6px;padding:6px 8px;margin:4px 0;background:#FFFFFF;'>"
-                "<div style='font-weight:600;color:#111827;'>%1</div>"
-                "<div style='font-size:11px;color:#6B7280;'>%2 / %3 / %4 %5 / confidence %6</div>"
+                "<div style='border:1px solid #E2E8F0;border-radius:10px;padding:8px 10px;margin:6px 0;background:#FFFFFF;'>"
+                "<div style='font-weight:700;color:#0F172A;'>%1</div>"
+                "<div style='font-size:11px;color:#64748B;line-height:1.4;'>%2 / %3 / %4 %5 / confidence %6</div>"
                 "</div>")
                 .arg(source.value("title").toString().toHtmlEscaped(),
                      source.value("source_type").toString().toHtmlEscaped(),
@@ -356,7 +357,7 @@ QString diagnosisCardHtml(const QVariantMap& metadata)
                      source.value("confidence").toString().toHtmlEscaped());
         }
         if (sources.size() > maxSources) {
-            html += QString("<div style='font-size:11px;color:#6B7280;'>+%1 more bounded sources in AI Context.</div>")
+            html += QString("<div style='font-size:11px;color:#64748B;'>+%1 more bounded sources in AI Context.</div>")
                 .arg(sources.size() - maxSources);
         }
         html += "</div>";
@@ -372,19 +373,30 @@ QString chatBubbleHtml(const QVariantMap& message)
     const QString metadataHtml = diagnosisCardHtml(message.value("metadata").toMap());
     const QString timestamp = message.value("timestamp").toString().toHtmlEscaped();
     const QString align = role == "user" ? "right" : "left";
-    const QString bubbleBg = role == "user" ? "#E8F2FF" : (role == "assistant" ? "#F9FAFB" : "#FFF7ED");
-    const QString border = role == "user" ? "#BBD7FF" : (role == "assistant" ? "#E5E7EB" : "#FED7AA");
-    const QString labelColor = role == "user" ? "#0F6CBD" : (role == "assistant" ? "#374151" : "#9A3412");
-    const QString width = role == "system" ? "92%" : "76%";
+    const QString bubbleBg = role == "user" ? "#EFF6FF" : (role == "assistant" ? "#F8FAFC" : "#FFF7ED");
+    const QString border = role == "user" ? "#BFDBFE" : (role == "assistant" ? "#E2E8F0" : "#FED7AA");
+    const QString labelColor = role == "user" ? "#1D4ED8" : (role == "assistant" ? "#334155" : "#9A3412");
+    const QString width = role == "system" ? "92%" : "78%";
+    const QString borderRadius = role == "user" ? "18px 18px 4px 18px" : "18px 18px 18px 4px";
+    const QString roleBadge = role == "user" ? "You" : (role == "assistant" ? "AI" : "System");
 
     return QString(
         "<div style='margin:10px 0;text-align:%1;'>"
         "<div style='display:inline-block;max-width:%2;text-align:left;'>"
-        "<div style='font-size:11px;color:%3;font-weight:600;margin:0 6px 4px 6px;'>%4 <span style='color:#9CA3AF;font-weight:400;'>%5</span></div>"
-        "<div style='background:%6;border:1px solid %7;border-radius:10px;padding:10px 12px;line-height:1.45;color:#111827;'>%8%9</div>"
+        "<div style='font-size:11px;color:%3;font-weight:800;letter-spacing:0.5px;text-transform:uppercase;margin:0 8px 5px 8px;'>%4 <span style='color:#94A3B8;font-weight:600;text-transform:none;letter-spacing:0;'>%5</span></div>"
+        "<div style='background:%6;border:1px solid %7;border-radius:%8;padding:12px 14px;line-height:1.55;color:#0F172A;'>%9%10</div>"
         "</div>"
         "</div>")
-        .arg(align, width, labelColor, chatRoleLabel(role).toHtmlEscaped(), timestamp, bubbleBg, border, content, metadataHtml);
+        .arg(align)
+        .arg(width)
+        .arg(labelColor)
+        .arg(roleBadge.toHtmlEscaped())
+        .arg(timestamp)
+        .arg(bubbleBg)
+        .arg(border)
+        .arg(borderRadius)
+        .arg(content)
+        .arg(metadataHtml);
 }
 
 } // namespace
@@ -416,6 +428,9 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
 
     m_signalingShadowLog.clear();
     m_sessionStore.clear();
+    m_dirtyTabs.clear();
+    m_protocolPieCacheKey.clear();
+    m_protocolPieCacheValue.clear();
     if (m_diagnosticTimelineWidget) {
         m_diagnosticTimelineWidget->clear();
     }
@@ -455,6 +470,9 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
         m_expertModel->setFrozen(false);
         m_expertModel->setFilter(QString(), QString(), QString());
         m_expertModel->forceRefresh();
+    }
+    if (m_uiRefreshTimer) {
+        m_uiRefreshTimer->stop();
     }
 
     if (m_statusLabel) {
@@ -1629,6 +1647,9 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
 void RTSPAnalysisPage::markAiContextDirty()
 {
     m_aiState.contextDirty = true;
+    if (m_uiRefreshTimer && !m_uiRefreshTimer->isActive()) {
+        m_uiRefreshTimer->start(33);
+    }
 }
 
 void RTSPAnalysisPage::appendAiContextEvent(const QString& type,
@@ -1720,7 +1741,10 @@ void RTSPAnalysisPage::refreshAiContextPreview(bool force)
         }
     }
     const QJsonObject context = buildAiContextSnapshot(false);
-    m_aiContextPreview->setPlainText(buildAiContextPreviewText(context));
+    const QString previewText = buildAiContextPreviewText(context);
+    if (m_aiContextPreview->toPlainText() != previewText) {
+        m_aiContextPreview->setPlainText(previewText);
+    }
     m_aiState.lastContextPreviewRefreshMs = nowMs;
     m_aiState.contextDirty = false;
 }
@@ -1739,7 +1763,10 @@ void RTSPAnalysisPage::onAiCopyContext()
 {
     const QJsonDocument doc(buildAiContextSnapshot(false));
     if (m_aiContextPreview) {
-        m_aiContextPreview->setPlainText(buildAiContextPreviewText(doc.object()));
+        const QString previewText = buildAiContextPreviewText(doc.object());
+        if (m_aiContextPreview->toPlainText() != previewText) {
+            m_aiContextPreview->setPlainText(previewText);
+        }
         m_aiState.contextDirty = false;
     }
     QGuiApplication::clipboard()->setText(QString::fromUtf8(doc.toJson(QJsonDocument::Indented)));

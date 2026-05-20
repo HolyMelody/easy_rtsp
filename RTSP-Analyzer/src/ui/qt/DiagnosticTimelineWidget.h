@@ -51,6 +51,7 @@ private:
 
     QVector<DiagnosticEvent> m_events;
     QVector<DiagnosticEvent> m_visibleEvents;
+    QString m_lastSignature;
 };
 
 } // namespace nccs

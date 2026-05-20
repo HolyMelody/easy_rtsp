@@ -187,6 +187,7 @@ private:
     void markTabRefreshDirty(QWidget* tabWidget);
     void refreshVisibleDirtyTab();
     void refreshAiContextPreviewForActiveTab(bool force = false);
+    void processDeferredUiRefresh();
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);
     void updateLiveFingerprint(const SDPInfo& sdpInfo);
@@ -504,6 +505,8 @@ private:
     bool m_deepDiagnosisTabPrimed = false;
     quint64 m_deepDiagnosisTabRefreshCount = 0;
     QSet<QWidget*> m_dirtyTabs;
+    QString m_protocolPieCacheKey;
+    QMap<QString, double> m_protocolPieCacheValue;
 
     struct TabDescriptor {
         QString id;

@@ -12,6 +12,7 @@
 #include <QSplitter>
 #include <QTextBrowser>
 #include <QVBoxLayout>
+#include <QCryptographicHash>
 
 #include <algorithm>
 #include <utility>
@@ -70,6 +71,27 @@ void DiagnosticTimelineWidget::setEvents(QVector<DiagnosticEvent> events)
     std::sort(m_events.begin(), m_events.end(), [](const DiagnosticEvent& lhs, const DiagnosticEvent& rhs) {
         return lhs.timestampMs < rhs.timestampMs;
     });
+    QByteArray signature;
+    signature.reserve(m_events.size() * 24);
+    for (const auto& event : m_events) {
+        signature.append(QByteArray::number(event.timestampMs));
+        signature.append(':');
+        signature.append(QByteArray::number(event.frameNumber));
+        signature.append(':');
+        signature.append(QByteArray::number(event.videoFrameNo));
+        signature.append(':');
+        signature.append(QByteArray::number(event.gopIndex));
+        signature.append(':');
+        signature.append(event.severity.toUtf8());
+        signature.append(':');
+        signature.append(event.category.toUtf8());
+        signature.append('|');
+    }
+    const QString nextSignature = QString::fromLatin1(QCryptographicHash::hash(signature, QCryptographicHash::Sha1).toHex());
+    if (nextSignature == m_lastSignature) {
+        return;
+    }
+    m_lastSignature = nextSignature;
     rebuild();
 }
 
@@ -77,6 +99,7 @@ void DiagnosticTimelineWidget::clear()
 {
     m_events.clear();
     m_visibleEvents.clear();
+    m_lastSignature.clear();
     if (m_eventList) {
         m_eventList->clear();
     }
@@ -157,6 +180,7 @@ void DiagnosticTimelineWidget::rebuild()
 
     m_visibleEvents.clear();
     m_eventList->clear();
+    m_eventList->setUpdatesEnabled(false);
     for (const auto& event : m_events) {
         if (!matchesFilters(event)) {
             continue;
@@ -167,6 +191,7 @@ void DiagnosticTimelineWidget::rebuild()
         auto* item = new QListWidgetItem(itemText, m_eventList);
         item->setToolTip(event.summary);
     }
+    m_eventList->setUpdatesEnabled(true);
 
     updateSummary(m_visibleEvents);
     if (m_visibleEvents.isEmpty()) {

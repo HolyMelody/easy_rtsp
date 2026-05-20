@@ -742,7 +742,16 @@ void RTSPAnalysisPage::updateProtocolPie()
     if (!m_protocolPieWidget) {
         return;
     }
-    m_protocolPieWidget->setData(buildProtocolDistribution(2000));
+    const QString cacheKey = QString("%1|%2|%3|%4")
+        .arg(m_filterSource ? m_filterSource->text().trimmed() : QString(),
+             m_filterDest ? m_filterDest->text().trimmed() : QString(),
+             m_filterProtocol ? m_filterProtocol->text().trimmed() : QString(),
+             QString::number(m_sessionStore.packetCount()));
+    if (cacheKey != m_protocolPieCacheKey) {
+        m_protocolPieCacheValue = buildProtocolDistribution(2000);
+        m_protocolPieCacheKey = cacheKey;
+    }
+    m_protocolPieWidget->setData(m_protocolPieCacheValue);
 }
 
 QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
@@ -1045,6 +1054,9 @@ void RTSPAnalysisPage::markTabRefreshDirty(QWidget* tabWidget)
 {
     if (tabWidget) {
         m_dirtyTabs.insert(tabWidget);
+        if (m_uiRefreshTimer && !m_uiRefreshTimer->isActive()) {
+            m_uiRefreshTimer->start(33);
+        }
     }
 }
 
@@ -1061,6 +1073,19 @@ void RTSPAnalysisPage::refreshVisibleDirtyTab()
 
     m_dirtyTabs.remove(tabWidget);
     refreshTabScopedViews(tabWidget);
+}
+
+void RTSPAnalysisPage::processDeferredUiRefresh()
+{
+    if (!m_analysisTabs) {
+        return;
+    }
+
+    refreshVisibleDirtyTab();
+
+    if (m_analysisTabs->currentWidget() == m_aiAnalysisWidget) {
+        refreshAiContextPreview(false);
+    }
 }
 
 void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)

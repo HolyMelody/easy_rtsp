@@ -9,6 +9,7 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QVBoxLayout>
+#include <QCryptographicHash>
 
 namespace nccs {
 
@@ -167,6 +168,30 @@ void RtpStreamInventoryWidget::setStreams(const QVector<RtpStreamInfo>& streams)
         return;
     }
 
+    QByteArray signature;
+    signature.reserve(streams.size() * 48);
+    for (const auto& stream : streams) {
+        signature.append(stream.streamId.toUtf8());
+        signature.append(':');
+        signature.append(QByteArray::number(stream.packetCount));
+        signature.append(':');
+        signature.append(QByteArray::number(stream.lossCount));
+        signature.append(':');
+        signature.append(QByteArray::number(stream.jitterMs, 'f', 3));
+        signature.append(':');
+        signature.append(QByteArray::number(stream.bitrateKbps, 'f', 3));
+        signature.append(':');
+        signature.append(QByteArray::number(stream.firstSeq));
+        signature.append(':');
+        signature.append(QByteArray::number(stream.lastSeq));
+        signature.append('|');
+    }
+    const QString nextSignature = QString::fromLatin1(QCryptographicHash::hash(signature, QCryptographicHash::Sha1).toHex());
+    if (nextSignature == m_lastSignature) {
+        return;
+    }
+    m_lastSignature = nextSignature;
+
     const bool hasData = !streams.isEmpty();
     m_table->setVisible(hasData);
     m_emptyLabel->setVisible(!hasData);
@@ -176,6 +201,7 @@ void RtpStreamInventoryWidget::setStreams(const QVector<RtpStreamInfo>& streams)
     }
 
     m_table->setUpdatesEnabled(false);
+    m_table->setSortingEnabled(false);
     m_table->setRowCount(streams.size());
     for (int row = 0; row < streams.size(); ++row) {
         const RtpStreamInfo& stream = streams.at(row);
@@ -209,6 +235,7 @@ void RtpStreamInventoryWidget::setStreams(const QVector<RtpStreamInfo>& streams)
             m_table->setItem(row, col, item);
         }
     }
+    m_table->setSortingEnabled(true);
     m_table->setUpdatesEnabled(true);
 }
 

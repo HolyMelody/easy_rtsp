@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QCryptographicHash>
 #include <QWheelEvent>
 
 namespace nccs {
@@ -138,6 +139,14 @@ GopBarWidget::GopBarWidget(QWidget* parent)
 
 void GopBarWidget::updateData(const QVector<NALUInfo>& history, const QVector<GopSummaryItem>& gops)
 {
+    const QString cacheKey = buildCacheKey(history, gops);
+    if (cacheKey == m_lastCacheKey) {
+        if (m_useGroupView) {
+            update();
+        }
+        return;
+    }
+    m_lastCacheKey = cacheKey;
     m_history = history;
     m_gops = gops;
     rebuildFrameCache();
@@ -166,6 +175,52 @@ void GopBarWidget::updateData(const QVector<NALUInfo>& history, const QVector<Go
     update();
 }
 
+QString GopBarWidget::buildCacheKey(const QVector<NALUInfo>& history, const QVector<GopSummaryItem>& gops) const
+{
+    QByteArray key;
+    key.reserve((history.size() + gops.size()) * 24);
+    key.append(QByteArray::number(history.size()));
+    key.append('|');
+    key.append(QByteArray::number(gops.size()));
+    key.append('|');
+    if (!history.isEmpty()) {
+        const auto& first = history.first();
+        const auto& last = history.last();
+        key.append(QByteArray::number(first.timestampMs));
+        key.append(':');
+        key.append(QByteArray::number(first.size));
+        key.append(':');
+        key.append(QByteArray::number(last.timestampMs));
+        key.append(':');
+        key.append(QByteArray::number(last.size));
+        key.append(':');
+        key.append(QByteArray::number(last.videoFrameNo));
+    }
+    key.append('|');
+    if (!gops.isEmpty()) {
+        const auto& first = gops.first();
+        const auto& last = gops.last();
+        key.append(QByteArray::number(first.gopIndex));
+        key.append(':');
+        key.append(QByteArray::number(first.frameCount));
+        key.append(':');
+        key.append(QByteArray::number(last.gopIndex));
+        key.append(':');
+        key.append(QByteArray::number(last.frameCount));
+        key.append(':');
+        key.append(QByteArray::number(last.representativeFrameNo));
+        key.append(':');
+        key.append(QByteArray::number(last.durationMs));
+        key.append(':');
+        key.append(QByteArray::number(last.lossCount));
+        key.append(':');
+        key.append(QByteArray::number(last.invalidCount));
+        key.append(':');
+        key.append(QByteArray::number(static_cast<int>(last.health)));
+    }
+    return QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex());
+}
+
 void GopBarWidget::rebuildFrameCache()
 {
     QElapsedTimer timer;
@@ -191,9 +246,7 @@ void GopBarWidget::rebuildFrameCache()
             const QVector<int> legacyHealth = packetManager->getFrameHealthMap(nalu.videoFrameNo);
             int probeLoss = 0;
             for (int status : legacyHealth) {
-                if (status == 1) {
-                    ++probeLoss;
-                }
+                probeLoss += (status == 1);
             }
             if (probeLoss > 0 && frameHealth == PacketSummary::HEALTHY) {
                 frameHealth = (nalu.type == NALUType::IDR)
@@ -298,8 +351,6 @@ void GopBarWidget::paintGopView(QPainter& painter)
     painter.drawText(QRect(contentRect.left() + 6, cardTop + cardHeight - ribbonHeight - 8, leftMargin - 18, ribbonHeight),
         Qt::AlignRight | Qt::AlignVCenter, "health");
 
-    QElapsedTimer paintTimer;
-    paintTimer.start();
     if (m_gops.isEmpty()) {
         painter.setPen(QColor("#8E8E93"));
         painter.setFont(QFont("Segoe UI", 10));
@@ -317,14 +368,20 @@ void GopBarWidget::paintGopView(QPainter& painter)
     const double minVisibleX = contentRect.left() + leftMargin;
     double currentX = minVisibleX - animatedPan;
 
-    for (const auto& span : m_gops) {
+    const double visibleLeft = contentRect.left() + leftMargin;
+    const double visibleRight = contentRect.right();
+    for (int i = 0; i < m_gops.size(); ++i) {
+        const auto& span = m_gops.at(i);
         const double drawWidth = effectiveStep - 1.0;
         const QRectF cardRect(currentX, cardTop, drawWidth, cardHeight);
         currentX += effectiveStep + cardGap;
 
         m_gopCardRects.push_back(cardRect);
-        if (cardRect.right() < contentRect.left() + leftMargin || cardRect.left() > contentRect.right()) {
+        if (cardRect.right() < visibleLeft) {
             continue;
+        }
+        if (cardRect.left() > visibleRight) {
+            break;
         }
 
         const QColor fill = span.health == PacketSummary::CRITICAL ? QColor("#DC3545")
@@ -343,7 +400,7 @@ void GopBarWidget::paintGopView(QPainter& painter)
         painter.setBrush(trail);
         painter.drawRoundedRect(trailRect, 3, 3);
 
-        const QString stageLabel = (m_gops.size() > 0 && &span == &m_gops.last()) ? QString("LIVE") : QString("DONE");
+        const QString stageLabel = (i == m_gops.size() - 1) ? QString("LIVE") : QString("DONE");
 
         const QRectF titleRect = cardRect.adjusted(14, 12, -14, -12);
         painter.setPen(Qt::white);
@@ -384,20 +441,10 @@ void GopBarWidget::paintGopView(QPainter& painter)
                          QString("%1 | Representative frame #%2").arg(stageLabel).arg(span.representativeFrameNo));
     }
 
-    static quint64 s_paintGopCount = 0;
-    ++s_paintGopCount;
-    if (shouldLogHotPath(s_paintGopCount)) {
-        qDebug() << "[GopBar][PaintGop]"
-                 << "history=" << m_history.size()
-                 << "spans=" << m_gops.size()
-                 << "elapsedMs=" << paintTimer.elapsed();
-    }
 }
 
 void GopBarWidget::paintFrameView(QPainter& painter)
 {
-    QElapsedTimer paintTimer;
-    paintTimer.start();
     const double widthPx = width();
     const double heightPx = height();
     const int leftMargin = 100;
@@ -443,7 +490,10 @@ void GopBarWidget::paintFrameView(QPainter& painter)
         const double blockWidth = static_cast<double>(widthSeed) / m_frameTotalBytes * effectiveWidth;
         currentX -= blockWidth;
 
-        if (currentX + blockWidth <= leftMargin || currentX >= widthPx) {
+        if (currentX + blockWidth <= leftMargin) {
+            break;
+        }
+        if (currentX >= widthPx) {
             continue;
         }
 
@@ -510,13 +560,6 @@ void GopBarWidget::paintFrameView(QPainter& painter)
         }
     }
 
-    static quint64 s_paintFrameCount = 0;
-    ++s_paintFrameCount;
-    if (shouldLogHotPath(s_paintFrameCount)) {
-        qDebug() << "[GopBar][PaintFrame]"
-                 << "history=" << m_history.size()
-                 << "elapsedMs=" << paintTimer.elapsed();
-    }
 }
 
 void GopBarWidget::paintEvent(QPaintEvent* event)

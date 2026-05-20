@@ -6,6 +6,7 @@
 #include <QPair>
 #include <QMouseEvent>
 #include <QPainterPath>
+#include <QCryptographicHash>
 #include <cmath>
 
 #ifndef M_PI
@@ -122,6 +123,20 @@ void ProtocolPieWidget::leaveEvent(QEvent* event)
 
 void ProtocolPieWidget::setData(const QMap<QString, double>& distribution)
 {
+    QByteArray keyBytes;
+    keyBytes.reserve(distribution.size() * 24);
+    for (auto it = distribution.constBegin(); it != distribution.constEnd(); ++it) {
+        keyBytes.append(it.key().toUtf8());
+        keyBytes.append(':');
+        keyBytes.append(QByteArray::number(it.value(), 'f', 3));
+        keyBytes.append('|');
+    }
+    const QString nextKey = QString::fromLatin1(QCryptographicHash::hash(keyBytes, QCryptographicHash::Sha1).toHex());
+    if (nextKey == m_lastDistributionKey) {
+        return;
+    }
+    m_lastDistributionKey = nextKey;
+    m_lastDistribution = distribution;
     m_slices.clear();
     m_total = 0;
 
@@ -166,6 +181,8 @@ void ProtocolPieWidget::clear()
     m_slices.clear();
     m_extraOrder.clear();
     m_total = 0;
+    m_lastDistribution.clear();
+    m_lastDistributionKey.clear();
     update();
 }
 

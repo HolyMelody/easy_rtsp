@@ -82,6 +82,8 @@ void AnalysisSessionStore::clear()
     m_frameDiagnostics.clear();
     m_sdpInfo = SDPInfo();
     m_rtpStreams.clear();
+    m_cachedRtpStreamSummary.clear();
+    m_rtpStreamSummaryDirty = true;
     m_firstPacketSequence = 0;
     m_gopSummaryHistorySize = 0;
     m_gopSummaryRequiresFullRebuild = false;
@@ -130,12 +132,14 @@ void AnalysisSessionStore::addRtpStats(const RTPStats& stats)
             ? stream.lossCount * 100.0 / static_cast<double>(denominator)
             : 0.0;
     }
+    m_rtpStreamSummaryDirty = true;
 }
 
 void AnalysisSessionStore::updateRtpStreamSdpInfo(const SDPInfo& sdpInfo)
 {
     m_sdpInfo = sdpInfo;
     refreshRtpStreamSdpMetadata();
+    m_rtpStreamSummaryDirty = true;
 }
 
 void AnalysisSessionStore::addDiagnosticEvent(const DiagnosticEvent& event)
@@ -392,18 +396,23 @@ NaluSummary AnalysisSessionStore::naluSummary() const
 
 QVector<RtpStreamInfo> AnalysisSessionStore::rtpStreamSummary() const
 {
-    QVector<RtpStreamInfo> streams;
-    streams.reserve(m_rtpStreams.size());
-    for (auto it = m_rtpStreams.constBegin(); it != m_rtpStreams.constEnd(); ++it) {
-        streams.append(it.value());
+    if (!m_rtpStreamSummaryDirty) {
+        return m_cachedRtpStreamSummary;
     }
-    std::sort(streams.begin(), streams.end(), [](const RtpStreamInfo& lhs, const RtpStreamInfo& rhs) {
+
+    m_cachedRtpStreamSummary.clear();
+    m_cachedRtpStreamSummary.reserve(m_rtpStreams.size());
+    for (auto it = m_rtpStreams.constBegin(); it != m_rtpStreams.constEnd(); ++it) {
+        m_cachedRtpStreamSummary.append(it.value());
+    }
+    std::sort(m_cachedRtpStreamSummary.begin(), m_cachedRtpStreamSummary.end(), [](const RtpStreamInfo& lhs, const RtpStreamInfo& rhs) {
         if (lhs.packetCount != rhs.packetCount) {
             return lhs.packetCount > rhs.packetCount;
         }
         return lhs.streamId < rhs.streamId;
     });
-    return streams;
+    m_rtpStreamSummaryDirty = false;
+    return m_cachedRtpStreamSummary;
 }
 
 QVector<DiagnosticEvent> AnalysisSessionStore::diagnosticEvents() const

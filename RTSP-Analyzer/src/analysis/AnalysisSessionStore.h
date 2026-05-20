@@ -76,6 +76,8 @@ private:
     QMap<uint64_t, FrameDiagnostic> m_frameDiagnostics;
     SDPInfo m_sdpInfo;
     QMap<QString, RtpStreamInfo> m_rtpStreams;
+    mutable QVector<RtpStreamInfo> m_cachedRtpStreamSummary;
+    mutable bool m_rtpStreamSummaryDirty = true;
     qint64 m_firstPacketSequence = 0;
     int m_gopSummaryHistorySize = 0;
     bool m_gopSummaryRequiresFullRebuild = false;

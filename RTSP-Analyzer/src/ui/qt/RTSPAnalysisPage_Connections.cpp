@@ -1,4 +1,4 @@
-﻿#include "RTSPAnalysisPage.h"
+#include "RTSPAnalysisPage.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QTextCursor>
 #include <QTextStream>
+#include <QSignalBlocker>
 #include <QTimer>
 
 #include "ModernMessageDialog.h"
@@ -205,8 +206,6 @@ void RTSPAnalysisPage::setupConnections()
                 m_lastStatTimer.restart();
                 markTabRefreshDirty(m_deepDiagnosisWidget);
             }
-            refreshVisibleDirtyTab();
-
             if (s_packetsUpdatedCount <= 5 || (s_packetsUpdatedCount % 100) == 0) {
                 const QString currentTab = (m_analysisTabs && m_analysisTabs->currentWidget())
                     ? m_analysisTabs->tabText(m_analysisTabs->currentIndex())
