@@ -19,7 +19,13 @@ public:
     void setStreams(const QVector<RtpStreamInfo>& streams);
     void setEmptyStateText(const QString& text);
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+    void copySelectedRows();
+    QString rowText(int row) const;
+
     QString formatInt(int value) const;
     QString formatU64(quint64 value) const;
     QString formatDouble(double value, int decimals = 2) const;

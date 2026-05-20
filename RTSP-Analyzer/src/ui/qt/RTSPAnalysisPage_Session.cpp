@@ -1660,6 +1660,43 @@ void RTSPAnalysisPage::appendAiContextEvent(const QString& type,
     markAiContextDirty();
 }
 
+void RTSPAnalysisPage::recordDiagnosticEvent(const QString& category,
+                                             const QString& severity,
+                                             const QString& title,
+                                             const QString& summary,
+                                             const QString& source,
+                                             const QString& evidence,
+                                             const QString& protocol,
+                                             qint64 frameNumber,
+                                             qint64 videoFrameNo,
+                                             qint64 gopIndex,
+                                             const QMap<QString, QString>& rawFields)
+{
+    DiagnosticEvent event;
+    event.timestampMs = QDateTime::currentMSecsSinceEpoch();
+    event.type = category.trimmed().isEmpty() ? title : category.trimmed();
+    const QString normalizedCategory = event.type.trimmed().toUpper();
+    if (normalizedCategory == "RTSP" || normalizedCategory == "SDP" || normalizedCategory == "RTP"
+        || normalizedCategory == "GOP" || normalizedCategory == "NALU" || normalizedCategory == "PROBE"
+        || normalizedCategory == "DECODER" || normalizedCategory == "AI") {
+        event.category = normalizedCategory;
+    } else {
+        event.category = "Other";
+    }
+    event.source = source;
+    event.title = title.trimmed().isEmpty() ? event.type : title.trimmed();
+    event.summary = summary.left(500);
+    event.severity = severity.trimmed().isEmpty() ? QString("info") : severity.trimmed().toLower();
+    event.evidence = evidence.left(1000);
+    event.protocol = protocol;
+    event.frameNumber = frameNumber;
+    event.videoFrameNo = videoFrameNo;
+    event.gopIndex = gopIndex;
+    event.rawFields = rawFields;
+    m_sessionStore.addDiagnosticEvent(event);
+    markTabRefreshDirty(m_diagnosticTimelineWidget);
+}
+
 void RTSPAnalysisPage::refreshAiContextPreview(bool force)
 {
     if (!m_aiContextPreview) {

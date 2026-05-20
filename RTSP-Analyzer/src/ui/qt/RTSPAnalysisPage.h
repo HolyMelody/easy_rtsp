@@ -218,6 +218,17 @@ private:
                               const QString& summary,
                               const QString& severity = "info",
                               const QJsonObject& evidence = QJsonObject());
+    void recordDiagnosticEvent(const QString& category,
+                               const QString& severity,
+                               const QString& title,
+                               const QString& summary,
+                               const QString& source,
+                               const QString& evidence = QString(),
+                               const QString& protocol = QString(),
+                               qint64 frameNumber = -1,
+                               qint64 videoFrameNo = -1,
+                               qint64 gopIndex = -1,
+                               const QMap<QString, QString>& rawFields = QMap<QString, QString>());
     void refreshAiContextPreview(bool force = false);
     QString redactRtspUrl(const QString& url) const;
     AiEvidenceProvider::SessionSnapshot buildAiEvidenceSnapshot() const;
@@ -435,6 +446,8 @@ private:
     QCheckBox* m_enablePerformanceCheck = nullptr;
     QCheckBox* m_hideKeepAliveCheck = nullptr;
     QCheckBox* m_enableGopCheck = nullptr;
+    QCheckBox* m_enableDiagnosticTimelineCheck = nullptr;
+    QCheckBox* m_enableRtpInventoryCheck = nullptr;
     QCheckBox* m_enableQosCheck = nullptr;
     QCheckBox* m_enableSdpCheck = nullptr;
     QCheckBox* m_enableAiCheck = nullptr;

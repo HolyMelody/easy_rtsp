@@ -208,6 +208,25 @@ void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
     if (m_sequenceDiagramWidget) {
         updateSequenceDiagram();
     }
+    if (record.statusCode >= 400) {
+        recordDiagnosticEvent("RTSP",
+                              "error",
+                              "RTSP signaling error",
+                              QString("%1 %2 -> %3 %4")
+                                  .arg(record.direction,
+                                       safeMethodLabel(record),
+                                       QString::number(record.statusCode),
+                                       record.statusText),
+                              "rtsp",
+                              QString("latency=%1ms").arg(record.latencyMs));
+    } else if (record.method.trimmed().compare("GET_PARAMETER", Qt::CaseInsensitive) == 0 && record.latencyMs > 2500) {
+        recordDiagnosticEvent("RTSP",
+                              "warning",
+                              "RTSP keepalive latency high",
+                              QString("%1 %2 latency=%3ms").arg(record.direction, safeMethodLabel(record)).arg(record.latencyMs),
+                              "rtsp",
+                              QString("headers=%1").arg(record.headers.size()));
+    }
     markTabRefreshDirty(m_aiAnalysisWidget);
     if (record.method.trimmed().compare("GET_PARAMETER", Qt::CaseInsensitive) == 0) {
         appendAiContextEvent("keepalive_event", "signaling",
@@ -269,18 +288,7 @@ void RTSPAnalysisPage::onSignalingRecordSelected(const SignalingRecord& record)
 void RTSPAnalysisPage::onAnomalyDetected(const QString& type, const QString& description)
 {
     const QString timestamp = QDateTime::currentDateTime().toString(Qt::ISODate);
-    DiagnosticEvent event;
-    event.timestampMs = QDateTime::currentMSecsSinceEpoch();
-    event.type = type;
-    event.category = type;
-    event.source = "analyzer";
-    event.title = type;
-    event.summary = description;
-    event.severity = "warning";
-    event.evidence = description;
-    event.recommendation = "Inspect the related protocol or media layer evidence around this timestamp.";
-    m_sessionStore.addDiagnosticEvent(event);
-    markTabRefreshDirty(m_diagnosticTimelineWidget);
+    recordDiagnosticEvent(type, "warning", type, description, "analyzer", description);
     appendAiContextEvent("anomaly_detected", "analyzer",
                          QString("%1 - %2").arg(type, description),
                          "warning");
@@ -356,6 +364,27 @@ void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
     updateSDPTranslation(merged);
     updateLiveFingerprint(merged);
     markTabRefreshDirty(m_rtpInventoryWidget);
+    if (merged.mediaStreams.isEmpty()) {
+        recordDiagnosticEvent("SDP",
+                              "error",
+                              "SDP parse produced no media streams",
+                              "No media streams were available after parsing the SDP payload.",
+                              "sdp",
+                              QString("warnings=%1 raw_lines=%2")
+                                  .arg(merged.warnings.size())
+                                  .arg(merged.rawLines.size()));
+    } else if (merged.hasWarnings || !merged.warnings.isEmpty()) {
+        recordDiagnosticEvent("SDP",
+                              "warning",
+                              "SDP warning",
+                              merged.warnings.join("; "),
+                              "sdp",
+                              merged.warnings.join("; "),
+                              QString(),
+                              -1,
+                              -1,
+                              -1);
+    }
     appendAiContextEvent("sdp_parsed", "sdp",
                          QString("SDP parsed with %1 media stream(s)").arg(merged.mediaStreams.size()),
                          merged.hasWarnings ? "warning" : "info");
@@ -387,6 +416,22 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
 
     m_sessionStore.addRtpStats(effectiveStats);
     markTabRefreshDirty(m_rtpInventoryWidget);
+    if (effectiveStats.lostPackets > 0 || effectiveStats.disorderedPackets > 0 || effectiveStats.corruptPackets > 0 || effectiveStats.jitterMs > 120.0) {
+        recordDiagnosticEvent("RTP",
+                              effectiveStats.corruptPackets > 0 ? "error" : "warning",
+                              "RTP stream anomaly",
+                              QString("lost=%1 disordered=%2 corrupt=%3 jitter=%4 bitrate=%5")
+                                  .arg(effectiveStats.lostPackets)
+                                  .arg(effectiveStats.disorderedPackets)
+                                  .arg(effectiveStats.corruptPackets)
+                                  .arg(QString::number(effectiveStats.jitterMs, 'f', 1))
+                                  .arg(QString::number(effectiveStats.bitrateKbps, 'f', 1)),
+                              "rtp",
+                              QString("lost=%1 disordered=%2 corrupt=%3")
+                                  .arg(effectiveStats.lostPackets)
+                                  .arg(effectiveStats.disorderedPackets)
+                                  .arg(effectiveStats.corruptPackets));
+    }
     markAiContextDirty();
 }
 
@@ -398,6 +443,29 @@ void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
         m_naluPendingQueue.append(info);
     }
     markTabRefreshDirty(m_naluTimelineWidget);
+    if (!info.complianceValid) {
+        recordDiagnosticEvent("NALU",
+                              "warning",
+                              info.typeName.isEmpty() ? "NALU compliance issue" : info.typeName,
+                              info.complianceError.isEmpty() ? "NALU compliance check failed" : info.complianceError,
+                              "nalu",
+                              info.complianceError,
+                              QString(),
+                              -1,
+                              info.videoFrameNo,
+                              info.gopIndex);
+    } else if (info.type == NALUType::SEI || info.type == NALUType::Unknown) {
+        recordDiagnosticEvent("NALU",
+                              "info",
+                              info.typeName.isEmpty() ? "NALU observed" : info.typeName,
+                              QString("frame=%1 size=%2").arg(info.videoFrameNo).arg(info.size),
+                              "nalu",
+                              QString(),
+                              QString(),
+                              -1,
+                              info.videoFrameNo,
+                              info.gopIndex);
+    }
     if (info.type == NALUType::SPS || info.type == NALUType::VPS || info.type == NALUType::PPS) {
         updateLiveFingerprint(m_lastSdpInfo);
     }
@@ -415,6 +483,24 @@ void RTSPAnalysisPage::onGopMetricsUpdated(const GOPMetrics& metrics)
         .arg(QString::number(metrics.gopStability, 'f', 1))
         .arg(frameCount)
         .arg(QString::number(durationMs, 'f', 0)));
+    if (!metrics.anomalyType.isEmpty() || metrics.gopStability < 80.0 || metrics.timingScore < 80.0) {
+        recordDiagnosticEvent("GOP",
+                              (metrics.gopStability < 60.0 || metrics.timingScore < 60.0) ? "error" : "warning",
+                              metrics.anomalyType.isEmpty() ? "GOP instability" : metrics.anomalyType,
+                              QString("stability=%1 frames=%2 duration=%3 timing=%4")
+                                  .arg(QString::number(metrics.gopStability, 'f', 1))
+                                  .arg(frameCount)
+                                  .arg(QString::number(durationMs, 'f', 0))
+                                  .arg(QString::number(metrics.timingScore, 'f', 1)),
+                              "gop",
+                              QString("last_gop_frames=%1 last_gop_duration_ms=%2")
+                                  .arg(metrics.lastGopFrameCount)
+                                  .arg(QString::number(metrics.lastGopDurationMs, 'f', 0)),
+                              QString(),
+                              -1,
+                              -1,
+                              -1);
+    }
 }
 
 void RTSPAnalysisPage::onMetadataReady(int, const StreamMetadata& metadata)
@@ -447,6 +533,20 @@ void RTSPAnalysisPage::onMetadataReady(int, const StreamMetadata& metadata)
             m_analyzer->updateSDPInfo(m_lastSdpInfo);
             updateSDPTranslation(m_lastSdpInfo);
             updateLiveFingerprint(m_lastSdpInfo);
+            recordDiagnosticEvent("Decoder",
+                                  "info",
+                                  "Decoder metadata updated",
+                                  QString("%1 %2x%3 %4")
+                                      .arg(metadata.codec)
+                                      .arg(metadata.width)
+                                      .arg(metadata.height)
+                                      .arg(metadata.pixelFormat),
+                                  "decoder",
+                                  QString("extradata=%1").arg(metadata.extradata.size()),
+                                  QString(),
+                                  -1,
+                                  -1,
+                                  -1);
         }
     }
 }
@@ -467,6 +567,14 @@ void RTSPAnalysisPage::onConnectionStatusChanged(const QString& status)
             m_probeLogView->append(QString("[INFO] Probe capture armed from status change: %1").arg(status));
         }
     }
+    if (lowered.contains("error") || lowered.contains("failed") || lowered.contains("disconnect")) {
+        recordDiagnosticEvent("RTSP",
+                              lowered.contains("error") ? "error" : "warning",
+                              "Session state change",
+                              status,
+                              "session",
+                              status);
+    }
     appendAiContextEvent("connection_status_changed", "session", status, "info");
 }
 
@@ -478,6 +586,12 @@ void RTSPAnalysisPage::onErrorOccurred(const QString& error)
     if (m_isShuttingDown || (isBenignShutdownError(error) && !isVisible())) {
         return;
     }
+    recordDiagnosticEvent("Decoder",
+                          "error",
+                          "Analysis error",
+                          error,
+                          "decoder",
+                          error);
     ModernMessageDialog::showError(this, "Analysis Error", error);
 }
 

@@ -115,9 +115,9 @@ void RTSPAnalysisPage::setupAnalysisArea()
     registerAnalysisTab("assessment", "Assessment", m_scoreDashboardWidget, 2, nullptr, true);
     registerAnalysisTab("gop-analysis", "GOP Analysis", m_naluTimelineWidget, 3, m_enableGopCheck, false,
                         &RTSPAnalysisPage::refreshGopAnalysisTab);
-    registerAnalysisTab("forensic-timeline", "Forensic Timeline", m_diagnosticTimelineWidget, 10, nullptr, true,
+    registerAnalysisTab("forensic-timeline", "Forensic Timeline", m_diagnosticTimelineWidget, 10, m_enableDiagnosticTimelineCheck, false,
                         &RTSPAnalysisPage::refreshDiagnosticTimelineTab);
-    registerAnalysisTab("rtp-inventory", "RTP Inventory", m_rtpInventoryWidget, 4, nullptr, true,
+    registerAnalysisTab("rtp-inventory", "RTP Inventory", m_rtpInventoryWidget, 4, m_enableRtpInventoryCheck, false,
                         &RTSPAnalysisPage::refreshRtpInventoryTab);
     registerAnalysisTab("deep-diagnosis", "Deep Diagnosis", m_deepDiagnosisWidget, 4, m_enableExpertCheck, false,
                         &RTSPAnalysisPage::refreshDeepDiagnosisTab);

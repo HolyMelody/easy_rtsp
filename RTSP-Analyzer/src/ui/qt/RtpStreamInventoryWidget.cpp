@@ -1,6 +1,13 @@
 #include "RtpStreamInventoryWidget.h"
 
+#include <QApplication>
+#include <QClipboard>
+#include <QContextMenuEvent>
+#include <QEvent>
 #include <QHeaderView>
+#include <QMenu>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QVBoxLayout>
 
 namespace nccs {
@@ -34,12 +41,13 @@ RtpStreamInventoryWidget::RtpStreamInventoryWidget(QWidget* parent)
     });
     m_table->setAlternatingRowColors(true);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_table->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->verticalHeader()->setVisible(false);
     m_table->horizontalHeader()->setStretchLastSection(true);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_table->setWordWrap(true);
+    m_table->viewport()->installEventFilter(this);
     m_table->setVisible(false);
 
     layout->addWidget(m_emptyLabel);
@@ -51,6 +59,65 @@ void RtpStreamInventoryWidget::setEmptyStateText(const QString& text)
     if (m_emptyLabel) {
         m_emptyLabel->setText(text);
     }
+}
+
+bool RtpStreamInventoryWidget::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_table->viewport()) {
+        if (event->type() == QEvent::KeyPress) {
+            auto* keyEvent = static_cast<QKeyEvent*>(event);
+            if (keyEvent->matches(QKeySequence::Copy)) {
+                copySelectedRows();
+                return true;
+            }
+        } else if (event->type() == QEvent::ContextMenu) {
+            auto* contextEvent = static_cast<QContextMenuEvent*>(event);
+            QMenu menu(this);
+            QAction* copyAction = menu.addAction("Copy Selected Rows");
+            copyAction->setEnabled(!m_table->selectionModel()->selectedRows().isEmpty());
+            connect(copyAction, &QAction::triggered, this, &RtpStreamInventoryWidget::copySelectedRows);
+            menu.exec(contextEvent->globalPos());
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+QString RtpStreamInventoryWidget::rowText(int row) const
+{
+    QStringList values;
+    values.reserve(m_table ? m_table->columnCount() : 0);
+    for (int col = 0; m_table && col < m_table->columnCount(); ++col) {
+        const auto* item = m_table->item(row, col);
+        values.append(item ? item->text().trimmed() : QString());
+    }
+    return values.join('\t');
+}
+
+void RtpStreamInventoryWidget::copySelectedRows()
+{
+    if (!m_table || !m_table->selectionModel()) {
+        return;
+    }
+
+    const QModelIndexList rows = m_table->selectionModel()->selectedRows();
+    if (rows.isEmpty()) {
+        return;
+    }
+
+    QVector<int> sortedRows;
+    sortedRows.reserve(rows.size());
+    for (const auto& index : rows) {
+        sortedRows.append(index.row());
+    }
+    std::sort(sortedRows.begin(), sortedRows.end());
+
+    QStringList output;
+    output.reserve(sortedRows.size());
+    for (int row : sortedRows) {
+        output.append(rowText(row));
+    }
+    QApplication::clipboard()->setText(output.join('\n'));
 }
 
 QString RtpStreamInventoryWidget::formatInt(int value) const

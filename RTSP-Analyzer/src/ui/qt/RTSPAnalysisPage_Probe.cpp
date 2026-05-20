@@ -34,6 +34,32 @@ void RTSPAnalysisPage::reconnectProbeSignals()
                          << "proto=" << packet.protocol
                          << "managerCount=" << (qulonglong)m_packetManager->count();
             }
+            if (packet.hasSeqGap || packet.healthStatus != PacketSummary::HEALTHY || packet.lossCount > 0) {
+                const QString proto = packet.protocol.trimmed().toUpper();
+                const QString category = proto.contains("RTSP") ? "RTSP"
+                    : (proto.contains("RTP") ? "RTP"
+                    : (proto.contains("RTCP") ? "RTP"
+                    : (proto.contains("SDP") ? "SDP" : "PROBE")));
+                recordDiagnosticEvent(category,
+                                      packet.healthStatus == PacketSummary::CRITICAL ? "error" : "warning",
+                                      "Probe packet anomaly",
+                                      QString("frame=%1 proto=%2 seq_gap=%3 loss=%4 status=%5")
+                                          .arg(uiFrameId)
+                                          .arg(packet.protocol)
+                                          .arg(packet.hasSeqGap ? "yes" : "no")
+                                          .arg(packet.lossCount)
+                                          .arg(packet.status),
+                                      "probe",
+                                      QString("src=%1 dst=%2 nalu=%3 keyframe=%4")
+                                          .arg(packet.srcIp)
+                                          .arg(packet.dstIp)
+                                          .arg(packet.naluType)
+                                          .arg(packet.isKeyframe ? "yes" : "no"),
+                                      packet.protocol,
+                                      static_cast<qint64>(uiFrameId),
+                                      packet.videoFrameNo > 0 ? static_cast<qint64>(packet.videoFrameNo) : -1,
+                                      -1);
+            }
         }
     });
 
@@ -49,6 +75,22 @@ void RTSPAnalysisPage::onProbeSummaryReceived(const ProbeSummary& summary)
 {
     m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
     m_useBackendTruth = true;
+
+    if (summary.hasSignalingError || summary.hasHighLatency || summary.packetLossRate > 5.0 || summary.jitterMs > 120.0) {
+        recordDiagnosticEvent("PROBE",
+                              summary.hasSignalingError ? "error" : "warning",
+                              summary.hasSignalingError ? "Probe signaling anomaly" : "Probe transport anomaly",
+                              QString("pps=%1 bitrate=%2 loss=%3 jitter=%4")
+                                  .arg(QString::number(summary.pps, 'f', 1))
+                                  .arg(QString::number(summary.bitrateKbps, 'f', 1))
+                                  .arg(QString::number(summary.packetLossRate, 'f', 1))
+                                  .arg(QString::number(summary.jitterMs, 'f', 1)),
+                              "probe",
+                              QString("buffer_watermark=%1 overflows=%2 underflows=%3")
+                                  .arg(QString::number(summary.bufferWatermark, 'f', 2))
+                                  .arg(summary.bufferOverflows)
+                                  .arg(summary.bufferUnderflows));
+    }
 
     if (m_ppsValLabel) {
         m_ppsValLabel->setText(QString::number(summary.pps, 'f', 1));

@@ -53,6 +53,8 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_enablePerformanceCheck = new QCheckBox("Show sequence diagram", controlGroup);
     m_enableExpertCheck = new QCheckBox("Show deep diagnosis", controlGroup);
     m_enableGopCheck = new QCheckBox("Show GOP analysis", controlGroup);
+    m_enableDiagnosticTimelineCheck = new QCheckBox("Show Forensic Timeline", controlGroup);
+    m_enableRtpInventoryCheck = new QCheckBox("Show RTP Inventory", controlGroup);
     m_enableQosCheck = new QCheckBox("Show QoS charts", controlGroup);
     m_enableSdpCheck = new QCheckBox("Show SDP translation", controlGroup);
     m_enableAiCheck = new QCheckBox("Show AI analysis", controlGroup);
@@ -62,6 +64,8 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_enablePerformanceCheck->setChecked(false);
     m_enableExpertCheck->setChecked(false);
     m_enableGopCheck->setChecked(false);
+    m_enableDiagnosticTimelineCheck->setChecked(true);
+    m_enableRtpInventoryCheck->setChecked(true);
     m_enableQosCheck->setChecked(false);
     m_enableSdpCheck->setChecked(false);
     m_enableAiCheck->setChecked(false);
@@ -74,10 +78,12 @@ void RTSPAnalysisPage::setupDashboardPage()
     optionsGrid->addWidget(m_enablePerformanceCheck, 0, 1);
     optionsGrid->addWidget(m_enableExpertCheck, 1, 0);
     optionsGrid->addWidget(m_enableGopCheck, 1, 1);
-    optionsGrid->addWidget(m_enableQosCheck, 2, 0);
-    optionsGrid->addWidget(m_enableSdpCheck, 2, 1);
-    optionsGrid->addWidget(m_enableAiCheck, 3, 0);
-    optionsGrid->addWidget(m_hideKeepAliveCheck, 3, 1);
+    optionsGrid->addWidget(m_enableDiagnosticTimelineCheck, 2, 0);
+    optionsGrid->addWidget(m_enableRtpInventoryCheck, 2, 1);
+    optionsGrid->addWidget(m_enableQosCheck, 3, 0);
+    optionsGrid->addWidget(m_enableSdpCheck, 3, 1);
+    optionsGrid->addWidget(m_enableAiCheck, 4, 0);
+    optionsGrid->addWidget(m_hideKeepAliveCheck, 4, 1);
     optionsGrid->setColumnStretch(0, 1);
     optionsGrid->setColumnStretch(1, 1);
     controlLayout->addLayout(optionsGrid);
@@ -116,6 +122,8 @@ void RTSPAnalysisPage::setupDashboardPage()
         m_enablePerformanceCheck->setChecked(true);
         m_enableExpertCheck->setChecked(true);
         m_enableGopCheck->setChecked(true);
+        m_enableDiagnosticTimelineCheck->setChecked(true);
+        m_enableRtpInventoryCheck->setChecked(true);
         m_enableQosCheck->setChecked(true);
         m_enableSdpCheck->setChecked(true);
         m_enableAiCheck->setChecked(true);
@@ -126,6 +134,8 @@ void RTSPAnalysisPage::setupDashboardPage()
         m_enablePerformanceCheck->setChecked(false);
         m_enableExpertCheck->setChecked(false);
         m_enableGopCheck->setChecked(false);
+        m_enableDiagnosticTimelineCheck->setChecked(false);
+        m_enableRtpInventoryCheck->setChecked(false);
         m_enableQosCheck->setChecked(false);
         m_enableSdpCheck->setChecked(false);
         m_enableAiCheck->setChecked(false);
@@ -142,6 +152,8 @@ void RTSPAnalysisPage::setupDashboardPage()
     connect(m_enablePerformanceCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableExpertCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableGopCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableDiagnosticTimelineCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableRtpInventoryCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableQosCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableSdpCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableAiCheck, &QCheckBox::toggled, this, onCheckToggled);

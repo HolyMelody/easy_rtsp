@@ -608,6 +608,21 @@
 - Related Commit(s): pending
 
 ---
+- Lesson ID: LL-20260520-007
+- Date: 2026-05-20
+- Task/Scope: Engine Control visibility and RTP inventory row copy
+- Symptom: Forensic Timeline and RTP Inventory were present as tabs but lacked explicit Engine Controls visibility toggles, and RTP Inventory only supported single-row selection without row-oriented copy.
+- Root Cause: the new tabs were wired through the registry, but the control surface and inventory interaction model were not finished.
+- Fix: added Engine Controls toggles for Forensic Timeline and RTP Inventory, switched inventory selection to extended row selection, and added row-wise clipboard export with tab-separated columns.
+- New Guardrail Added: new analysis tabs should get a visibility toggle in Engine Controls, and table inventories should support full-row multi-select copy when users need audit-style export.
+- Verification Evidence (paths): RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage.h; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupDashboard.cpp; RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupCore.cpp; RTSP-Analyzer/src/ui/qt/RtpStreamInventoryWidget.h; RTSP-Analyzer/src/ui/qt/RtpStreamInventoryWidget.cpp
+- Agent Tool-Call Notes: did not change AI logic, probe protocol, GopBarWidget, or ExpertTableModel.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: keep Engine Control toggles mapped to existing tab registry visibility rather than introducing a separate refresh path.
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260520-003
 - Date: 2026-05-20
 - Task/Scope: RTSP Analyzer decoupling closeout
