@@ -802,3 +802,17 @@
 - Production Risk Decision: Low
 - Reuse Instruction for Next Agent: when a new analysis view is added, make `m_analysisTabs` its parent and hide it before registration.
 - Related Commit(s): pending
+---
+- Lesson ID: LL-20260520-003
+- Date: 2026-05-20
+- Task/Scope: Engine Controls default state
+- Symptom: Dashboard Engine Controls started with Diagnostic Timeline and RTP Inventory enabled by default.
+- Root Cause: those two checkboxes were initialized to `true` while the rest of the analysis toggles started disabled.
+- Fix: changed both checkboxes to default to unchecked so the full Engine Controls block starts off.
+- New Guardrail Added: new analysis toggles should default to unchecked unless there is an explicit startup requirement.
+- Verification Evidence (paths): RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupDashboard.cpp
+- Agent Tool-Call Notes: kept this to a default-state change only; no visibility or pipeline logic was modified.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: if a tab must start enabled, document the explicit startup reason beside the checkbox initialization.
+- Related Commit(s): pending

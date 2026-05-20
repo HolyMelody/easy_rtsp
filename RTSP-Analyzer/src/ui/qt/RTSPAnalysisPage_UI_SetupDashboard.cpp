@@ -98,8 +98,8 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_enablePerformanceCheck->setChecked(false);
     m_enableExpertCheck->setChecked(false);
     m_enableGopCheck->setChecked(false);
-    m_enableDiagnosticTimelineCheck->setChecked(true);
-    m_enableRtpInventoryCheck->setChecked(true);
+    m_enableDiagnosticTimelineCheck->setChecked(false);
+    m_enableRtpInventoryCheck->setChecked(false);
     m_enableQosCheck->setChecked(false);
     m_enableSdpCheck->setChecked(false);
     m_enableAiCheck->setChecked(false);
