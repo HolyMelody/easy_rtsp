@@ -24,6 +24,7 @@ QString modernTabWidgetStyle();
 QString modernTableStyle();
 QString modernCardStyle();
 QString metricPillStyle();
+QString aiAnalysisPageStyle();
 
 void applyMetricLabelStyle(QLabel* label, const QString& colorHex, const QString& extra = QString());
 
