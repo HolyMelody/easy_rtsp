@@ -6,7 +6,7 @@ $ErrorActionPreference = "Stop"
 Set-Location $RepoRoot
 
 $docsRoot = Join-Path $RepoRoot "docs_cowokr"
-$reportDir = Join-Path $docsRoot "changelog"
+$reportDir = Join-Path $RepoRoot "artifacts\archive\docs_cowokr\changelog"
 New-Item -ItemType Directory -Force $reportDir | Out-Null
 
 $reportPath = Join-Path $reportDir ("doc_gardening_report_" + (Get-Date -Format "yyyyMMdd_HHmmss") + ".md")

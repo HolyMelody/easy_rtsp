@@ -28,6 +28,12 @@ compile_commands.json
 *.log
 rtsp_analysis_*.md
 rtsp_assessment_*.md
+docs_cowokr/changelog/doc_gardening_report_*.md
+docs_cowokr/changelog/doc_compaction_report_*.md
+docs_cowokr/changelog/repo_size_report_*.md
+artifacts/archive/docs_cowokr/changelog/doc_gardening_report_*.md
+artifacts/archive/docs_cowokr/changelog/doc_compaction_report_*.md
+artifacts/archive/docs_cowokr/changelog/repo_size_report_*.md
 
 # Capture and archives
 *.pcap

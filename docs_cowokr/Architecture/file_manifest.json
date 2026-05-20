@@ -504,6 +504,22 @@
         "ignore_by_default":  false
     },
     {
+        "path":  "RTSP-Analyzer/src/analysis/AnalysisSessionStore.cpp",
+        "project":  "frontend",
+        "module":  "analysis",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/analysis/AnalysisSessionStore.h",
+        "project":  "frontend",
+        "module":  "analysis",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
         "path":  "RTSP-Analyzer/src/analysis/AssessmentReportBuilder.cpp",
         "project":  "frontend",
         "module":  "analysis",
@@ -1193,6 +1209,22 @@
     },
     {
         "path":  "RTSP-Analyzer/src/ui/qt/AiAnalysisOrchestrator.h",
+        "project":  "frontend",
+        "module":  "ui-qt",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/ui/qt/AiEvidenceProvider.cpp",
+        "project":  "frontend",
+        "module":  "ui-qt",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/ui/qt/AiEvidenceProvider.h",
         "project":  "frontend",
         "module":  "ui-qt",
         "role":  "source module file",

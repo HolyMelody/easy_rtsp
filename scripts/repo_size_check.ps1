@@ -10,7 +10,7 @@ $stats = git count-objects -vH
 $packLine = $stats | Where-Object { $_ -like 'size-pack:*' }
 $countLine = $stats | Where-Object { $_ -like 'in-pack:*' }
 
-$reportDir = Join-Path $RepoRoot 'docs_cowokr\changelog'
+$reportDir = Join-Path $RepoRoot 'artifacts\archive\docs_cowokr\changelog'
 New-Item -ItemType Directory -Force $reportDir | Out-Null
 $report = Join-Path $reportDir ("repo_size_report_" + (Get-Date -Format "yyyyMMdd_HHmmss") + ".md")
 

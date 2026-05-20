@@ -21,7 +21,7 @@ foreach ($f in $mds) {
   }
 }
 
-$reportDir = Join-Path $docsRoot "changelog"
+$reportDir = Join-Path $RepoRoot "artifacts\archive\docs_cowokr\changelog"
 New-Item -ItemType Directory -Force $reportDir | Out-Null
 $report = Join-Path $reportDir ("doc_compaction_report_" + (Get-Date -Format "yyyyMMdd_HHmmss") + ".md")
 

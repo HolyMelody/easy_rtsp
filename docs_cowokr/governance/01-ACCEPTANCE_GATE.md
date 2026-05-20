@@ -17,8 +17,9 @@ A task is considered "Done" only if all items below are true:
 - `scripts/check_large_files.ps1` passes
 - `scripts/sync_architecture.ps1` passes
 - `scripts/check_docs_sync.ps1` passes
-- `scripts/doc_gardening.ps1` runs and report is generated
-- `scripts/repo_size_check.ps1` runs and report is generated
+- `scripts/doc_gardening.ps1` runs and report is generated under `artifacts/archive/docs_cowokr/changelog/`
+- `scripts/repo_size_check.ps1` runs and report is generated under `artifacts/archive/docs_cowokr/changelog/`
+- `scripts/doc_compaction_check.ps1` runs and report is generated under `artifacts/archive/docs_cowokr/changelog/`
 
 4. Documentation sync
 - Impacted docs are updated in `docs_cowokr` in the same change scope.
