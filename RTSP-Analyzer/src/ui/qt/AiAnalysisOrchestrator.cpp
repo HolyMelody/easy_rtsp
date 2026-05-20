@@ -92,6 +92,17 @@ QJsonObject AiAnalysisOrchestrator::buildToolCatalog(bool includeSensitive)
             },
             {"Need the protocol tree path", "Need to inspect transport/protocol nesting", "Need a bounded deep-analysis excerpt"});
 
+    addTool("raw_evidence_bundle",
+            "Return a bounded cross-linked raw evidence bundle that ties packet, NALU, event, signaling, and SDP windows together.",
+            QJsonObject{
+                {"packet_limit", buildToolSchema("integer", {{"default", 24}, {"minimum", 1}, {"maximum", 120}})},
+                {"nalu_limit", buildToolSchema("integer", {{"default", 24}, {"minimum", 1}, {"maximum", 120}})},
+                {"event_limit", buildToolSchema("integer", {{"default", 24}, {"minimum", 1}, {"maximum", 120}})},
+                {"include_sensitive", buildToolSchema("boolean", {{"default", false}})},
+                {"reason", buildToolSchema("string", {{"required", true}})}
+            },
+            {"Need a cross-linked raw evidence bundle", "Need packet/NALU/event correlation", "Need evidence windows without dumping all raw data"});
+
     addTool("signaling_window",
             "Return a bounded signaling window with optional method/status filters.",
             QJsonObject{
@@ -201,6 +212,9 @@ QVector<AiAnalysisOrchestrator::ToolSuggestion> AiAnalysisOrchestrator::suggestT
     }
     if (q.contains("diagnostic") || q.contains("abnormal") || q.contains("critical") || q.contains("severity")) {
         push("diagnostic_event_window", "Question needs filtered diagnostic event evidence", 89);
+    }
+    if (q.contains("raw") || q.contains("evidence") || q.contains("forensic")) {
+        push("raw_evidence_bundle", "Question needs correlated raw evidence windows", 95);
     }
     if (q.contains("score") || q.contains("deduction") || q.contains("assessment") || q.contains("why")) {
         push("assessment_details", "Question asks for deterministic deduction reasoning", 92);

@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QStringList>
 
 #include <climits>
@@ -164,6 +165,276 @@ QString summarizeSdpInfo(const SDPInfo& sdpInfo)
 QString liveFingerprintSummary(const QString& summary)
 {
     return summary.isEmpty() ? QString("waiting for live SPS fingerprint") : summary;
+}
+
+QString diagnosticEventLinkLabel(const DiagnosticEvent& event)
+{
+    if (!event.title.trimmed().isEmpty()) {
+        return event.title.trimmed();
+    }
+    if (!event.type.trimmed().isEmpty()) {
+        return event.type.trimmed();
+    }
+    return "event";
+}
+
+QJsonObject packetSummaryToJson(const PacketSummary& packet, bool includeSensitive)
+{
+    QJsonObject row;
+    row["frame_number"] = QString::number(packet.frameNumber);
+    row["timestamp_sec"] = packet.timestamp;
+    row["protocol"] = packet.protocol;
+    row["length"] = static_cast<int>(packet.length);
+    row["rtp_seq"] = packet.rtpSeq;
+    row["video_frame_no"] = QString::number(packet.videoFrameNo);
+    row["nalu_type"] = packet.naluType;
+    row["keyframe"] = packet.isKeyframe;
+    row["fu_start"] = packet.fuStart;
+    row["fu_end"] = packet.fuEnd;
+    row["complete"] = packet.isComplete;
+    row["health"] = packetHealthLabel(packet.healthStatus);
+    row["truth_source"] = truthSourceLabel(packet.truthSource);
+    row["has_seq_gap"] = packet.hasSeqGap;
+    row["loss_count"] = packet.lossCount;
+    row["info"] = packet.info.left(500);
+    if (includeSensitive) {
+        row["src"] = packet.srcIp;
+        row["dst"] = packet.dstIp;
+    }
+    return row;
+}
+
+QJsonObject naluSummaryToJson(const NALUInfo& info, bool includeSensitive)
+{
+    QJsonObject row;
+    row["pts_ms"] = QString::number(info.timestampMs);
+    row["type"] = naluTypeLabel(info);
+    row["size_bytes"] = info.size;
+    row["video_frame_no"] = QString::number(info.videoFrameNo);
+    row["gop_index"] = QString::number(info.gopIndex);
+    row["keyframe"] = info.isKeyFrame;
+    row["compliance_valid"] = info.complianceValid;
+    row["change_type"] = info.changeType;
+    row["matched_sdp_id"] = info.matchedSdpId;
+    row["fingerprint"] = info.getFingerprint();
+    if (!info.complianceValid) {
+        row["compliance_error"] = info.complianceError.left(300);
+    }
+    if (includeSensitive && !info.payload.isEmpty()) {
+        row["payload_excerpt_hex"] = QString(info.payload.left(48).toHex());
+    }
+    return row;
+}
+
+QJsonObject diagnosticEventToRawJson(const DiagnosticEvent& event, bool includeSensitive)
+{
+    QJsonObject row;
+    row["timestamp_ms"] = event.timestampMs;
+    row["type"] = event.type;
+    row["title"] = diagnosticEventLinkLabel(event);
+    row["severity"] = event.severity;
+    row["source"] = event.source;
+    row["summary"] = event.summary.left(1000);
+    row["category"] = event.category;
+    row["evidence"] = event.evidence.left(1000);
+    row["recommendation"] = event.recommendation.left(500);
+    row["protocol"] = event.protocol;
+    row["frame_number"] = event.frameNumber >= 0 ? QString::number(event.frameNumber) : QString();
+    row["video_frame_no"] = event.videoFrameNo >= 0 ? QString::number(event.videoFrameNo) : QString();
+    row["gop_index"] = event.gopIndex >= 0 ? QString::number(event.gopIndex) : QString();
+    if (includeSensitive && !event.rawFields.isEmpty()) {
+        QJsonObject rawFields;
+        for (auto it = event.rawFields.constBegin(); it != event.rawFields.constEnd(); ++it) {
+            rawFields[it.key()] = it.value().left(300);
+        }
+        row["raw_fields"] = rawFields;
+    }
+    return row;
+}
+
+QJsonObject buildEvidenceLinkBundle(const AiEvidenceProvider::SessionSnapshot& snapshot,
+                                   const QString& reason,
+                                   int packetLimit,
+                                   int naluLimit,
+                                   int eventLimit,
+                                   bool includeSensitive)
+{
+    QJsonObject bundle;
+    bundle["tool_name"] = "raw_evidence_bundle";
+    bundle["reason"] = reason.left(300);
+    bundle["bounded"] = true;
+
+    const size_t packetCount = snapshot.packetManager ? snapshot.packetManager->count() : 0;
+    const int boundedPacketLimit = qBound(1, packetLimit, 120);
+    const int boundedNaluLimit = qBound(1, naluLimit, 120);
+    const int boundedEventLimit = qBound(1, eventLimit, 120);
+
+    QJsonObject packetWindow;
+    packetWindow["available"] = static_cast<qint64>(packetCount);
+    if (!snapshot.packetManager || packetCount == 0) {
+        packetWindow["missing_reason"] = snapshot.packetManager
+            ? "packet manager is empty"
+            : "packet manager is unavailable";
+    } else {
+        const size_t start = packetCount > static_cast<size_t>(boundedPacketLimit)
+            ? packetCount - static_cast<size_t>(boundedPacketLimit)
+            : 0;
+        QJsonArray rows;
+        QMap<quint64, int> naluMatchesByFrame;
+        for (const auto& info : snapshot.gopHistory) {
+            if (info.videoFrameNo > 0) {
+                naluMatchesByFrame[info.videoFrameNo] += 1;
+            }
+        }
+        QMap<quint64, int> eventMatchesByFrameNo;
+        QMap<quint64, int> eventMatchesByVideoFrameNo;
+        QMap<quint64, int> eventMatchesByGopIndex;
+        for (const DiagnosticEvent& event : snapshot.diagnosticEvents) {
+            if (event.frameNumber >= 0) {
+                eventMatchesByFrameNo[static_cast<quint64>(event.frameNumber)] += 1;
+            }
+            if (event.videoFrameNo >= 0) {
+                eventMatchesByVideoFrameNo[static_cast<quint64>(event.videoFrameNo)] += 1;
+            }
+            if (event.gopIndex >= 0) {
+                eventMatchesByGopIndex[static_cast<quint64>(event.gopIndex)] += 1;
+            }
+        }
+        QJsonArray associations;
+        for (size_t i = start; i < packetCount; ++i) {
+            const PacketSummary packet = snapshot.packetManager->getAt(i);
+            rows.append(packetSummaryToJson(packet, includeSensitive));
+            if (packet.videoFrameNo > 0) {
+                QJsonObject assoc;
+                assoc["frame_number"] = QString::number(packet.frameNumber);
+                assoc["video_frame_no"] = QString::number(packet.videoFrameNo);
+                assoc["packet_protocol"] = packet.protocol;
+                assoc["nalu_matches"] = naluMatchesByFrame.value(packet.videoFrameNo, 0);
+                assoc["event_matches_by_frame"] = eventMatchesByFrameNo.value(packet.frameNumber, 0);
+                assoc["event_matches_by_video_frame"] = eventMatchesByVideoFrameNo.value(packet.videoFrameNo, 0);
+                const int gopIndex = naluMatchesByFrame.value(packet.videoFrameNo, 0) > 0
+                    ? static_cast<int>(packet.videoFrameNo)
+                    : 0;
+                assoc["gop_hint"] = gopIndex > 0 ? QString::number(gopIndex) : QString();
+                associations.append(assoc);
+            }
+        }
+        packetWindow["window_start"] = static_cast<qint64>(start);
+        packetWindow["window_end"] = static_cast<qint64>(packetCount);
+        packetWindow["rows"] = rows;
+        if (!associations.isEmpty()) {
+            packetWindow["associations"] = associations;
+        }
+    }
+    bundle["packet_window"] = packetWindow;
+
+    QJsonObject naluWindow;
+    naluWindow["available"] = snapshot.gopHistory.size();
+    if (snapshot.gopHistory.isEmpty()) {
+        naluWindow["missing_reason"] = "NALU history is empty";
+    } else {
+        const int start = qMax(0, snapshot.gopHistory.size() - boundedNaluLimit);
+        QJsonArray rows;
+        for (int i = start; i < snapshot.gopHistory.size(); ++i) {
+            rows.append(naluSummaryToJson(snapshot.gopHistory.at(i), includeSensitive));
+        }
+        naluWindow["window_start"] = start;
+        naluWindow["window_end"] = snapshot.gopHistory.size();
+        naluWindow["rows"] = rows;
+    }
+    bundle["gop_nalu_window"] = naluWindow;
+
+    QJsonObject eventWindow;
+    eventWindow["available"] = snapshot.diagnosticEvents.size();
+    if (snapshot.diagnosticEvents.isEmpty()) {
+        eventWindow["missing_reason"] = "diagnostic events are empty";
+    } else {
+        const int start = qMax(0, snapshot.diagnosticEvents.size() - boundedEventLimit);
+        QJsonArray rows;
+        for (int i = start; i < snapshot.diagnosticEvents.size(); ++i) {
+            rows.append(diagnosticEventToRawJson(snapshot.diagnosticEvents.at(i), includeSensitive));
+        }
+        eventWindow["window_start"] = start;
+        eventWindow["window_end"] = snapshot.diagnosticEvents.size();
+        eventWindow["rows"] = rows;
+    }
+    bundle["diagnostic_event_window"] = eventWindow;
+
+    QJsonObject signalingWindow;
+    const QVector<SignalingRecord> signalingRecords = snapshot.analyzer ? snapshot.analyzer->getSignalingRecords() : QVector<SignalingRecord>();
+    signalingWindow["available"] = signalingRecords.size();
+    if (signalingRecords.isEmpty()) {
+        signalingWindow["missing_reason"] = "signaling records are empty";
+    } else {
+        const int start = qMax(0, signalingRecords.size() - boundedEventLimit);
+        QJsonArray rows;
+        for (int i = start; i < signalingRecords.size(); ++i) {
+            const auto& rec = signalingRecords.at(i);
+            QJsonObject row;
+            row["timestamp_ms"] = rec.timestampMs;
+            row["direction"] = rec.direction;
+            row["method"] = rec.method;
+            row["status_code"] = rec.statusCode;
+            row["status_text"] = rec.statusText;
+            row["latency_ms"] = rec.latencyMs;
+            row["state"] = rtspStateFromRecord(rec);
+            row["is_keepalive"] = isKeepAliveRecord(rec);
+            if (includeSensitive) {
+                QJsonObject headers;
+                for (auto it = rec.headers.constBegin(); it != rec.headers.constEnd(); ++it) {
+                    headers[it.key()] = it.value();
+                }
+                row["headers"] = headers;
+                row["raw_body_excerpt"] = QString::fromUtf8(rec.rawBody.left(1000));
+            }
+            rows.append(row);
+        }
+        signalingWindow["window_start"] = start;
+        signalingWindow["window_end"] = signalingRecords.size();
+        signalingWindow["rows"] = rows;
+    }
+    bundle["signaling_window"] = signalingWindow;
+
+    QJsonObject sdpWindow;
+    sdpWindow["available"] = snapshot.lastSdpInfo.mediaStreams.size();
+    if (snapshot.lastSdpInfo.mediaStreams.isEmpty() && snapshot.lastSdpInfo.rawLines.isEmpty()) {
+        sdpWindow["missing_reason"] = "SDP information is unavailable";
+    } else {
+        QJsonArray mediaStreams;
+        for (const auto& media : snapshot.lastSdpInfo.mediaStreams) {
+            QJsonObject mediaObj;
+            mediaObj["media_type"] = media.mediaType;
+            mediaObj["transport"] = media.transport;
+            mediaObj["payload_type"] = media.payloadType;
+            mediaObj["codec"] = media.codec;
+            mediaObj["clock_rate"] = media.clockRate;
+            mediaObj["profile_level_id"] = media.profileLevelId;
+            mediaObj["control_url"] = media.controlUrl;
+            mediaStreams.append(mediaObj);
+        }
+        sdpWindow["media_streams"] = mediaStreams;
+        sdpWindow["raw_sdp_excerpt"] = includeSensitive
+            ? snapshot.lastSdpInfo.rawLines.join("\n").left(4000)
+            : QString();
+        sdpWindow["missing_reason"] = snapshot.lastSdpInfo.rawLines.isEmpty()
+            ? "raw SDP lines are unavailable"
+            : QString();
+    }
+    bundle["sdp_window"] = sdpWindow;
+
+    bundle["cross_links"] = QJsonObject{
+        {"packet_to_nalu_hint", "Use packet frame_number/video_frame_no to join against NALU rows and diagnostic event frame anchors."},
+        {"nalu_to_sdp_hint", "Use matched_sdp_id and fingerprint to compare live NALU evidence against SDP declarations."},
+        {"event_to_packet_hint", "Use frame_number/video_frame_no/gop_index fields when present to jump from events into packet or NALU evidence."},
+        {"signaling_to_stream_hint", "Use signaling ordering plus SDP media streams to understand the current session stream map."}
+    };
+    bundle["window_policy"] = QJsonObject{
+        {"reason_required", true},
+        {"bounded", true},
+        {"include_sensitive_controls_raw", true},
+        {"raw_excerpt_policy", "raw excerpts are truncated and only returned when include_sensitive is enabled"}
+    };
+    return bundle;
 }
 
 int boundedInt(const QJsonObject& object, const QString& key, int defaultValue, int minValue, int maxValue)
@@ -444,6 +715,18 @@ QJsonObject AiEvidenceProvider::executeToolCall(const QString& toolName,
         return result;
     }
 
+    if (toolName == "raw_evidence_bundle") {
+        const int packetLimit = boundedInt(arguments, "packet_limit", 24, 1, 120);
+        const int naluLimit = boundedInt(arguments, "nalu_limit", 24, 1, 120);
+        const int eventLimit = boundedInt(arguments, "event_limit", 24, 1, 120);
+        QJsonObject bundle = buildEvidenceLinkBundle(m_snapshot, reason, packetLimit, naluLimit, eventLimit, requestSensitive);
+        bundle["include_sensitive"] = requestSensitive;
+        bundle["packet_limit"] = packetLimit;
+        bundle["nalu_limit"] = naluLimit;
+        bundle["event_limit"] = eventLimit;
+        return bundle;
+    }
+
     if (toolName == "signaling_window") {
         const int limit = boundedInt(arguments, "limit", 40, 1, 200);
         const int startOffset = boundedInt(arguments, "start_offset", -40, -2000, 0);
@@ -498,6 +781,20 @@ QJsonObject AiEvidenceProvider::executeToolCall(const QString& toolName,
         const QString protocolFilter = boundedString(arguments, "protocol").toUpper();
         const bool healthOnly = boundedBool(arguments, "health_only", false);
         const size_t totalPackets = m_snapshot.packetManager ? m_snapshot.packetManager->count() : 0;
+        QJsonObject result;
+        result["tool_name"] = toolName;
+        result["reason"] = reason.left(300);
+        result["bounded"] = true;
+        result["packet_count"] = static_cast<int>(totalPackets);
+        result["window_size"] = limit;
+        result["start_offset"] = startOffset;
+        if (!m_snapshot.packetManager || totalPackets == 0) {
+            result["missing_reason"] = m_snapshot.packetManager
+                ? "packet manager is empty"
+                : "packet manager is unavailable";
+            result["rows"] = QJsonArray();
+            return result;
+        }
         const size_t start = totalPackets > static_cast<size_t>(qAbs(startOffset))
             ? totalPackets - static_cast<size_t>(qAbs(startOffset))
             : 0;
@@ -513,36 +810,10 @@ QJsonObject AiEvidenceProvider::executeToolCall(const QString& toolName,
             if (healthOnly && packet.healthStatus == PacketSummary::HEALTHY && !packet.hasSeqGap) {
                 continue;
             }
-            QJsonObject row;
-            row["frame_number"] = QString::number(packet.frameNumber);
-            row["timestamp_sec"] = packet.timestamp;
-            row["protocol"] = protocol;
-            row["length"] = static_cast<int>(packet.length);
-            row["rtp_seq"] = packet.rtpSeq;
-            row["video_frame_no"] = QString::number(packet.videoFrameNo);
-            row["nalu_type"] = packet.naluType;
-            row["keyframe"] = packet.isKeyframe;
-            row["fu_start"] = packet.fuStart;
-            row["fu_end"] = packet.fuEnd;
-            row["complete"] = packet.isComplete;
-            row["health"] = packetHealthLabel(packet.healthStatus);
-            row["truth_source"] = truthSourceLabel(packet.truthSource);
-            row["has_seq_gap"] = packet.hasSeqGap;
-            row["loss_count"] = packet.lossCount;
-            row["info"] = packet.info.left(500);
-            if (requestSensitive) {
-                row["src"] = packet.srcIp;
-                row["dst"] = packet.dstIp;
-            }
-            rows.append(row);
+            rows.append(packetSummaryToJson(packet, requestSensitive));
         }
-        QJsonObject result;
-        result["tool_name"] = toolName;
-        result["reason"] = reason.left(300);
-        result["bounded"] = true;
         result["window_start"] = static_cast<int>(begin);
         result["window_end"] = static_cast<int>(end);
-        result["packet_count"] = static_cast<int>(totalPackets);
         result["rows"] = rows;
         return result;
     }
@@ -551,36 +822,26 @@ QJsonObject AiEvidenceProvider::executeToolCall(const QString& toolName,
         const int limit = boundedInt(arguments, "limit", 40, 1, 120);
         const int startOffset = boundedInt(arguments, "start_offset", -40, -5000, 0);
         const bool includePayload = boundedBool(arguments, "include_payload_excerpt", false) && includeSensitive;
-        const int start = qBound(0, m_snapshot.gopHistory.size() + startOffset, m_snapshot.gopHistory.size());
-        const int end = qMin(m_snapshot.gopHistory.size(), start + limit);
-        QJsonArray rows;
-        for (int i = start; i < end; ++i) {
-            const auto& info = m_snapshot.gopHistory.at(i);
-            QJsonObject row;
-            row["pts_ms"] = QString::number(info.timestampMs);
-            row["type"] = naluTypeLabel(info);
-            row["size_bytes"] = info.size;
-            row["video_frame_no"] = QString::number(info.videoFrameNo);
-            row["keyframe"] = info.isKeyFrame;
-            row["compliance_valid"] = info.complianceValid;
-            row["change_type"] = info.changeType;
-            row["matched_sdp_id"] = info.matchedSdpId;
-            row["fingerprint"] = info.getFingerprint();
-            if (!info.complianceValid) {
-                row["compliance_error"] = info.complianceError.left(300);
-            }
-            if (includePayload) {
-                row["payload_excerpt_hex"] = QString(info.payload.left(48).toHex());
-            }
-            rows.append(row);
-        }
         QJsonObject result;
         result["tool_name"] = toolName;
         result["reason"] = reason.left(300);
         result["bounded"] = true;
+        result["nalu_count"] = m_snapshot.gopHistory.size();
+        result["window_size"] = limit;
+        result["start_offset"] = startOffset;
+        if (m_snapshot.gopHistory.isEmpty()) {
+            result["missing_reason"] = "NALU history is empty";
+            result["rows"] = QJsonArray();
+            return result;
+        }
+        const int start = qBound(0, m_snapshot.gopHistory.size() + startOffset, m_snapshot.gopHistory.size());
+        const int end = qMin(m_snapshot.gopHistory.size(), start + limit);
+        QJsonArray rows;
+        for (int i = start; i < end; ++i) {
+            rows.append(naluSummaryToJson(m_snapshot.gopHistory.at(i), includePayload));
+        }
         result["window_start"] = start;
         result["window_end"] = end;
-        result["nalu_count"] = m_snapshot.gopHistory.size();
         result["rows"] = rows;
         return result;
     }
@@ -680,7 +941,7 @@ QJsonObject AiEvidenceProvider::executeToolCall(const QString& toolName,
             }
             ++totalAvailable;
             if (rows.size() < limit) {
-                rows.append(diagnosticEventToJson(event, includeRaw));
+                rows.append(diagnosticEventToRawJson(event, includeRaw));
             }
         }
 
@@ -727,6 +988,7 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
         "audio metadata only; no audio decode/playback pipeline",
         "online model invocation disabled by default",
         "bounded summary only; raw packet payloads, full captures, and full video frames are not included",
+        "raw evidence is available only through bounded tools such as raw_evidence_bundle, packet_window, gop_nalu_window, signaling_window, and diagnostic_event_window",
         "packet and NALU evidence is capped to recent windows to protect UI responsiveness and model context size",
         "diagnostic events are summarized in context; use diagnostic_event_window with category/severity/time filters for bounded forensics",
         "raw diagnostic event excerpts require include_raw=true and include_sensitive=true, and remain truncated"
@@ -1088,6 +1350,18 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
     }
     root["packet_protocol_layer_summary"] = packetLayer;
 
+    QJsonObject rawEvidenceIndex;
+    rawEvidenceIndex["packet_windows_available"] = m_snapshot.packetManager ? static_cast<qint64>(m_snapshot.packetManager->count()) : 0;
+    rawEvidenceIndex["nalu_windows_available"] = m_snapshot.gopHistory.size();
+    rawEvidenceIndex["diagnostic_event_windows_available"] = m_snapshot.diagnosticEvents.size();
+    rawEvidenceIndex["signaling_windows_available"] = m_snapshot.analyzer ? m_snapshot.analyzer->getSignalingRecords().size() : 0;
+    rawEvidenceIndex["sdp_streams_available"] = m_snapshot.lastSdpInfo.mediaStreams.size();
+    rawEvidenceIndex["raw_bundle_tool"] = "raw_evidence_bundle";
+    rawEvidenceIndex["missing_packet_source"] = m_snapshot.packetManager ? QString() : "packet manager unavailable";
+    rawEvidenceIndex["missing_nalu_source"] = m_snapshot.gopHistory.isEmpty() ? "NALU history empty" : QString();
+    rawEvidenceIndex["missing_event_source"] = m_snapshot.diagnosticEvents.isEmpty() ? "diagnostic events empty" : QString();
+    root["raw_evidence_index"] = rawEvidenceIndex;
+
     QJsonObject deepSummary;
     deepSummary["source_type"] = "deep_analysis_summary";
     deepSummary["source_id"] = "shared.deep_analysis_summary";
@@ -1138,6 +1412,7 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
         "event_timeline"
     };
     evidenceSchema["local_tools"] = QJsonArray{
+        "raw_evidence_bundle",
         "diagnostic_event_window",
         "packet_window",
         "gop_nalu_window",
@@ -1182,6 +1457,10 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
                           "Recent packet summaries", packetLayer.value("recent_packets").toArray().size(), "packets",
                           packetLayer.isEmpty() ? "low" : "medium",
                           QString("Packet scan window capped at %1 records.").arg(kPacketScanWindow));
+    appendEvidenceSummary("raw_evidence", "raw_evidence_index",
+                          "Raw evidence bundle index", rawEvidenceIndex.value("packet_windows_available").toInt(), "windows",
+                          rawEvidenceIndex.value("packet_windows_available").toInt() > 0 ? "medium" : "low",
+                          "Cross-linked packet, NALU, signaling, and diagnostic event windows are available through raw_evidence_bundle.");
     appendEvidenceSummary("anomaly", "evidence.anomalies",
                           "Recent anomaly snapshots", anomalies.size(), "items",
                           anomalies.isEmpty() ? "low" : "medium",

@@ -82,6 +82,9 @@ Available local tools:
 - `diagnostic_event_window`
   - Input: `category`, `severity`, `start_ms`, `end_ms`, `limit`, `include_raw`, `include_sensitive`, `reason`
   - Output: bounded diagnostic event rows with normalized category/severity, summary, source, and optional truncated raw excerpt
+- `raw_evidence_bundle`
+  - Input: `packet_limit`, `nalu_limit`, `event_limit`, `include_sensitive`, `reason`
+  - Output: bounded cross-linked packet, NALU, signaling, SDP, and diagnostic event windows with explicit missing-source reasons
 - `assessment_details`
   - Input: `max_deductions`, `max_matrix_rows`, `include_sensitive`, `reason`
   - Output: bounded deduction details and matrix rows
@@ -97,6 +100,7 @@ Trigger guidance:
 - Use `packet_window` when packet loss, disorder, or transport damage needs packet-level evidence.
 - Use `gop_nalu_window` when the issue is codec, GOP, IDR, SPS/PPS/VPS, or NALU compliance related.
 - Use `diagnostic_event_window` after the compact `diagnostic_event_timeline` indicates a category/severity/time slice that needs proof.
+- Use `raw_evidence_bundle` when the explanation needs one bounded bundle of packet/NALU/event/signaling/SDP evidence instead of multiple separate window calls.
 - Use `assessment_details` when the question is "why is the score/deduction this way?"
 - Use `sdp_semantic_diff` when SDP text and live bitstream semantics must be compared.
 - Use `deep_analysis_protocol_tree` when the user needs protocol nesting or deep tree navigation.
