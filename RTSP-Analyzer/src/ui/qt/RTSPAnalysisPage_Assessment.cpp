@@ -109,8 +109,8 @@ void RTSPAnalysisPage::copyDeductionsToClipboard()
         ctx.transportScoreLabel = m_transportScoreLabel;
         ctx.codecScoreLabel = m_codecScoreLabel;
         ctx.complianceScoreLabel = m_complianceScoreLabel;
-        ctx.qosSamples = const_cast<QVector<RTPStats>*>(&m_sessionStore.qosSamples());
-        ctx.gopHistory = const_cast<QVector<NALUInfo>*>(&m_sessionStore.naluHistory());
+        ctx.qosSamples = &m_sessionStore.qosSamples();
+        ctx.gopHistory = &m_sessionStore.naluHistory();
         ctx.lastSdpInfo = &m_lastSdpInfo;
         const AssessmentSnapshot snapshot = buildAssessmentSnapshot(ctx);
         deductions = snapshot.compliance.deductionDetails;
@@ -143,8 +143,8 @@ void RTSPAnalysisPage::exportDashboardMarkdown()
     ctx.transportScoreLabel = m_transportScoreLabel;
     ctx.codecScoreLabel = m_codecScoreLabel;
     ctx.complianceScoreLabel = m_complianceScoreLabel;
-    ctx.qosSamples = const_cast<QVector<RTPStats>*>(&m_sessionStore.qosSamples());
-    ctx.gopHistory = const_cast<QVector<NALUInfo>*>(&m_sessionStore.naluHistory());
+    ctx.qosSamples = &m_sessionStore.qosSamples();
+    ctx.gopHistory = &m_sessionStore.naluHistory();
     ctx.lastSdpInfo = &m_lastSdpInfo;
     const AssessmentSnapshot snapshot = buildAssessmentSnapshot(ctx);
     QMap<QString, QString> deductions = collectDeductions(m_historicalDeductionKeys, m_historicalDeductionDetails);

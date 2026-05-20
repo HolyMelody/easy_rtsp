@@ -272,10 +272,15 @@ void RTSPAnalysisPage::onAnomalyDetected(const QString& type, const QString& des
     DiagnosticEvent event;
     event.timestampMs = QDateTime::currentMSecsSinceEpoch();
     event.type = type;
+    event.category = type;
     event.source = "analyzer";
+    event.title = type;
     event.summary = description;
     event.severity = "warning";
+    event.evidence = description;
+    event.recommendation = "Inspect the related protocol or media layer evidence around this timestamp.";
     m_sessionStore.addDiagnosticEvent(event);
+    markTabRefreshDirty(m_diagnosticTimelineWidget);
     appendAiContextEvent("anomaly_detected", "analyzer",
                          QString("%1 - %2").arg(type, description),
                          "warning");
@@ -347,8 +352,10 @@ void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
     }
 
     m_lastSdpInfo = merged;
+    m_sessionStore.updateRtpStreamSdpInfo(merged);
     updateSDPTranslation(merged);
     updateLiveFingerprint(merged);
+    markTabRefreshDirty(m_rtpInventoryWidget);
     appendAiContextEvent("sdp_parsed", "sdp",
                          QString("SDP parsed with %1 media stream(s)").arg(merged.mediaStreams.size()),
                          merged.hasWarnings ? "warning" : "info");
@@ -379,6 +386,7 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
     }
 
     m_sessionStore.addRtpStats(effectiveStats);
+    markTabRefreshDirty(m_rtpInventoryWidget);
     markAiContextDirty();
 }
 
@@ -820,8 +828,8 @@ void RTSPAnalysisPage::updateScores()
     ctx.transportScoreLabel = m_transportScoreLabel;
     ctx.codecScoreLabel = m_codecScoreLabel;
     ctx.complianceScoreLabel = m_complianceScoreLabel;
-    ctx.qosSamples = const_cast<QVector<RTPStats>*>(&m_sessionStore.qosSamples());
-    ctx.gopHistory = const_cast<QVector<NALUInfo>*>(&m_sessionStore.naluHistory());
+    ctx.qosSamples = &m_sessionStore.qosSamples();
+    ctx.gopHistory = &m_sessionStore.naluHistory();
     ctx.lastSdpInfo = &m_lastSdpInfo;
     const AssessmentSnapshot snapshot = nccs::buildAssessmentSnapshot(ctx);
     setDeductions(snapshot.compliance.deductionDetails);
@@ -874,6 +882,14 @@ void RTSPAnalysisPage::refreshGopAnalysisTab(bool /*force*/)
     updateGopBar();
 }
 
+void RTSPAnalysisPage::refreshRtpInventoryTab(bool /*force*/)
+{
+    if (!m_rtpInventoryWidget) {
+        return;
+    }
+    m_rtpInventoryWidget->setStreams(m_sessionStore.rtpStreamSummary());
+}
+
 void RTSPAnalysisPage::refreshDeepDiagnosisTab(bool force)
 {
     if (!m_packetTableView || !m_expertModel) {
@@ -902,6 +918,13 @@ void RTSPAnalysisPage::refreshAiAnalysisTab(bool force)
 void RTSPAnalysisPage::refreshSequenceDiagramTab(bool /*force*/)
 {
     updateSequenceDiagram();
+}
+
+void RTSPAnalysisPage::refreshDiagnosticTimelineTab(bool /*force*/)
+{
+    if (m_diagnosticTimelineWidget) {
+        m_diagnosticTimelineWidget->setEvents(m_sessionStore.diagnosticEvents());
+    }
 }
 
 void RTSPAnalysisPage::markTabRefreshDirty(QWidget* tabWidget)

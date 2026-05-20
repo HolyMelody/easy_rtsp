@@ -53,6 +53,8 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/VideoRenderWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/NativeFlowWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ProtocolPieWidget.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/DiagnosticTimelineWidget.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/RtpStreamInventoryWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ExpertTableModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ModernMessageDialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/SequenceDiagramWidget.cpp

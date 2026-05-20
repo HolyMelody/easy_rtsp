@@ -416,6 +416,9 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
 
     m_signalingShadowLog.clear();
     m_sessionStore.clear();
+    if (m_diagnosticTimelineWidget) {
+        m_diagnosticTimelineWidget->clear();
+    }
     m_useBackendTruth = false;
     m_lastBackendDataTime = 0;
     m_lastRealPacketTimestamp = 0.0;

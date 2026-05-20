@@ -9,9 +9,10 @@
 - This document is the source of truth for the AI context summary hierarchy and evidence priority.
 - The active contract is intentionally compact.
 - Detailed derivation, history, and fix narrative belong in the history companion.
-- `AnalysisSessionStore` is the session data boundary for packet windows, protocol distribution, GOP summary, NALU summary, and reserved RTP/event summaries. UI tabs should query this store or a narrow adapter instead of scanning `RTSPAnalysisPage` widget state.
+- `AnalysisSessionStore` is the session data boundary for packet windows, protocol distribution, GOP summary, NALU summary, RTP stream inventory, and event summaries. UI tabs should query this store or a narrow adapter instead of scanning `RTSPAnalysisPage` widget state.
 - GOP summary aggregation has a single owner: `AnalysisSessionStore`. Page code may retain temporary NALU lists for legacy scoring/export paths, but must not maintain a second GOP summary cache or rebuild GOP summary items before rendering.
 - QoS samples, NALU/GOP history, and anomaly snapshots are store-owned SSOT data. `RTSPAnalysisPage` should write these streams into `AnalysisSessionStore` and route assessment/export/AI evidence reads back through the store.
+- Forensic Timeline is a UI-only consumer of `AnalysisSessionStore::diagnosticEvents()`. It renders bounded session events through the tab dirty/visible refresh boundary and does not add AI tools, probe protocol fields, or RTP inventory logic.
 
 ## 1. Purpose
 - Define what the client can realistically collect for device-side encoding diagnosis.
@@ -42,6 +43,7 @@ The active AI/UI contract uses these fields:
 - `fingerprint_summary`
 - `qos_network_summary`
 - `packet_protocol_layer_summary`
+- `diagnostic_event_timeline`
 
 Rules:
 - Use semantic summaries first.
@@ -77,6 +79,9 @@ Available local tools:
 - `gop_nalu_window`
   - Input: `start_offset`, `limit`, `include_payload_excerpt`, `include_sensitive`, `reason`
   - Output: bounded GOP/NALU rows with compliance and fingerprint metadata
+- `diagnostic_event_window`
+  - Input: `category`, `severity`, `start_ms`, `end_ms`, `limit`, `include_raw`, `include_sensitive`, `reason`
+  - Output: bounded diagnostic event rows with normalized category/severity, summary, source, and optional truncated raw excerpt
 - `assessment_details`
   - Input: `max_deductions`, `max_matrix_rows`, `include_sensitive`, `reason`
   - Output: bounded deduction details and matrix rows
@@ -91,13 +96,13 @@ Trigger guidance:
 - Use `signaling_window` when the RTSP handshake or status transitions need proof.
 - Use `packet_window` when packet loss, disorder, or transport damage needs packet-level evidence.
 - Use `gop_nalu_window` when the issue is codec, GOP, IDR, SPS/PPS/VPS, or NALU compliance related.
+- Use `diagnostic_event_window` after the compact `diagnostic_event_timeline` indicates a category/severity/time slice that needs proof.
 - Use `assessment_details` when the question is "why is the score/deduction this way?"
 - Use `sdp_semantic_diff` when SDP text and live bitstream semantics must be compared.
 - Use `deep_analysis_protocol_tree` when the user needs protocol nesting or deep tree navigation.
 - Use `event_timeline` when the explanation needs recent state transitions or warning anchors.
 
 Forward path:
-- `diagnostic_event_window` is reserved for a future bounded diagnostic event provider and should be added behind `AiEvidenceProvider`, not by adding a new UI tab dependency.
 - A future MCP wrapper can expose the same local tools without changing the bounded data contract.
 
 ## 6. Client-Collectable Facts
@@ -106,6 +111,7 @@ Forward path:
 - Live bitstream facts: SPS/PPS/VPS fingerprint, change type, parsed resolution, profile, level, SDP match.
 - Live fingerprint UI may show an SDP reference fingerprint when no in-stream SPS/PPS/VPS has been captured yet; keep that label distinct from the live in-stream fingerprint.
 - Packet and transport facts: loss, disorder, sequence gaps, jitter, RTT, bitrate trend.
+- RTP Inventory facts are store-backed and evidence-limited: when existing `PacketSummary`, `RTPStats`, or `SDPInfo` cannot provide SSRC, RTP timestamp, port, or codec details, the UI must show `N/A` instead of fabricating values.
 - Playback and decoder symptoms: first frame delay, freeze, GOP/IDR anomalies, black screen hints.
 
 ## 7. Inference Boundary
@@ -143,13 +149,15 @@ Forward path:
 - The provider owns evidence formatting such as SDP summary text, live fingerprint fallback wording, protocol evidence lists, and bounded excerpts; the page should not duplicate those builders.
 - `packetsUpdated` should update the active packet view and lightweight counters only. Background tabs must query bounded store windows on activation instead of forcing model/layout repaint chains.
 - New diagnostics tabs should depend on store APIs such as `packetCount()`, `packetWindow()`, `protocolDistribution()`, `gopSummary()`, and `naluSummary()` so tab work can be developed independently from page-owned widgets.
+- Diagnostic event tabs should depend on `diagnosticEvents()` or a future bounded diagnostic event window API, and page code should only pass snapshots into the tab widget during visible refresh.
+- RTP Inventory should depend on `AnalysisSessionStore::rtpStreamSummary()` and should not scan `ExpertTableModel`, Deep Diagnosis table state, or GOP widgets.
 - AI evidence snapshots should prefer store-backed `qosSamples()`, `naluHistory()`, `protocolDistribution()`, `anomalySnapshots()`, and `diagnosticEvents()` instead of page widget/cache fields.
 - Assessment and export paths should also read store-backed QoS/NALU/anomaly data; do not reintroduce page-local mirrors for convenience.
 - For GOP diagnosis, present the GOP as a selectable unit with a clear OK/WARN/FAIL verdict, and keep the legacy frame strip as a reversible fallback view.
 - For GOP band view labels, use a sequential GOP index for the visual title and keep the representative frame number as secondary metadata.
 - Keep `video_frame_no` as the monotonic frame identity for packet/health lookup and use a separate `gop_index` for GOP band grouping; do not reuse one field for both purposes.
 - GOP band grouping should prefer explicit `gop_index` when present and fall back to IDR boundaries for older or partial histories.
-- GOP overview widgets should consume page-owned GOP summary items; do not rebuild GOP summaries from raw NALU history inside paint code.
+- GOP overview widgets should consume `AnalysisSessionStore::gopSummary()` output; do not rebuild GOP summaries from raw NALU history inside page or paint code.
 - Tab-local view overlays should remain separate from shared diagnostics; the AI consumer should treat `context_layers.shared` as authoritative and `context_layers.views` as secondary.
 - Frame-expand mode must stay frame-first: preserve the legacy `I/P/B/SPS/PPS/VPS/SEI` labels and health ribbon, and do not surface GOP titles in the fallback path.
 - GOP-expand mode should read as a continuous horizontal pipeline of consecutive GOP cards, with per-GOP stats and horizontal scrolling as the primary interaction.
@@ -163,11 +171,11 @@ Forward path:
 - Deep Diagnosis filter rebuilds should reuse the same packet-matching predicate for full scans and incremental batch updates so the model does not duplicate filter logic in multiple paths.
 - Deep Diagnosis packet updates should avoid unconditional `layoutAboutToBeChanged` / `layoutChanged` churn; only fire layout refreshes when the visible packet set actually changes.
 - Deep Diagnosis performance probes should stay lightweight and local to the hot path: record batch size, scanned rows, visible refresh counts, and paint/cache elapsed time without introducing a profiling framework.
-- GOP overview rendering must consume page-owned GOP summaries and widget-owned frame caches; paint code should not rebuild GOP spans or query `PacketIndexManager` for each visible frame.
-- GOP summary aggregation should append/update the page-owned summary cache during NALU ingestion; full summary rebuild is reserved for history-window compaction, cache mismatch, or legacy records without explicit `gop_index`.
+- GOP overview rendering must consume store-owned GOP summaries and widget-owned frame caches; paint code should not rebuild GOP spans or query `PacketIndexManager` for each visible frame.
+- GOP summary aggregation should append/update the `AnalysisSessionStore` summary cache during NALU ingestion; full summary rebuild is reserved for store-managed history-window compaction, cache mismatch, or legacy records without explicit `gop_index`.
 - Deep Diagnosis tab-entry refresh is a low-frequency priming path only; live packet updates must not reintroduce `forceRefresh` / `doItemsLayout` / `viewport()->update` as a per-batch refresh chain.
 - Analysis tabs refresh through a dirty/visible boundary: packet or GOP data arrival marks affected tabs dirty, and only the current visible tab runs its registered refresh callback.
-- GOP summary, protocol distribution, packet window counts, and AI preview invalidation must stay behind page-owned data/query boundaries; tab widgets consume refreshed snapshots instead of owning data calculation.
+- GOP summary, protocol distribution, packet window counts, and AI preview invalidation must stay behind store/provider data-query boundaries; tab widgets consume refreshed snapshots instead of owning data calculation.
 - Shutdown-safe async callbacks must stop feeding UI state once teardown begins; late deferred startup work should early-return during close.
 - Deep Diagnosis tab visibility must not change the packet ingestion cadence; hiding the tab should never reduce TShark flush frequency to zero.
 - Tab descriptors own view registration and optional tab-entry refresh callbacks; shared diagnostic facts must stay queryable without depending on a concrete tab widget.

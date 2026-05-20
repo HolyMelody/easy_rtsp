@@ -1240,6 +1240,22 @@
         "ignore_by_default":  false
     },
     {
+        "path":  "RTSP-Analyzer/src/ui/qt/DiagnosticTimelineWidget.cpp",
+        "project":  "frontend",
+        "module":  "ui-qt",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/ui/qt/DiagnosticTimelineWidget.h",
+        "project":  "frontend",
+        "module":  "ui-qt",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
         "path":  "RTSP-Analyzer/src/ui/qt/ExpertTableModel.cpp",
         "project":  "frontend",
         "module":  "ui-qt",
@@ -1345,6 +1361,22 @@
     },
     {
         "path":  "RTSP-Analyzer/src/ui/qt/ProtocolPieWidget.h",
+        "project":  "frontend",
+        "module":  "ui-qt",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/ui/qt/RtpStreamInventoryWidget.cpp",
+        "project":  "frontend",
+        "module":  "ui-qt",
+        "role":  "source module file",
+        "core":  true,
+        "ignore_by_default":  false
+    },
+    {
+        "path":  "RTSP-Analyzer/src/ui/qt/RtpStreamInventoryWidget.h",
         "project":  "frontend",
         "module":  "ui-qt",
         "role":  "source module file",

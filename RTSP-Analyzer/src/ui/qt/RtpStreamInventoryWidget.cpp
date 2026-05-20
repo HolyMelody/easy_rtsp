@@ -1,0 +1,148 @@
+#include "RtpStreamInventoryWidget.h"
+
+#include <QHeaderView>
+#include <QVBoxLayout>
+
+namespace nccs {
+
+namespace {
+
+QString naIfEmpty(const QString& value)
+{
+    return value.trimmed().isEmpty() ? QString("N/A") : value;
+}
+
+} // namespace
+
+RtpStreamInventoryWidget::RtpStreamInventoryWidget(QWidget* parent)
+    : QWidget(parent)
+{
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(10);
+
+    m_emptyLabel = new QLabel("No RTP stream inventory is available yet.", this);
+    m_emptyLabel->setStyleSheet("color:#6B7280;font-size:13px;");
+    m_emptyLabel->setWordWrap(true);
+
+    m_table = new QTableWidget(this);
+    m_table->setColumnCount(14);
+    m_table->setHorizontalHeaderLabels({
+        "SSRC", "Payload Type", "Codec", "Clock Rate", "Src Endpoint", "Dst Endpoint",
+        "Packet Count", "Seq Range", "RTP Timestamp Range", "Loss Count", "Loss Ratio",
+        "Jitter", "Bitrate", "First / Last Seen"
+    });
+    m_table->setAlternatingRowColors(true);
+    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_table->verticalHeader()->setVisible(false);
+    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_table->setWordWrap(true);
+    m_table->setVisible(false);
+
+    layout->addWidget(m_emptyLabel);
+    layout->addWidget(m_table, 1);
+}
+
+void RtpStreamInventoryWidget::setEmptyStateText(const QString& text)
+{
+    if (m_emptyLabel) {
+        m_emptyLabel->setText(text);
+    }
+}
+
+QString RtpStreamInventoryWidget::formatInt(int value) const
+{
+    return value < 0 ? QString("N/A") : QString::number(value);
+}
+
+QString RtpStreamInventoryWidget::formatU64(quint64 value) const
+{
+    return value == 0 ? QString("N/A") : QString::number(value);
+}
+
+QString RtpStreamInventoryWidget::formatDouble(double value, int decimals) const
+{
+    return value < 0.0 ? QString("N/A") : QString::number(value, 'f', decimals);
+}
+
+QString RtpStreamInventoryWidget::formatTimestamp(qint64 value) const
+{
+    return value <= 0 ? QString("N/A") : QString::number(value);
+}
+
+QString RtpStreamInventoryWidget::formatSeqRange(const RtpStreamInfo& stream) const
+{
+    if (stream.firstSeq < 0 || stream.lastSeq < 0) {
+        return "N/A";
+    }
+    return QString("%1 - %2").arg(stream.firstSeq).arg(stream.lastSeq);
+}
+
+QString RtpStreamInventoryWidget::formatTimestampRange(const RtpStreamInfo& stream) const
+{
+    if (stream.firstTimestamp == 0 || stream.lastTimestamp == 0) {
+        return "N/A";
+    }
+    return QString("%1 - %2").arg(stream.firstTimestamp).arg(stream.lastTimestamp);
+}
+
+QString RtpStreamInventoryWidget::formatMaybe(const QString& value) const
+{
+    return naIfEmpty(value);
+}
+
+void RtpStreamInventoryWidget::setStreams(const QVector<RtpStreamInfo>& streams)
+{
+    if (!m_table || !m_emptyLabel) {
+        return;
+    }
+
+    const bool hasData = !streams.isEmpty();
+    m_table->setVisible(hasData);
+    m_emptyLabel->setVisible(!hasData);
+    if (!hasData) {
+        m_table->setRowCount(0);
+        return;
+    }
+
+    m_table->setUpdatesEnabled(false);
+    m_table->setRowCount(streams.size());
+    for (int row = 0; row < streams.size(); ++row) {
+        const RtpStreamInfo& stream = streams.at(row);
+        const QString lossRatio = stream.packetCount > 0
+            ? QString::number(stream.lossRatio, 'f', 2) + "%"
+            : QString("N/A");
+        const QString jitter = stream.hasJitter ? QString::number(stream.jitterMs, 'f', 2) : QString("N/A");
+        const QString bitrate = stream.hasBitrate ? QString::number(stream.bitrateKbps, 'f', 2) : QString("N/A");
+        const QString seen = QString("%1 / %2").arg(formatTimestamp(stream.firstSeenMs), formatTimestamp(stream.lastSeenMs));
+
+        const QStringList values = {
+            formatMaybe(stream.ssrc),
+            formatInt(stream.payloadType),
+            formatMaybe(stream.codec),
+            formatInt(stream.clockRate),
+            formatMaybe(stream.srcEndpoint),
+            formatMaybe(stream.dstEndpoint),
+            formatU64(stream.packetCount),
+            formatSeqRange(stream),
+            formatTimestampRange(stream),
+            formatU64(stream.lossCount),
+            lossRatio,
+            jitter,
+            bitrate,
+            seen
+        };
+
+        for (int col = 0; col < values.size(); ++col) {
+            auto* item = new QTableWidgetItem(values.at(col));
+            item->setTextAlignment(Qt::AlignCenter);
+            m_table->setItem(row, col, item);
+        }
+    }
+    m_table->setUpdatesEnabled(true);
+}
+
+} // namespace nccs

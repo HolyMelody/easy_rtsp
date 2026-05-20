@@ -35,7 +35,8 @@ Read these first, in this order:
 - `RTSPAnalysisPage::buildAiEvidenceSnapshot()` should only collect basic runtime dependencies plus store-backed data such as QoS, NALU/GOP, protocol distribution, anomaly, and diagnostic-event windows.
 - The provider owns evidence shaping, including SDP summary text, live fingerprint fallback labels, bounded windows, counts, and redacted fields by default.
 - Tool execution is routed through `AiEvidenceProvider::executeToolCall`; prompt text and the tool catalog remain owned by `AiAnalysisOrchestrator`.
-- `diagnostic_event_window` is reserved as a future provider-backed interface; it is not a full forensic timeline in the current scope.
+- `diagnostic_event_timeline` is now part of the compact AI context, and `diagnostic_event_window` is a bounded provider-backed tool for filtered event forensics.
+- AI evidence stays bounded by default. Raw event excerpts, payload excerpts, and sensitive fields require explicit tool arguments plus `includeSensitive=true`.
 
 ## Token Saving Practices
 - Do not read `build/`, logs, FFmpeg docs, or backup directories unless required.

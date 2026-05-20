@@ -44,11 +44,13 @@
 #include "infrastructure/network/ProbeClient.h"
 #include "infrastructure/network/TSharkProcess.h"
 #include "ui/qt/AiEvidenceProvider.h"
+#include "ui/qt/DiagnosticTimelineWidget.h"
 #include "ui/qt/ExpertTableModel.h"
 #include "ui/qt/GopBarWidget.h"
 #include "ui/qt/JitterWaterLevelWidget.h"
 #include "ui/qt/NativeFlowWidget.h"
 #include "ui/qt/ProtocolPieWidget.h"
+#include "ui/qt/RtpStreamInventoryWidget.h"
 #include "ui/qt/SequenceDiagramWidget.h"
 #include "ui/qt/VideoRenderWidget.h"
 
@@ -164,6 +166,7 @@ private:
     void setupQoSCharts();
     void setupScoreDashboard();
     void setupNaluTimelineArea();
+    void setupDiagnosticTimelineArea();
     void setupDeepDiagnosisArea();
     void setupAiAnalysisArea();
     void setupDeductionContextMenu();
@@ -176,9 +179,11 @@ private:
     void updateTabVisibility();
     void refreshTabScopedViews(QWidget* tabWidget, bool force = false);
     void refreshGopAnalysisTab(bool force);
+    void refreshRtpInventoryTab(bool force);
     void refreshDeepDiagnosisTab(bool force);
     void refreshAiAnalysisTab(bool force);
     void refreshSequenceDiagramTab(bool force);
+    void refreshDiagnosticTimelineTab(bool force);
     void markTabRefreshDirty(QWidget* tabWidget);
     void refreshVisibleDirtyTab();
     void refreshAiContextPreviewForActiveTab(bool force = false);
@@ -322,6 +327,8 @@ private:
     QWidget* m_naluTimelineWidget = nullptr;
     QWidget* m_deepDiagnosisWidget = nullptr;
     QWidget* m_dashboardWidget = nullptr;
+    DiagnosticTimelineWidget* m_diagnosticTimelineWidget = nullptr;
+    RtpStreamInventoryWidget* m_rtpInventoryWidget = nullptr;
     GopBarWidget* m_gopBarWidget = nullptr;
     JitterWaterLevelWidget* m_jitterWaterLevel = nullptr;
     ProtocolPieWidget* m_protocolPieWidget = nullptr;

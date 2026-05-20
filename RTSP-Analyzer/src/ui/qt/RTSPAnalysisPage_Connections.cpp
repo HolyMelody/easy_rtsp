@@ -191,6 +191,7 @@ void RTSPAnalysisPage::setupConnections()
 
             m_batchElapsedTimer.restart();
             markTabRefreshDirty(m_deepDiagnosisWidget);
+            markTabRefreshDirty(m_rtpInventoryWidget);
             markTabRefreshDirty(m_aiAnalysisWidget);
 
             if (m_autoScrollBtn && m_autoScrollBtn->isChecked() && m_packetTableView) {
@@ -226,6 +227,7 @@ void RTSPAnalysisPage::setupConnections()
     if (m_packetManager) {
         connect(m_packetManager, &PacketIndexManager::packetAdded, this, [this](const PacketSummary& packet) {
             m_sessionStore.addPacket(packet);
+            markTabRefreshDirty(m_rtpInventoryWidget);
         });
     }
 

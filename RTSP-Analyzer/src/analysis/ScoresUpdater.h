@@ -34,9 +34,9 @@ struct ScoresContext {
     QLabel* transportScoreLabel = nullptr;
     QLabel* codecScoreLabel = nullptr;
     QLabel* complianceScoreLabel = nullptr;
-    QVector<RTPStats>* qosSamples = nullptr;
-    QVector<NALUInfo>* gopHistory = nullptr;
-    SDPInfo* lastSdpInfo = nullptr;
+    const QVector<RTPStats>* qosSamples = nullptr;
+    const QVector<NALUInfo>* gopHistory = nullptr;
+    const SDPInfo* lastSdpInfo = nullptr;
 };
 
 AssessmentSnapshot buildAssessmentSnapshot(const ScoresContext& ctx);

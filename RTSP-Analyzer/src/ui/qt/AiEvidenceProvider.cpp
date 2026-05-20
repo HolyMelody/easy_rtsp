@@ -241,9 +241,9 @@ ScoresContext buildScoresContext(const AiEvidenceProvider::SessionSnapshot& snap
     scoresCtx.complianceScorer = snapshot.complianceScorer;
     scoresCtx.transportScorer = snapshot.transportScorer;
     scoresCtx.codecScorer = snapshot.codecScorer;
-    scoresCtx.qosSamples = const_cast<QVector<RTPStats>*>(&snapshot.qosSamples);
-    scoresCtx.gopHistory = const_cast<QVector<NALUInfo>*>(&snapshot.gopHistory);
-    scoresCtx.lastSdpInfo = const_cast<SDPInfo*>(&snapshot.lastSdpInfo);
+    scoresCtx.qosSamples = &snapshot.qosSamples;
+    scoresCtx.gopHistory = &snapshot.gopHistory;
+    scoresCtx.lastSdpInfo = &snapshot.lastSdpInfo;
     return scoresCtx;
 }
 
@@ -271,6 +271,125 @@ QJsonObject buildEventTimeline(const QVariantList& events, int limit)
         {"recent_warnings", recentWarnings},
         {"event_counts", eventCounts}
     };
+}
+
+QString normalizedDiagnosticCategory(const QString& category)
+{
+    const QString normalized = category.trimmed().toLower();
+    static const QStringList knownCategories{
+        "rtp", "rtsp", "sdp", "gop", "nalu", "decoder", "probe"
+    };
+    if (knownCategories.contains(normalized)) {
+        return normalized;
+    }
+    return normalized.isEmpty() ? QString("probe") : normalized;
+}
+
+QString normalizedDiagnosticSeverity(const QString& severity)
+{
+    const QString normalized = severity.trimmed().toLower();
+    if (normalized == "critical" || normalized == "error" || normalized == "warning" || normalized == "info") {
+        return normalized;
+    }
+    return "info";
+}
+
+bool diagnosticEventMatches(const DiagnosticEvent& event,
+                            const QString& categoryFilter,
+                            const QString& severityFilter,
+                            qint64 startMs,
+                            qint64 endMs,
+                            bool useTimeFilter)
+{
+    const QString category = normalizedDiagnosticCategory(event.type);
+    const QString severity = normalizedDiagnosticSeverity(event.severity);
+    if (categoryFilter != "all" && category != categoryFilter) {
+        return false;
+    }
+    if (severityFilter != "all" && severity != severityFilter) {
+        return false;
+    }
+    if (useTimeFilter && (event.timestampMs < startMs || event.timestampMs > endMs)) {
+        return false;
+    }
+    return true;
+}
+
+QJsonObject diagnosticEventRawExcerpt(const DiagnosticEvent& event)
+{
+    QJsonObject raw;
+    raw["timestamp_ms"] = event.timestampMs;
+    raw["type"] = event.type.left(120);
+    raw["source"] = event.source.left(200);
+    raw["summary"] = event.summary.left(1000);
+    raw["severity"] = event.severity.left(40);
+    raw["truncated"] = event.type.size() > 120 || event.source.size() > 200 || event.summary.size() > 1000;
+    return raw;
+}
+
+QJsonObject diagnosticEventToJson(const DiagnosticEvent& event, bool includeRaw)
+{
+    QJsonObject row;
+    row["timestamp_ms"] = event.timestampMs;
+    row["category"] = normalizedDiagnosticCategory(event.type);
+    row["severity"] = normalizedDiagnosticSeverity(event.severity);
+    row["title"] = event.type.left(160);
+    row["summary"] = event.summary.left(700);
+    row["evidence"] = event.summary.left(700);
+    row["source"] = event.source.left(200);
+    row["frame_number"] = QString();
+    row["video_frame_no"] = QString();
+    row["gop_index"] = QString();
+    row["protocol"] = row.value("category").toString();
+    row["recommendation"] = QString();
+    if (includeRaw) {
+        row["raw"] = diagnosticEventRawExcerpt(event);
+    }
+    return row;
+}
+
+QJsonObject buildDiagnosticEventTimeline(const QVector<DiagnosticEvent>& events, int limit)
+{
+    QJsonObject topCategories;
+    QJsonArray recentEvents;
+    int criticalCount = 0;
+    int warningCount = 0;
+    qint64 minTimestamp = 0;
+    qint64 maxTimestamp = 0;
+
+    for (const DiagnosticEvent& event : events) {
+        const QString category = normalizedDiagnosticCategory(event.type);
+        const QString severity = normalizedDiagnosticSeverity(event.severity);
+        topCategories[category] = topCategories.value(category).toInt() + 1;
+        if (severity == "critical" || severity == "error") {
+            ++criticalCount;
+        } else if (severity == "warning") {
+            ++warningCount;
+        }
+        if (minTimestamp == 0 || event.timestampMs < minTimestamp) {
+            minTimestamp = event.timestampMs;
+        }
+        if (event.timestampMs > maxTimestamp) {
+            maxTimestamp = event.timestampMs;
+        }
+    }
+
+    const int recentStart = qMax(0, events.size() - qBound(1, limit, 40));
+    for (int i = recentStart; i < events.size(); ++i) {
+        recentEvents.append(diagnosticEventToJson(events.at(i), false));
+    }
+
+    QJsonObject timeline;
+    timeline["total_events"] = events.size();
+    timeline["critical_count"] = criticalCount;
+    timeline["warning_count"] = warningCount;
+    timeline["top_categories"] = topCategories;
+    timeline["recent_events"] = recentEvents;
+    timeline["time_range_ms"] = maxTimestamp > minTimestamp ? maxTimestamp - minTimestamp : 0;
+    timeline["tool"] = "diagnostic_event_window";
+    timeline["bounded"] = true;
+    timeline["recent_event_limit"] = qBound(1, limit, 40);
+    return timeline;
 }
 
 } // namespace
@@ -543,7 +662,50 @@ QJsonObject AiEvidenceProvider::executeToolCall(const QString& toolName,
     }
 
     if (toolName == "diagnostic_event_window") {
-        return fail("diagnostic_event_window is reserved for a future bounded diagnostic event provider");
+        const QString categoryFilter = boundedString(arguments, "category", "all").toLower();
+        const QString severityFilter = boundedString(arguments, "severity", "all").toLower();
+        const QString safeCategory = categoryFilter.isEmpty() ? QString("all") : categoryFilter;
+        const QString safeSeverity = severityFilter.isEmpty() ? QString("all") : severityFilter;
+        const qint64 startMs = static_cast<qint64>(boundedInt(arguments, "start_ms", 0, 0, INT_MAX));
+        const qint64 endMs = static_cast<qint64>(boundedInt(arguments, "end_ms", 0, 0, INT_MAX));
+        const bool useTimeFilter = endMs > startMs;
+        const int limit = boundedInt(arguments, "limit", 80, 1, 120);
+        const bool includeRaw = boundedBool(arguments, "include_raw", false) && requestSensitive;
+
+        int totalAvailable = 0;
+        QJsonArray rows;
+        for (const DiagnosticEvent& event : m_snapshot.diagnosticEvents) {
+            if (!diagnosticEventMatches(event, safeCategory, safeSeverity, startMs, endMs, useTimeFilter)) {
+                continue;
+            }
+            ++totalAvailable;
+            if (rows.size() < limit) {
+                rows.append(diagnosticEventToJson(event, includeRaw));
+            }
+        }
+
+        QJsonObject filters;
+        filters["category"] = safeCategory;
+        filters["severity"] = safeSeverity;
+        filters["start_ms"] = startMs;
+        filters["end_ms"] = endMs;
+        filters["time_filter_active"] = useTimeFilter;
+        filters["include_raw"] = includeRaw;
+        filters["include_sensitive"] = requestSensitive;
+
+        QJsonObject result;
+        result["tool_name"] = toolName;
+        result["reason"] = reason.left(300);
+        result["bounded"] = true;
+        result["limit"] = limit;
+        result["total_available"] = totalAvailable;
+        result["returned"] = rows.size();
+        result["filters"] = filters;
+        result["rows"] = rows;
+        result["raw_policy"] = requestSensitive
+            ? "raw excerpts are capped when include_raw is true"
+            : "raw omitted because include_sensitive is disabled or not requested";
+        return result;
     }
 
     return fail(QString("unknown local AI tool: %1").arg(toolName));
@@ -566,7 +728,8 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
         "online model invocation disabled by default",
         "bounded summary only; raw packet payloads, full captures, and full video frames are not included",
         "packet and NALU evidence is capped to recent windows to protect UI responsiveness and model context size",
-        "diagnostic_event_window is reserved but not populated by this provider yet"
+        "diagnostic events are summarized in context; use diagnostic_event_window with category/severity/time filters for bounded forensics",
+        "raw diagnostic event excerpts require include_raw=true and include_sensitive=true, and remain truncated"
     };
 
     QJsonObject summary;
@@ -971,9 +1134,19 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
         "gop_video_diagnostics",
         "packet_protocol_layer_summary",
         "deep_analysis_summary",
+        "diagnostic_event_timeline",
         "event_timeline"
     };
-    evidenceSchema["reserved_interfaces"] = QJsonArray{"diagnostic_event_window"};
+    evidenceSchema["local_tools"] = QJsonArray{
+        "diagnostic_event_window",
+        "packet_window",
+        "gop_nalu_window",
+        "signaling_window",
+        "assessment_details",
+        "sdp_semantic_diff",
+        "event_timeline"
+    };
+    evidenceSchema["reserved_interfaces"] = QJsonArray();
 
     QJsonArray evidenceSummary;
     auto appendEvidenceSummary = [&evidenceSummary](const QString& sourceType,
@@ -1021,6 +1194,10 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
                           "Assessment deductions", activeDeductions.size(), "items",
                           activeDeductions.isEmpty() ? "low" : "high",
                           "Deterministic deduction details with ownership and source references.");
+    appendEvidenceSummary("diagnostic_event", "diagnostic_event_timeline.recent_events",
+                          "Diagnostic event timeline", qMin(20, m_snapshot.diagnosticEvents.size()), "events",
+                          m_snapshot.diagnosticEvents.isEmpty() ? "low" : "medium",
+                          "Context includes a bounded summary; use diagnostic_event_window for filtered event windows.");
 
     root["evidence_schema"] = evidenceSchema;
     root["evidence_summary"] = evidenceSummary;
@@ -1039,6 +1216,7 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
     sharedContext["sdp_summary"] = sdpSummary;
     sharedContext["gop_video_diagnostics"] = gopSummary;
     sharedContext["packet_protocol_layer_summary"] = packetLayer;
+    sharedContext["diagnostic_event_timeline"] = buildDiagnosticEventTimeline(m_snapshot.diagnosticEvents, 20);
     sharedContext["evidence_summary"] = evidenceSummary;
     sharedContext["evidence"] = root.value("evidence").toObject();
 
@@ -1060,6 +1238,7 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
         }}
     };
 
+    root["diagnostic_event_timeline"] = buildDiagnosticEventTimeline(m_snapshot.diagnosticEvents, 20);
     root["event_timeline"] = buildEventTimeline(m_snapshot.contextEvents, 20);
     return root;
 }

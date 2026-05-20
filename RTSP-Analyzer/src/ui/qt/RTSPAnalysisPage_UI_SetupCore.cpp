@@ -12,6 +12,7 @@
 #include <QDebug>
 
 #include "ui/qt/VideoRenderWidget.h"
+#include "ui/qt/DiagnosticTimelineWidget.h"
 #include "ui/qt/UiTheme.h"
 
 namespace nccs {
@@ -104,6 +105,8 @@ void RTSPAnalysisPage::setupAnalysisArea()
     setupQoSCharts();
     setupScoreDashboard();
     setupNaluTimelineArea();
+    setupDiagnosticTimelineArea();
+    m_rtpInventoryWidget = new RtpStreamInventoryWidget(this);
     setupDeepDiagnosisArea();
     setupAiAnalysisArea();
 
@@ -112,6 +115,10 @@ void RTSPAnalysisPage::setupAnalysisArea()
     registerAnalysisTab("assessment", "Assessment", m_scoreDashboardWidget, 2, nullptr, true);
     registerAnalysisTab("gop-analysis", "GOP Analysis", m_naluTimelineWidget, 3, m_enableGopCheck, false,
                         &RTSPAnalysisPage::refreshGopAnalysisTab);
+    registerAnalysisTab("forensic-timeline", "Forensic Timeline", m_diagnosticTimelineWidget, 10, nullptr, true,
+                        &RTSPAnalysisPage::refreshDiagnosticTimelineTab);
+    registerAnalysisTab("rtp-inventory", "RTP Inventory", m_rtpInventoryWidget, 4, nullptr, true,
+                        &RTSPAnalysisPage::refreshRtpInventoryTab);
     registerAnalysisTab("deep-diagnosis", "Deep Diagnosis", m_deepDiagnosisWidget, 4, m_enableExpertCheck, false,
                         &RTSPAnalysisPage::refreshDeepDiagnosisTab);
     registerAnalysisTab("ai-analysis", "AI Analysis", m_aiAnalysisWidget, 5, m_enableAiCheck, false,
@@ -141,6 +148,11 @@ void RTSPAnalysisPage::setupAnalysisArea()
         }
     }
 
+}
+
+void RTSPAnalysisPage::setupDiagnosticTimelineArea()
+{
+    m_diagnosticTimelineWidget = new DiagnosticTimelineWidget(this);
 }
 
 void RTSPAnalysisPage::setupControlBar()

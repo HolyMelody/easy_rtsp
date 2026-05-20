@@ -128,6 +128,20 @@ QJsonObject AiAnalysisOrchestrator::buildToolCatalog(bool includeSensitive)
             },
             {"Need raw GOP/NALU detail", "Need IDR/SPS/PPS/NALU drift evidence", "Need to inspect codec abnormality"});
 
+    addTool("diagnostic_event_window",
+            "Return a bounded diagnostic event window filtered by category, severity, and elapsed time.",
+            QJsonObject{
+                {"category", buildToolSchema("string", {{"default", "all"}, {"enum", QJsonArray{"rtp", "rtsp", "sdp", "gop", "nalu", "decoder", "probe", "all"}}})},
+                {"severity", buildToolSchema("string", {{"default", "all"}, {"enum", QJsonArray{"info", "warning", "error", "critical", "all"}}})},
+                {"start_ms", buildToolSchema("integer", {{"default", 0}, {"minimum", 0}})},
+                {"end_ms", buildToolSchema("integer", {{"default", 0}, {"minimum", 0}})},
+                {"limit", buildToolSchema("integer", {{"default", 80}, {"minimum", 1}, {"maximum", 120}})},
+                {"include_raw", buildToolSchema("boolean", {{"default", false}})},
+                {"include_sensitive", buildToolSchema("boolean", {{"default", false}})},
+                {"reason", buildToolSchema("string", {{"required", true}})}
+            },
+            {"Need filtered abnormal events", "Need category/severity timeline evidence", "Need anchors before drilling into packet or NALU windows"});
+
     addTool("assessment_details",
             "Return bounded assessment deductions, matrix rows, and source references.",
             QJsonObject{
@@ -184,6 +198,9 @@ QVector<AiAnalysisOrchestrator::ToolSuggestion> AiAnalysisOrchestrator::suggestT
     }
     if (q.contains("gop") || q.contains("nalu") || q.contains("idr") || q.contains("sps") || q.contains("pps") || q.contains("codec")) {
         push("gop_nalu_window", "Question needs video bitstream evidence", 88);
+    }
+    if (q.contains("diagnostic") || q.contains("abnormal") || q.contains("critical") || q.contains("severity")) {
+        push("diagnostic_event_window", "Question needs filtered diagnostic event evidence", 89);
     }
     if (q.contains("score") || q.contains("deduction") || q.contains("assessment") || q.contains("why")) {
         push("assessment_details", "Question asks for deterministic deduction reasoning", 92);

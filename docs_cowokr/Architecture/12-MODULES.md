@@ -13,19 +13,20 @@ Representative files:
 - `RTSPAnalysisPage.*`: page lifecycle and orchestration.
 - `RTSPAnalysisPage_UI_*.cpp`: UI build functions by tab/feature.
 - `RTSPAnalysisPage_Events/Connections/Data/Runtime/Probe/Assessment/Export/Session.cpp`: separated responsibilities.
-- `ExpertTableModel.*`, `SequenceDiagramWidget.*`, `ProtocolPieWidget.*`, `VideoRenderWidget.*`.
+- `ExpertTableModel.*`, `SequenceDiagramWidget.*`, `ProtocolPieWidget.*`, `RtpStreamInventoryWidget.*`, `DiagnosticTimelineWidget.*`, `VideoRenderWidget.*`.
 - `PacketDetailPresenter.*`: packet detail cache and detail rendering lifecycle.
-- `AiEvidenceProvider.*`: bounded AI context and local tool evidence read boundary; it consumes page/session-owned analysis state and avoids tab widget scraping.
+- `AiEvidenceProvider.*`: bounded AI context and local tool evidence read boundary; it consumes page/session-owned analysis state, exposes `diagnostic_event_timeline` plus `diagnostic_event_window`, and avoids tab widget scraping.
 
 Tab extension boundary:
 - Analysis tabs are registered through `RTSPAnalysisPage::registerAnalysisTab` with a stable id, title, widget, visibility controller, and optional refresh callback.
 - New analysis tabs should create their widget in the relevant setup function and register once in `setupAnalysisArea`; avoid scattered `addTab` calls or direct widget checks in refresh routing.
 - Tab refresh callbacks are view-local. Shared packet/GOP/protocol data remains in page/session-owned data paths, and hidden tabs should be marked dirty instead of forcing repaint or model refresh work.
+- Forensic Timeline consumes `AnalysisSessionStore::diagnosticEvents()` only; it must not scan `RTSPAnalysisPage` legacy caches, AI prompts, probe protocol state, `ExpertTableModel`, or `GopBarWidget`.
 
 ### Analysis Core (`RTSP-Analyzer/src/analysis`)
 Responsibility:
 - Parse protocol/control/media-related data.
-- `AnalysisSessionStore.*`: UI-neutral session data boundary for bounded packet windows, protocol distribution, GOP summary, NALU summary, and reserved RTP/event summaries.
+- `AnalysisSessionStore.*`: UI-neutral session data boundary for bounded packet windows, protocol distribution, GOP summary, NALU summary, RTP stream inventory, anomaly snapshots, and diagnostic event snapshots.
 - Compute QoS/jitter/compliance/health scoring.
 - Export structured reports.
 

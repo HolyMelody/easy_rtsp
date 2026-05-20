@@ -17,6 +17,7 @@ public:
     void addPacket(const PacketSummary& packet);
     void addNalu(const NALUInfo& info);
     void addRtpStats(const RTPStats& stats);
+    void updateRtpStreamSdpInfo(const SDPInfo& sdpInfo);
     void addDiagnosticEvent(const DiagnosticEvent& event);
 
     int packetCount() const;
@@ -28,7 +29,7 @@ public:
                                                const QString& filterProto) const;
     QVector<GopSummaryItem> gopSummary() const;
     NaluSummary naluSummary() const;
-    RtpStreamSummary rtpStreamSummary() const;
+    QVector<RtpStreamInfo> rtpStreamSummary() const;
     QVector<DiagnosticEvent> diagnosticEvents() const;
 
     const QVector<NALUInfo>& naluHistory() const { return m_naluHistory; }
@@ -43,6 +44,8 @@ private:
     bool appendGopSummaryIncremental(const NALUInfo& info);
     void rebuildGopSummaryCache();
     QVector<GopSummaryItem> buildGopSummaryItems() const;
+    void updateRtpStreamInventory(const PacketSummary& packet);
+    void refreshRtpStreamSdpMetadata();
 
     struct FrameDiagnostic {
         PacketSummary::Health health = PacketSummary::HEALTHY;
@@ -71,6 +74,8 @@ private:
     QVector<DiagnosticEvent> m_diagnosticEvents;
     QVector<QString> m_anomalySnapshots;
     QMap<uint64_t, FrameDiagnostic> m_frameDiagnostics;
+    SDPInfo m_sdpInfo;
+    QMap<QString, RtpStreamInfo> m_rtpStreams;
     qint64 m_firstPacketSequence = 0;
     int m_gopSummaryHistorySize = 0;
     bool m_gopSummaryRequiresFullRebuild = false;

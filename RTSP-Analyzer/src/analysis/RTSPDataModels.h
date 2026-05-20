@@ -341,12 +341,44 @@ struct RtpStreamSummary {
     double latestRttMs = 0.0;
 };
 
+struct RtpStreamInfo {
+    QString streamId;
+    QString ssrc;
+    int payloadType = -1;
+    QString codec;
+    int clockRate = 0;
+    QString srcEndpoint;
+    QString dstEndpoint;
+    quint64 packetCount = 0;
+    int firstSeq = -1;
+    int lastSeq = -1;
+    quint64 firstTimestamp = 0;
+    quint64 lastTimestamp = 0;
+    quint64 lossCount = 0;
+    double lossRatio = 0.0;
+    double jitterMs = 0.0;
+    double bitrateKbps = 0.0;
+    qint64 firstSeenMs = 0;
+    qint64 lastSeenMs = 0;
+    bool hasJitter = false;
+    bool hasBitrate = false;
+};
+
 struct DiagnosticEvent {
     qint64 timestampMs = 0;
     QString type;
+    QString category;
     QString source;
+    QString title;
     QString summary;
     QString severity = "info";
+    QString evidence;
+    QString recommendation;
+    QString protocol;
+    qint64 frameNumber = -1;
+    qint64 videoFrameNo = -1;
+    qint64 gopIndex = -1;
+    QMap<QString, QString> rawFields;
 };
 
 inline QDataStream& operator<<(QDataStream& out, const PacketSummary& s) {

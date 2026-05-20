@@ -4,6 +4,7 @@
 
 #include <QDateTime>
 #include <QDebug>
+#include <QSet>
 #include <QStringList>
 #include <QtGlobal>
 
@@ -45,6 +46,28 @@ QString displayProtocolBucket(const PacketSummary& packet)
     return proto.isEmpty() ? QString("Other") : proto;
 }
 
+bool isRtpPacket(const PacketSummary& packet)
+{
+    return packet.protocol.contains("RTP", Qt::CaseInsensitive)
+        || packet.rtpSeq != 0
+        || packet.hasSeqGap;
+}
+
+QString endpointLabel(const QString& ip)
+{
+    return ip.trimmed();
+}
+
+QString streamKeyForPacket(const PacketSummary& packet)
+{
+    const QString src = endpointLabel(packet.srcIp);
+    const QString dst = endpointLabel(packet.dstIp);
+    if (!src.isEmpty() || !dst.isEmpty()) {
+        return QString("flow:%1>%2").arg(src, dst);
+    }
+    return QString();
+}
+
 } // namespace
 
 void AnalysisSessionStore::clear()
@@ -57,6 +80,8 @@ void AnalysisSessionStore::clear()
     m_diagnosticEvents.clear();
     m_anomalySnapshots.clear();
     m_frameDiagnostics.clear();
+    m_sdpInfo = SDPInfo();
+    m_rtpStreams.clear();
     m_firstPacketSequence = 0;
     m_gopSummaryHistorySize = 0;
     m_gopSummaryRequiresFullRebuild = false;
@@ -74,6 +99,7 @@ void AnalysisSessionStore::addPacket(const PacketSummary& packet)
         pruneProtocolBuckets();
     }
     updateFrameDiagnostics(packet);
+    updateRtpStreamInventory(packet);
 }
 
 void AnalysisSessionStore::addNalu(const NALUInfo& info)
@@ -89,6 +115,27 @@ void AnalysisSessionStore::addRtpStats(const RTPStats& stats)
     if (m_qosSamples.size() > kMaxQosSamples) {
         m_qosSamples.removeFirst();
     }
+
+    for (auto it = m_rtpStreams.begin(); it != m_rtpStreams.end(); ++it) {
+        RtpStreamInfo& stream = it.value();
+        stream.jitterMs = stats.jitterMs;
+        stream.bitrateKbps = stats.bitrateKbps;
+        stream.hasJitter = true;
+        stream.hasBitrate = true;
+        if (stream.lossCount == 0 && stats.lostPackets > 0) {
+            stream.lossCount = stats.lostPackets;
+        }
+        const quint64 denominator = stream.packetCount + stream.lossCount;
+        stream.lossRatio = denominator > 0
+            ? stream.lossCount * 100.0 / static_cast<double>(denominator)
+            : 0.0;
+    }
+}
+
+void AnalysisSessionStore::updateRtpStreamSdpInfo(const SDPInfo& sdpInfo)
+{
+    m_sdpInfo = sdpInfo;
+    refreshRtpStreamSdpMetadata();
 }
 
 void AnalysisSessionStore::addDiagnosticEvent(const DiagnosticEvent& event)
@@ -343,25 +390,126 @@ NaluSummary AnalysisSessionStore::naluSummary() const
     return summary;
 }
 
-RtpStreamSummary AnalysisSessionStore::rtpStreamSummary() const
+QVector<RtpStreamInfo> AnalysisSessionStore::rtpStreamSummary() const
 {
-    RtpStreamSummary summary;
-    if (m_qosSamples.isEmpty()) {
-        return summary;
+    QVector<RtpStreamInfo> streams;
+    streams.reserve(m_rtpStreams.size());
+    for (auto it = m_rtpStreams.constBegin(); it != m_rtpStreams.constEnd(); ++it) {
+        streams.append(it.value());
     }
-    const RTPStats& latest = m_qosSamples.last();
-    summary.sampleCount = m_qosSamples.size();
-    summary.latestTotalPackets = latest.totalPackets;
-    summary.latestLostPackets = latest.lostPackets;
-    summary.latestJitterMs = latest.jitterMs;
-    summary.latestBitrateKbps = latest.bitrateKbps;
-    summary.latestRttMs = latest.rttMs;
-    return summary;
+    std::sort(streams.begin(), streams.end(), [](const RtpStreamInfo& lhs, const RtpStreamInfo& rhs) {
+        if (lhs.packetCount != rhs.packetCount) {
+            return lhs.packetCount > rhs.packetCount;
+        }
+        return lhs.streamId < rhs.streamId;
+    });
+    return streams;
 }
 
 QVector<DiagnosticEvent> AnalysisSessionStore::diagnosticEvents() const
 {
     return m_diagnosticEvents;
+}
+
+void AnalysisSessionStore::updateRtpStreamInventory(const PacketSummary& packet)
+{
+    if (!isRtpPacket(packet)) {
+        return;
+    }
+
+    const QString key = streamKeyForPacket(packet);
+    if (key.isEmpty()) {
+        return;
+    }
+
+    RtpStreamInfo& stream = m_rtpStreams[key];
+    if (stream.streamId.isEmpty()) {
+        stream.streamId = key;
+    }
+    if (stream.srcEndpoint.isEmpty()) {
+        stream.srcEndpoint = endpointLabel(packet.srcIp);
+    }
+    if (stream.dstEndpoint.isEmpty()) {
+        stream.dstEndpoint = endpointLabel(packet.dstIp);
+    }
+
+    ++stream.packetCount;
+    if (stream.firstSeq < 0) {
+        stream.firstSeq = packet.rtpSeq;
+    }
+    stream.lastSeq = packet.rtpSeq;
+
+    const qint64 seenMs = static_cast<qint64>(packet.timestamp * 1000.0);
+    if (seenMs > 0) {
+        if (stream.firstSeenMs == 0) {
+            stream.firstSeenMs = seenMs;
+        }
+        stream.lastSeenMs = seenMs;
+    }
+
+    if (packet.hasSeqGap) {
+        stream.lossCount += qMax<quint64>(1, packet.lossCount);
+    } else if ((packet.status & 0x01) != 0) {
+        stream.lossCount += 1;
+    }
+
+    const quint64 denominator = stream.packetCount + stream.lossCount;
+    stream.lossRatio = denominator > 0
+        ? stream.lossCount * 100.0 / static_cast<double>(denominator)
+        : 0.0;
+
+    refreshRtpStreamSdpMetadata();
+}
+
+void AnalysisSessionStore::refreshRtpStreamSdpMetadata()
+{
+    if (m_sdpInfo.mediaStreams.isEmpty() || m_rtpStreams.isEmpty()) {
+        return;
+    }
+
+    QSet<int> usedMediaIndexes;
+    for (auto it = m_rtpStreams.begin(); it != m_rtpStreams.end(); ++it) {
+        RtpStreamInfo& stream = it.value();
+        int matchIndex = -1;
+
+        if (stream.payloadType >= 0) {
+            for (int i = 0; i < m_sdpInfo.mediaStreams.size(); ++i) {
+                if (usedMediaIndexes.contains(i)) {
+                    continue;
+                }
+                if (m_sdpInfo.mediaStreams.at(i).payloadType == stream.payloadType) {
+                    matchIndex = i;
+                    break;
+                }
+            }
+        }
+
+        if (matchIndex < 0 && m_rtpStreams.size() == m_sdpInfo.mediaStreams.size()) {
+            int ordinal = 0;
+            for (auto scan = m_rtpStreams.begin(); scan != it; ++scan) {
+                ++ordinal;
+            }
+            if (ordinal >= 0 && ordinal < m_sdpInfo.mediaStreams.size() && !usedMediaIndexes.contains(ordinal)) {
+                matchIndex = ordinal;
+            }
+        }
+
+        if (matchIndex < 0) {
+            continue;
+        }
+
+        const SDPMediaDesc& media = m_sdpInfo.mediaStreams.at(matchIndex);
+        if (stream.payloadType < 0 && media.payloadType > 0) {
+            stream.payloadType = media.payloadType;
+        }
+        if (stream.codec.isEmpty()) {
+            stream.codec = media.codec;
+        }
+        if (stream.clockRate == 0) {
+            stream.clockRate = media.clockRate;
+        }
+        usedMediaIndexes.insert(matchIndex);
+    }
 }
 
 void AnalysisSessionStore::trimNaluHistory()
