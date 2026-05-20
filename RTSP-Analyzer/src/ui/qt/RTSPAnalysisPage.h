@@ -179,6 +179,10 @@ private:
     void updateSequenceDiagram();
     void updateScores();
     QVector<GopSummaryItem> buildGopSummaryItems() const;
+    void rebuildGopSummaryCache();
+    bool appendGopSummaryIncremental(const NALUInfo& info);
+    void appendNaluToGopSummary(GopSummaryItem& item, const NALUInfo& info) const;
+    void finalizeGopSummary(GopSummaryItem& item, qint64 endTimestampMs) const;
     void setDeductions(const QMap<QString, QString>& activeDeductions);
     void copyDeductionsToClipboard();
     void exportDashboardMarkdown();
@@ -424,6 +428,8 @@ private:
     QVector<NALUInfo> m_naluPendingQueue;
     QVector<NALUInfo> m_gopHistory;
     QVector<GopSummaryItem> m_gopSummaryItems;
+    int m_gopSummaryHistorySize = 0;
+    bool m_gopSummaryRequiresFullRebuild = false;
     uint64_t m_localGopIndex = 0;
     QVector<RTPStats> m_qosSamples;
     QSet<QString> m_historicalDeductionKeys;

@@ -149,6 +149,7 @@ Forward path:
 - Deep Diagnosis packet updates should avoid unconditional `layoutAboutToBeChanged` / `layoutChanged` churn; only fire layout refreshes when the visible packet set actually changes.
 - Deep Diagnosis performance probes should stay lightweight and local to the hot path: record batch size, scanned rows, visible refresh counts, and paint/cache elapsed time without introducing a profiling framework.
 - GOP overview rendering must consume page-owned GOP summaries and widget-owned frame caches; paint code should not rebuild GOP spans or query `PacketIndexManager` for each visible frame.
+- GOP summary aggregation should append/update the page-owned summary cache during NALU ingestion; full summary rebuild is reserved for history-window compaction, cache mismatch, or legacy records without explicit `gop_index`.
 - Deep Diagnosis tab-entry refresh is a low-frequency priming path only; live packet updates must not reintroduce `forceRefresh` / `doItemsLayout` / `viewport()->update` as a per-batch refresh chain.
 - Shutdown-safe async callbacks must stop feeding UI state once teardown begins; late deferred startup work should early-return during close.
 - Deep Diagnosis tab visibility must not change the packet ingestion cadence; hiding the tab should never reduce TShark flush frequency to zero.

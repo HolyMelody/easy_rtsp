@@ -425,6 +425,8 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
     m_qosSamples.clear();
     m_gopHistory.clear();
     m_gopSummaryItems.clear();
+    m_gopSummaryHistorySize = 0;
+    m_gopSummaryRequiresFullRebuild = false;
     m_localGopIndex = 0;
     m_naluPendingQueue.clear();
     m_historicalDeductionKeys.clear();
