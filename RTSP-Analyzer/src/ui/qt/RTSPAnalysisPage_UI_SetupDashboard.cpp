@@ -15,39 +15,73 @@
 #include <QVBoxLayout>
 
 #include "ui/qt/SequenceDiagramWidget.h"
+#include "ui/qt/UiTheme.h"
 
 namespace nccs {
 
 void RTSPAnalysisPage::setupDashboardPage()
 {
-    auto* contentWidget = new QWidget(this);
+    auto* scrollArea = new QScrollArea(m_analysisTabs);
+    scrollArea->hide();
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setStyleSheet("QScrollArea{background:transparent;border:none;} QScrollArea > QWidget > QWidget{background:transparent;}");
+
+    auto* contentWidget = new QWidget(scrollArea);
     auto* layout = new QVBoxLayout(contentWidget);
-    layout->setContentsMargins(20, 20, 20, 20);
-    layout->setSpacing(20);
+    layout->setContentsMargins(18, 18, 18, 18);
+    layout->setSpacing(16);
 
-    auto* envGroup = new QGroupBox("Environment", contentWidget);
+    contentWidget->setStyleSheet(
+        "QWidget{background:#F8FAFC;}"
+        "QFrame#dashboardCard{background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;}"
+        "QLabel#dashboardCardTitle{color:#0F172A;font-size:14px;font-weight:800;}"
+        "QLabel#dashboardCardHint{color:#64748B;font-size:12px;}"
+        "QCheckBox{color:#334155;font-size:13px;font-weight:600;}"
+        "QTextEdit#dashboardLog{background:#0F172A;color:#D1FAE5;border:1px solid #1E293B;border-radius:12px;padding:8px;font-family:Consolas,'Fira Code',monospace;}"
+        "QPushButton{border-radius:10px;padding:8px 14px;min-height:34px;}"
+    );
+
+    auto* envGroup = new QFrame(contentWidget);
+    envGroup->setObjectName("dashboardCard");
     auto* envLayout = new QGridLayout(envGroup);
-    envLayout->setContentsMargins(15, 20, 15, 15);
-    envLayout->setSpacing(12);
+    envLayout->setContentsMargins(16, 16, 16, 16);
+    envLayout->setHorizontalSpacing(14);
+    envLayout->setVerticalSpacing(10);
+    auto* envTitle = new QLabel("Environment", envGroup);
+    envTitle->setObjectName("dashboardCardTitle");
+    auto* envHint = new QLabel("Host prerequisites and runtime readiness at a glance.", envGroup);
+    envHint->setObjectName("dashboardCardHint");
+    envHint->setWordWrap(true);
+    envLayout->addWidget(envTitle, 0, 0, 1, 2);
+    envLayout->addWidget(envHint, 1, 0, 1, 2);
 
-    envLayout->addWidget(new QLabel("TShark", envGroup), 0, 0);
-    envLayout->addWidget(new QLabel("Npcap", envGroup), 1, 0);
+    envLayout->addWidget(new QLabel("TShark", envGroup), 2, 0);
+    envLayout->addWidget(new QLabel("Npcap", envGroup), 3, 0);
 
     m_tsharkStatusLabel = new QLabel("Unknown", envGroup);
     m_npcapStatusLabel = new QLabel("Unknown", envGroup);
-    envLayout->addWidget(m_tsharkStatusLabel, 0, 1);
-    envLayout->addWidget(m_npcapStatusLabel, 1, 1);
+    envLayout->addWidget(m_tsharkStatusLabel, 2, 1);
+    envLayout->addWidget(m_npcapStatusLabel, 3, 1);
 
     auto* refreshEnvBtn = new QPushButton("Refresh Environment", envGroup);
     refreshEnvBtn->setFixedWidth(220);
     connect(refreshEnvBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onRefreshEnvironment);
-    envLayout->addWidget(refreshEnvBtn, 2, 0, 1, 2);
+    envLayout->addWidget(refreshEnvBtn, 4, 0, 1, 2);
     layout->addWidget(envGroup);
 
-    auto* controlGroup = new QGroupBox("Engine Controls", contentWidget);
+    auto* controlGroup = new QFrame(contentWidget);
+    controlGroup->setObjectName("dashboardCard");
     auto* controlLayout = new QVBoxLayout(controlGroup);
-    controlLayout->setContentsMargins(15, 20, 15, 15);
+    controlLayout->setContentsMargins(16, 16, 16, 16);
     controlLayout->setSpacing(12);
+    auto* controlTitle = new QLabel("Engine Controls", controlGroup);
+    controlTitle->setObjectName("dashboardCardTitle");
+    auto* controlHint = new QLabel("Turn analysis surfaces on and off without changing the session pipeline.", controlGroup);
+    controlHint->setObjectName("dashboardCardHint");
+    controlHint->setWordWrap(true);
+    controlLayout->addWidget(controlTitle);
+    controlLayout->addWidget(controlHint);
 
     m_enableSignalingCheck = new QCheckBox("Show signaling records", controlGroup);
     m_enablePerformanceCheck = new QCheckBox("Show sequence diagram", controlGroup);
@@ -91,6 +125,7 @@ void RTSPAnalysisPage::setupDashboardPage()
     auto* presetRow = new QHBoxLayout();
     auto* fullModeBtn = new QPushButton("Enable Full Diagnostics", controlGroup);
     auto* liteModeBtn = new QPushButton("Disable Optional Views", controlGroup);
+    fullModeBtn->setObjectName("aiPrimaryButton");
     fullModeBtn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     liteModeBtn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     presetRow->addWidget(fullModeBtn);
@@ -158,9 +193,18 @@ void RTSPAnalysisPage::setupDashboardPage()
     connect(m_enableSdpCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableAiCheck, &QCheckBox::toggled, this, onCheckToggled);
 
-    auto* probeGroup = new QGroupBox("Probe Linkage", contentWidget);
+    auto* probeGroup = new QFrame(contentWidget);
+    probeGroup->setObjectName("dashboardCard");
     auto* probeLayout = new QVBoxLayout(probeGroup);
-    probeLayout->setContentsMargins(15, 20, 15, 15);
+    probeLayout->setContentsMargins(16, 16, 16, 16);
+    probeLayout->setSpacing(10);
+    auto* probeTitle = new QLabel("Probe Linkage", probeGroup);
+    probeTitle->setObjectName("dashboardCardTitle");
+    auto* probeHint = new QLabel("Linkage state and runtime logs remain visually separate.", probeGroup);
+    probeHint->setObjectName("dashboardCardHint");
+    probeHint->setWordWrap(true);
+    probeLayout->addWidget(probeTitle);
+    probeLayout->addWidget(probeHint);
 
     auto* probeHeader = new QWidget(probeGroup);
     auto* probeHeaderLayout = new QHBoxLayout(probeHeader);
@@ -184,12 +228,12 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_probeLogView = new QTextEdit(probeGroup);
     m_probeLogView->setReadOnly(true);
     m_probeLogView->setPlaceholderText("Frontend / probe interaction log");
-    m_probeLogView->setStyleSheet("background:#111;color:#8afc8a;font-family:Consolas,monospace;");
+    m_probeLogView->setObjectName("dashboardLog");
 
     m_backendLogView = new QTextEdit(probeGroup);
     m_backendLogView->setReadOnly(true);
     m_backendLogView->setPlaceholderText("Backend stdout / stderr");
-    m_backendLogView->setStyleSheet("background:#111;color:#ffd27f;font-family:Consolas,monospace;");
+    m_backendLogView->setObjectName("dashboardLog");
 
     m_logSplitter = new QSplitter(Qt::Horizontal, probeGroup);
     m_logSplitter->addWidget(m_probeLogView);
@@ -199,7 +243,9 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_logSplitter->setMinimumHeight(220);
 
     auto* logToolbar = new QHBoxLayout();
-    logToolbar->addWidget(new QLabel("Runtime logs", probeGroup));
+    auto* logLabel = new QLabel("Runtime logs", probeGroup);
+    logLabel->setObjectName("dashboardCardTitle");
+    logToolbar->addWidget(logLabel);
     logToolbar->addStretch();
 
     auto* copyLogBtn = new QPushButton("Copy Logs", probeGroup);
@@ -225,9 +271,6 @@ void RTSPAnalysisPage::setupDashboardPage()
     probeLayout->addWidget(m_logSplitter, 1);
     layout->addWidget(probeGroup);
 
-    auto* scrollArea = new QScrollArea(this);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setFrameShape(QFrame::NoFrame);
     scrollArea->setWidget(contentWidget);
     m_dashboardWidget = scrollArea;
 }

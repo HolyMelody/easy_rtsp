@@ -24,19 +24,40 @@ namespace nccs {
 
 void RTSPAnalysisPage::setupDeepDiagnosisArea()
 {
-    m_deepDiagnosisWidget = new QWidget(this);
+    m_deepDiagnosisWidget = new QWidget(m_analysisTabs);
+    m_deepDiagnosisWidget->hide();
     auto* mainLayout = new QVBoxLayout(m_deepDiagnosisWidget);
-    mainLayout->setContentsMargins(0, 0, 0, 0);
-    mainLayout->setSpacing(0);
+    mainLayout->setContentsMargins(18, 18, 18, 18);
+    mainLayout->setSpacing(16);
 
-    auto* toolBar = new QWidget(m_deepDiagnosisWidget);
-    toolBar->setMinimumHeight(48);
-    toolBar->setMaximumHeight(56);
+    m_deepDiagnosisWidget->setStyleSheet(
+        "QWidget{background:#F8FAFC;}"
+        "QFrame#deepToolbarCard,QFrame#deepPanelCard{background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;}"
+        "QLabel#deepCardTitle{color:#0F172A;font-size:14px;font-weight:800;}"
+        "QLabel#deepCardHint{color:#64748B;font-size:12px;}"
+        "QLabel#aiSectionKicker{color:#2563EB;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;}"
+        "QLabel#deepMetricLabel{color:#475569;font-size:12px;font-weight:700;}"
+    );
+
+    auto* toolBar = new QFrame(m_deepDiagnosisWidget);
+    toolBar->setObjectName("deepToolbarCard");
+    toolBar->setMinimumHeight(64);
     toolBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    toolBar->setStyleSheet(theme::deepToolbarStyle());
     auto* toolLayout = new QHBoxLayout(toolBar);
-    toolLayout->setContentsMargins(15, 6, 15, 6);
-    toolLayout->setSpacing(8);
+    toolLayout->setContentsMargins(16, 12, 16, 12);
+    toolLayout->setSpacing(10);
+    auto* toolbarText = new QVBoxLayout();
+    toolbarText->setSpacing(2);
+    auto* toolbarKicker = new QLabel("DEEP DIAGNOSIS", toolBar);
+    toolbarKicker->setObjectName("aiSectionKicker");
+    auto* toolbarTitle = new QLabel("Deep Diagnosis", toolBar);
+    toolbarTitle->setObjectName("deepCardTitle");
+    auto* toolbarHint = new QLabel("Precision filters, bounded packet windows, and exportable diagnosis state.", toolBar);
+    toolbarHint->setObjectName("deepCardHint");
+    toolbarHint->setWordWrap(true);
+    toolbarText->addWidget(toolbarKicker);
+    toolbarText->addWidget(toolbarTitle);
+    toolbarText->addWidget(toolbarHint);
 
     m_freezeBtn = new QPushButton("Freeze Window", toolBar);
     m_freezeBtn->setCheckable(true);
@@ -54,11 +75,13 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     m_autoScrollBtn->setStyleSheet(m_freezeBtn->styleSheet());
 
     m_packetCountLabel = new QLabel("Window: 0", toolBar);
+    m_packetCountLabel->setObjectName("deepMetricLabel");
     m_packetCountLabel->setStyleSheet(theme::metricLabelStyle("#0078d4"));
     m_packetCountLabel->setMinimumWidth(92);
     m_packetCountLabel->setMaximumWidth(130);
 
     m_totalGlobalCountLabel = new QLabel("Total: 0", toolBar);
+    m_totalGlobalCountLabel->setObjectName("deepMetricLabel");
     theme::applyMetricLabelStyle(m_totalGlobalCountLabel, "#2E7D32", "margin-left: 10px;");
     m_totalGlobalCountLabel->setMinimumWidth(88);
     m_totalGlobalCountLabel->setMaximumWidth(130);
@@ -72,27 +95,33 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     exportBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     connect(exportBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onExportMarkdown);
 
+    toolLayout->addLayout(toolbarText, 0);
+    toolLayout->addStretch();
     toolLayout->addWidget(m_freezeBtn);
     toolLayout->addWidget(m_autoScrollBtn);
     toolLayout->addWidget(m_packetCountLabel);
     toolLayout->addWidget(m_totalGlobalCountLabel);
     toolLayout->addWidget(m_batchCountdownLabel);
-    toolLayout->addStretch();
     toolLayout->addWidget(exportBtn);
     mainLayout->addWidget(toolBar, 0);
 
     auto* mainHSplitter = new QSplitter(Qt::Horizontal, m_deepDiagnosisWidget);
     mainHSplitter->setChildrenCollapsible(false);
 
-    auto* leftWidget = new QWidget(mainHSplitter);
+    auto* leftWidget = new QFrame(mainHSplitter);
+    leftWidget->setObjectName("deepPanelCard");
     auto* leftLayout = new QVBoxLayout(leftWidget);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->setContentsMargins(16, 16, 16, 16);
+    leftLayout->setSpacing(12);
 
-    auto* filterBar = new QWidget(leftWidget);
-    filterBar->setStyleSheet(theme::deepFilterBarStyle());
+    auto* filterBar = new QFrame(leftWidget);
+    filterBar->setObjectName("deepToolbarCard");
     auto* filterLayout = new QHBoxLayout(filterBar);
-    filterLayout->setContentsMargins(10, 5, 10, 5);
-    filterLayout->addWidget(new QLabel("Filter:", filterBar));
+    filterLayout->setContentsMargins(14, 10, 14, 10);
+    filterLayout->setSpacing(10);
+    auto* filterLabel = new QLabel("Filter:", filterBar);
+    filterLabel->setObjectName("deepCardTitle");
+    filterLayout->addWidget(filterLabel);
 
     m_filterSource = new QLineEdit(filterBar);
     m_filterSource->setPlaceholderText("Source IP...");
@@ -117,22 +146,41 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     m_packetTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_packetTableView->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_packetTableView->setAlternatingRowColors(true);
+    m_packetTableView->setObjectName("ModernTable");
     m_packetTableView->installEventFilter(this);
     vSplitter->addWidget(m_packetTableView);
 
-    m_protocolTree = new QTreeWidget(vSplitter);
+    auto* treeCard = new QFrame(vSplitter);
+    treeCard->setObjectName("deepPanelCard");
+    auto* treeLayout = new QVBoxLayout(treeCard);
+    treeLayout->setContentsMargins(12, 12, 12, 12);
+    treeLayout->setSpacing(8);
+    m_protocolTree = new QTreeWidget(treeCard);
     m_protocolTree->setHeaderLabel("Protocol Tree");
     m_protocolTree->setStyleSheet(theme::deepProtocolTreeStyle());
     m_protocolTree->setContextMenuPolicy(Qt::CustomContextMenu);
     m_protocolTree->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_protocolTree->installEventFilter(this);
-    vSplitter->addWidget(m_protocolTree);
+    auto* treeTitle = new QLabel("Protocol Tree", treeCard);
+    treeTitle->setObjectName("deepCardTitle");
+    treeLayout->addWidget(treeTitle);
+    treeLayout->addWidget(m_protocolTree, 1);
+    vSplitter->addWidget(treeCard);
 
-    m_hexView = new QTextEdit(vSplitter);
+    auto* hexCard = new QFrame(vSplitter);
+    hexCard->setObjectName("deepPanelCard");
+    auto* hexLayout = new QVBoxLayout(hexCard);
+    hexLayout->setContentsMargins(12, 12, 12, 12);
+    hexLayout->setSpacing(8);
+    m_hexView = new QTextEdit(hexCard);
     m_hexView->setReadOnly(true);
     m_hexView->setFont(QFont("Consolas", 10));
     m_hexView->setPlaceholderText("HEX payload");
-    vSplitter->addWidget(m_hexView);
+    auto* hexTitle = new QLabel("Hex Payload", hexCard);
+    hexTitle->setObjectName("deepCardTitle");
+    hexLayout->addWidget(hexTitle);
+    hexLayout->addWidget(m_hexView, 1);
+    vSplitter->addWidget(hexCard);
 
     vSplitter->setStretchFactor(0, 3);
     vSplitter->setStretchFactor(1, 4);
@@ -140,11 +188,20 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
     leftLayout->addWidget(vSplitter, 1);
     mainHSplitter->addWidget(leftWidget);
 
-    auto* rightWidget = new QWidget(mainHSplitter);
+    auto* rightWidget = new QFrame(mainHSplitter);
+    rightWidget->setObjectName("deepPanelCard");
     rightWidget->setMinimumWidth(240);
     auto* rightLayout = new QVBoxLayout(rightWidget);
+    rightLayout->setContentsMargins(16, 16, 16, 16);
+    rightLayout->setSpacing(10);
     m_protocolPieWidget = new ProtocolPieWidget(rightWidget);
-    rightLayout->addWidget(new QLabel("Protocol Distribution", rightWidget), 0, Qt::AlignCenter);
+    auto* pieTitle = new QLabel("Protocol Distribution", rightWidget);
+    pieTitle->setObjectName("deepCardTitle");
+    auto* pieHint = new QLabel("Quick scan of transport mix for the active window.", rightWidget);
+    pieHint->setObjectName("deepCardHint");
+    pieHint->setWordWrap(true);
+    rightLayout->addWidget(pieTitle);
+    rightLayout->addWidget(pieHint);
     rightLayout->addWidget(m_protocolPieWidget, 1);
     mainHSplitter->addWidget(rightWidget);
 

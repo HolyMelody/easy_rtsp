@@ -8,7 +8,8 @@ namespace nccs {
 void RTSPAnalysisPage::setupSequenceDiagramArea()
 {
     qDebug() << "[RTSPAnalysisPage] Setting up sequence diagram area (NativeFlowWidget)";
-    m_sequenceDiagramWidget = new QWidget(this);
+    m_sequenceDiagramWidget = new QWidget(m_analysisTabs);
+    m_sequenceDiagramWidget->hide();
     auto* layout = new QVBoxLayout(m_sequenceDiagramWidget);
     layout->setContentsMargins(0, 0, 0, 0);
 

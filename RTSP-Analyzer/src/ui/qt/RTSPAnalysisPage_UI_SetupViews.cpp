@@ -22,9 +22,11 @@
 #include <QTableWidget>
 #include <QTextEdit>
 #include <QVBoxLayout>
+#include <QSignalBlocker>
 
 #include "qcustomplot.h"
 #include "ui/qt/ColorHintDelegate.h"
+#include "ui/qt/UiTheme.h"
 
 namespace nccs {
 
@@ -75,9 +77,33 @@ QFrame* createMetricCard(QWidget* parent,
 
 void RTSPAnalysisPage::setupSignalingView()
 {
-    m_signalingViewWidget = new QWidget(this);
+    m_signalingViewWidget = new QWidget(m_analysisTabs);
+    m_signalingViewWidget->hide();
     auto* layout = new QVBoxLayout(m_signalingViewWidget);
-    layout->setContentsMargins(10, 10, 10, 10);
+    layout->setContentsMargins(18, 18, 18, 18);
+    layout->setSpacing(12);
+
+    m_signalingViewWidget->setStyleSheet(
+        "QWidget{background:#F8FAFC;}"
+        "QFrame#signalingCard{background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;}"
+        "QLabel#signalingTitle{color:#0F172A;font-size:14px;font-weight:800;}"
+        "QLabel#signalingHint{color:#64748B;font-size:12px;}"
+        "QTableWidget#ModernTable{background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;gridline-color:transparent;selection-background-color:#DBEAFE;selection-color:#0F172A;}"
+        "QHeaderView::section{background:#F8FAFC;color:#475569;padding:10px 10px;border:none;border-bottom:1px solid #E2E8F0;font-weight:800;}"
+    );
+
+    auto* card = new QFrame(m_signalingViewWidget);
+    card->setObjectName("signalingCard");
+    auto* cardLayout = new QVBoxLayout(card);
+    cardLayout->setContentsMargins(16, 16, 16, 16);
+    cardLayout->setSpacing(10);
+    auto* title = new QLabel("Signaling", card);
+    title->setObjectName("signalingTitle");
+    auto* hint = new QLabel("RTSP handshake, status, and headers organized as a premium table surface.", card);
+    hint->setObjectName("signalingHint");
+    hint->setWordWrap(true);
+    cardLayout->addWidget(title);
+    cardLayout->addWidget(hint);
 
     m_signalingTable = new QTableWidget(m_signalingViewWidget);
     m_signalingTable->setColumnCount(6);
@@ -96,25 +122,47 @@ void RTSPAnalysisPage::setupSignalingView()
     m_signalingTable->setColumnWidth(5, 520);
     m_signalingTable->setItemDelegate(new ColorHintDelegate(this));
     m_signalingTable->installEventFilter(this);
-
-    layout->addWidget(m_signalingTable);
+    m_signalingTable->setObjectName("ModernTable");
+    cardLayout->addWidget(m_signalingTable);
+    layout->addWidget(card);
 }
 
 void RTSPAnalysisPage::setupQoSCharts()
 {
-    auto* scrollArea = new QScrollArea(this);
+    auto* scrollArea = new QScrollArea(m_analysisTabs);
+    scrollArea->hide();
     scrollArea->setWidgetResizable(true);
     scrollArea->setFrameShape(QFrame::NoFrame);
 
     auto* content = new QWidget(scrollArea);
     auto* layout = new QVBoxLayout(content);
-    layout->setContentsMargins(10, 10, 10, 10);
-    layout->setSpacing(15);
+    layout->setContentsMargins(18, 18, 18, 18);
+    layout->setSpacing(16);
+    content->setStyleSheet(
+        "QWidget{background:#F8FAFC;}"
+        "QFrame#qosCard{background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;}"
+        "QLabel#qosTitle{color:#0F172A;font-size:14px;font-weight:800;}"
+        "QLabel#qosHint{color:#64748B;font-size:12px;}"
+    );
 
-    auto createChart = [this](const QString& title, const QString& yAxisLabel, const QColor& color) {
-        auto* container = new QGroupBox(title, this);
+    struct ChartCard {
+        QFrame* container = nullptr;
+        QCustomPlot* chart = nullptr;
+        QCPGraph* graph = nullptr;
+    };
+
+    auto createChart = [content](const QString& title, const QString& hint, const QString& yAxisLabel, const QColor& color) {
+        auto* container = new QFrame(content);
+        container->setObjectName("qosCard");
         container->setMinimumHeight(250);
         auto* vbox = new QVBoxLayout(container);
+        vbox->setContentsMargins(16, 16, 16, 16);
+        vbox->setSpacing(10);
+        auto* chartTitle = new QLabel(title, container);
+        chartTitle->setObjectName("qosTitle");
+        auto* chartHint = new QLabel(hint, container);
+        chartHint->setObjectName("qosHint");
+        chartHint->setWordWrap(true);
         auto* chart = new QCustomPlot(container);
         chart->setBackground(QBrush(Qt::white));
         chart->xAxis->setLabel("Time (s)");
@@ -126,30 +174,42 @@ void RTSPAnalysisPage::setupQoSCharts()
         graph->setPen(QPen(color, 2));
         graph->setBrush(QBrush(color.lighter(165)));
 
+        vbox->addWidget(chartTitle);
+        vbox->addWidget(chartHint);
         vbox->addWidget(chart);
-        return std::make_pair(chart, graph);
+        return ChartCard{container, chart, graph};
     };
 
-    auto* waterLevelGroup = new QGroupBox("De-jitter Buffer Level", content);
+    auto* waterLevelGroup = new QFrame(content);
+    waterLevelGroup->setObjectName("qosCard");
     auto* waterLevelLayout = new QVBoxLayout(waterLevelGroup);
+    waterLevelLayout->setContentsMargins(16, 16, 16, 16);
+    waterLevelLayout->setSpacing(10);
+    auto* waterLevelTitle = new QLabel("De-jitter Buffer Level", waterLevelGroup);
+    waterLevelTitle->setObjectName("qosTitle");
+    auto* waterLevelHint = new QLabel("Live playback water level for quick transport health scanning.", waterLevelGroup);
+    waterLevelHint->setObjectName("qosHint");
+    waterLevelHint->setWordWrap(true);
     m_jitterWaterLevel = new JitterWaterLevelWidget(waterLevelGroup);
+    waterLevelLayout->addWidget(waterLevelTitle);
+    waterLevelLayout->addWidget(waterLevelHint);
     waterLevelLayout->addWidget(m_jitterWaterLevel);
     layout->addWidget(waterLevelGroup);
 
-    auto bitrateChart = createChart("Bitrate (kbps)", "kbps", QColor("#0D6EFD"));
-    m_bitrateChart = bitrateChart.first;
-    m_bitrateGraph = bitrateChart.second;
-    layout->addWidget(m_bitrateChart->parentWidget());
+    auto bitrateChart = createChart("Bitrate (kbps)", "Throughput trend for the active stream.", "kbps", QColor("#0D6EFD"));
+    m_bitrateChart = bitrateChart.chart;
+    m_bitrateGraph = bitrateChart.graph;
+    layout->addWidget(bitrateChart.container);
 
-    auto jitterChart = createChart("Jitter (ms)", "ms", QColor("#FFC107"));
-    m_jitterChart = jitterChart.first;
-    m_jitterGraph = jitterChart.second;
-    layout->addWidget(m_jitterChart->parentWidget());
+    auto jitterChart = createChart("Jitter (ms)", "Transport variation and burstiness profile.", "ms", QColor("#FFC107"));
+    m_jitterChart = jitterChart.chart;
+    m_jitterGraph = jitterChart.graph;
+    layout->addWidget(jitterChart.container);
 
-    auto lossChart = createChart("Loss Rate (%)", "%", QColor("#DC3545"));
-    m_lossChart = lossChart.first;
-    m_lossGraph = lossChart.second;
-    layout->addWidget(m_lossChart->parentWidget());
+    auto lossChart = createChart("Loss Rate (%)", "Packet loss surface for the current window.", "%", QColor("#DC3545"));
+    m_lossChart = lossChart.chart;
+    m_lossGraph = lossChart.graph;
+    layout->addWidget(lossChart.container);
 
     layout->addStretch();
     scrollArea->setWidget(content);
@@ -158,7 +218,8 @@ void RTSPAnalysisPage::setupQoSCharts()
 
 void RTSPAnalysisPage::setupScoreDashboard()
 {
-    m_scoreDashboardWidget = new QWidget(this);
+    m_scoreDashboardWidget = new QWidget(m_analysisTabs);
+    m_scoreDashboardWidget->hide();
     m_scoreDashboardWidget->setStyleSheet(
         "QFrame#MatrixCard,QFrame#RemediationCard,QFrame#ActionCard{background:#FFFFFF;border:1px solid #E5E7EB;border-radius:10px;}"
         "QLabel#SectionTitle{color:#111827;font-size:14px;font-weight:700;}"
@@ -206,7 +267,7 @@ void RTSPAnalysisPage::setupScoreDashboard()
     auto* matrixCard = new QFrame(m_scoreDashboardWidget);
     matrixCard->setObjectName("MatrixCard");
     auto* matrixLayout = new QVBoxLayout(matrixCard);
-    matrixLayout->setContentsMargins(0, 0, 0, 0);
+    matrixLayout->setContentsMargins(16, 14, 16, 14);
     matrixLayout->setSpacing(10);
 
     auto* matrixHeader = new QHBoxLayout();
@@ -378,14 +439,27 @@ void RTSPAnalysisPage::setupScoreDashboard()
 
 void RTSPAnalysisPage::setupNaluTimelineArea()
 {
-    m_naluTimelineWidget = new QWidget(this);
+    m_naluTimelineWidget = new QWidget(m_analysisTabs);
+    m_naluTimelineWidget->hide();
     auto* layout = new QVBoxLayout(m_naluTimelineWidget);
-    layout->setContentsMargins(10, 10, 10, 10);
-    layout->setSpacing(8);
+    layout->setContentsMargins(18, 18, 18, 18);
+    layout->setSpacing(12);
+    m_naluTimelineWidget->setStyleSheet(
+        "QWidget{background:#F8FAFC;}"
+        "QFrame#gopCard{background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;}"
+        "QLabel#gopTitle{color:#0F172A;font-size:14px;font-weight:800;}"
+        "QLabel#gopHint{color:#64748B;font-size:12px;}"
+        "QLabel#gopStatus{color:#334155;font-size:12px;}"
+    );
 
     auto* titleRow = new QHBoxLayout();
-    titleRow->addWidget(new QLabel("GOP Timeline", m_naluTimelineWidget));
-    titleRow->addStretch();
+    auto* gopTitle = new QLabel("GOP Timeline", m_naluTimelineWidget);
+    gopTitle->setObjectName("gopTitle");
+    auto* gopHint = new QLabel("Card-first GOP analysis with live metadata, counts, and NALU compliance.", m_naluTimelineWidget);
+    gopHint->setObjectName("gopHint");
+    gopHint->setWordWrap(true);
+    titleRow->addWidget(gopTitle);
+    titleRow->addWidget(gopHint, 1);
     m_naluAutoScrollBtn = new QPushButton("Auto-scroll: ON", m_naluTimelineWidget);
     connect(m_naluAutoScrollBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onNaluAutoScrollToggled);
     titleRow->addWidget(m_naluAutoScrollBtn);
@@ -405,7 +479,7 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     m_gopViewToggleBtn = new QPushButton("GOP View", m_naluTimelineWidget);
     m_gopViewToggleBtn->setCheckable(true);
     m_gopViewToggleBtn->setChecked(true);
-    m_gopViewToggleBtn->setText("按 GOP");
+    m_gopViewToggleBtn->setText("By GOP");
     m_gopViewToggleBtn->setCursor(Qt::PointingHandCursor);
     m_gopViewToggleBtn->setStyleSheet(
         "QPushButton{background:#EFF6FF;color:#0F6CBD;border:1px solid #BFDBFE;border-radius:14px;padding:6px 12px;font-weight:700;}"
@@ -421,29 +495,57 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
         "QPushButton:checked{background:#D1FAE5;color:#065F46;border-color:#6EE7B7;}"
         "QPushButton:hover{background:#DCFCE7;}"
     );
-    m_gopSummaryLabel = new QLabel("Mode: 按 GOP. Click a GOP card for detail. Ctrl+wheel toggles fallback frame view.", m_naluTimelineWidget);
+    m_gopSummaryLabel = new QLabel("Mode: By GOP. Click a GOP card for detail. Ctrl+wheel toggles fallback frame view.", m_naluTimelineWidget);
     m_gopSummaryLabel->setWordWrap(true);
     m_gopSummaryLabel->setMinimumHeight(34);
-    m_gopSummaryLabel->setStyleSheet("color:#64748B;font-size:12px;");
+    m_gopSummaryLabel->setObjectName("gopStatus");
     gopModeRow->addWidget(m_gopViewToggleBtn, 0, Qt::AlignLeft);
     gopModeRow->addWidget(m_gopFollowToggleBtn, 0, Qt::AlignLeft);
     gopModeRow->addWidget(m_gopSummaryLabel, 1, Qt::AlignVCenter);
 
-    layout->addWidget(m_gopHealthLabel);
-    layout->addWidget(m_gopPatternLabel);
-    layout->addWidget(m_gopCountLabel);
-    layout->addWidget(m_gopIntervalLabel);
-    layout->addWidget(m_metadataLabel);
-    layout->addWidget(m_naluComplianceLabel);
-    layout->addWidget(m_lossDetailsLabel);
-    layout->addLayout(gopModeRow);
+    auto* summaryCard = new QFrame(m_naluTimelineWidget);
+    summaryCard->setObjectName("gopCard");
+    auto* summaryLayout = new QVBoxLayout(summaryCard);
+    summaryLayout->setContentsMargins(16, 16, 16, 16);
+    summaryLayout->setSpacing(8);
+    summaryLayout->addWidget(m_gopHealthLabel);
+    summaryLayout->addWidget(m_gopPatternLabel);
+    summaryLayout->addWidget(m_gopCountLabel);
+    summaryLayout->addWidget(m_gopIntervalLabel);
+    summaryLayout->addWidget(m_metadataLabel);
+    summaryLayout->addWidget(m_naluComplianceLabel);
+    summaryLayout->addWidget(m_lossDetailsLabel);
+    summaryLayout->addLayout(gopModeRow);
+    layout->addWidget(summaryCard);
 
-    m_gopBarWidget = new GopBarWidget(m_naluTimelineWidget);
+    auto* gopCard = new QFrame(m_naluTimelineWidget);
+    gopCard->setObjectName("gopCard");
+    auto* gopCardLayout = new QVBoxLayout(gopCard);
+    gopCardLayout->setContentsMargins(16, 16, 16, 16);
+    gopCardLayout->setSpacing(10);
+    auto* gopCardTitle = new QLabel("GOP Overview", gopCard);
+    gopCardTitle->setObjectName("gopTitle");
+    auto* gopCardHint = new QLabel("Group-view timeline with stable visual weight and clear drill-down affordance.", gopCard);
+    gopCardHint->setObjectName("gopHint");
+    gopCardHint->setWordWrap(true);
+    gopCardLayout->addWidget(gopCardTitle);
+    gopCardLayout->addWidget(gopCardHint);
+
+    m_gopBarWidget = new GopBarWidget(gopCard);
     m_gopBarWidget->setMinimumHeight(180);
     m_gopBarWidget->setGroupViewEnabled(true);
-    layout->addWidget(m_gopBarWidget);
+    gopCardLayout->addWidget(m_gopBarWidget);
+    layout->addWidget(gopCard);
 
-    m_naluTable = new QTableWidget(m_naluTimelineWidget);
+    auto* tableCard = new QFrame(m_naluTimelineWidget);
+    tableCard->setObjectName("gopCard");
+    auto* tableLayout = new QVBoxLayout(tableCard);
+    tableLayout->setContentsMargins(16, 16, 16, 16);
+    tableLayout->setSpacing(10);
+    auto* tableTitle = new QLabel("NALU Table", tableCard);
+    tableTitle->setObjectName("gopTitle");
+    tableLayout->addWidget(tableTitle);
+    m_naluTable = new QTableWidget(tableCard);
     m_naluTable->setColumnCount(3);
     m_naluTable->setHorizontalHeaderLabels({"PTS (ms)", "NALU Type", "Size (bytes)"});
     m_naluTable->horizontalHeader()->setStretchLastSection(true);
@@ -453,7 +555,9 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     m_naluTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_naluTable->installEventFilter(this);
     m_naluTable->setItemDelegate(new ColorHintDelegate(this));
-    layout->addWidget(m_naluTable, 1);
+    m_naluTable->setObjectName("ModernTable");
+    tableLayout->addWidget(m_naluTable, 1);
+    layout->addWidget(tableCard, 1);
 
     m_naluBatchTimer = new QTimer(this);
     m_naluBatchTimer->setInterval(200);
@@ -469,93 +573,104 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
         }
     });
     m_periodicUpdateTimer->start();
+
+    m_uiRefreshTimer = new QTimer(this);
+    m_uiRefreshTimer->setSingleShot(true);
+    m_uiRefreshTimer->setInterval(33);
+    connect(m_uiRefreshTimer, &QTimer::timeout, this, &RTSPAnalysisPage::processDeferredUiRefresh);
 }
 
 void RTSPAnalysisPage::setupAiAnalysisArea()
 {
-    auto* scrollArea = new QScrollArea(this);
+    auto* scrollArea = new QScrollArea(m_analysisTabs);
+    scrollArea->hide();
     scrollArea->setWidgetResizable(true);
     scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setStyleSheet("QScrollArea{background:transparent;border:none;} QScrollArea > QWidget > QWidget{background:transparent;}");
 
     auto* page = new QWidget(scrollArea);
-    page->setObjectName("aiPage");
-    page->setStyleSheet(
-        "QWidget#aiPage{background:#FFFFFF;}"
-        "QFrame#aiHeader{background:#FFFFFF;border:none;border-bottom:1px solid #F3F4F6;}"
-        "QLabel#aiTitle{font-size:20px;font-weight:700;color:#111827;}"
-        "QLabel#AiStatus{background:#FEF2F2;color:#EF4444;border-radius:12px;padding:4px 12px;font-weight:600;font-size:12px;}"
-        "QFrame#aiSidebarCard{background:#F9FAFB;border:1px solid #E5E7EB;border-radius:8px;}"
-        "QLabel#aiCardTitle{font-size:14px;font-weight:600;color:#6B7280;}"
-        "QFrame#aiResultPanel{background:#FFFFFF;border:1px solid #E5E7EB;border-radius:8px;}"
-        "QFrame#aiInputBar{background:#FFFFFF;border:1px solid #D1D5DB;border-radius:14px;}"
-        "QLineEdit,QComboBox{border:1px solid #D1D5DB;border-radius:6px;padding:6px 10px;background:#FFFFFF;color:#111827;}"
-        "QLineEdit:focus,QComboBox:focus{border:1px solid #0F6CBD;}"
-        "QTextEdit#ChatInput{border:none;background:#FFFFFF;font-size:14px;color:#111827;}"
-        "QTextEdit#ChatInput:focus{border:none;}"
-        "QTextBrowser#AiChatHistory{border:none;background:#FFFFFF;font-size:14px;color:#111827;}"
-        "QTextEdit#AiEvidence{border:1px solid #E5E7EB;border-radius:6px;background:#FFFFFF;font-family:Consolas,monospace;font-size:12px;color:#374151;}"
-        "QPushButton{border:1px solid #D1D5DB;border-radius:6px;padding:6px 12px;background:#FFFFFF;color:#111827;}"
-        "QPushButton:hover{background:#F3F4F6;}"
-        "QPushButton#aiPrimaryButton{background:#0F6CBD;color:#FFFFFF;border:1px solid #0F6CBD;font-weight:600;}"
-        "QPushButton#aiPrimaryButton:hover{background:#0B5CAD;}"
-        "QPushButton#aiSendButton{background:#0F6CBD;color:#FFFFFF;border:1px solid #0F6CBD;border-radius:18px;font-weight:700;min-width:38px;min-height:32px;padding:4px 10px;}"
-        "QPushButton#aiSendButton:hover{background:#0B5CAD;}"
-    );
+    page->setObjectName("aiAnalysisRoot");
+    page->setStyleSheet(nccs::theme::aiAnalysisPageStyle());
     auto* mainLayout = new QVBoxLayout(page);
-    mainLayout->setContentsMargins(24, 18, 24, 24);
-    mainLayout->setSpacing(16);
+    mainLayout->setContentsMargins(22, 20, 22, 22);
+    mainLayout->setSpacing(18);
 
-    auto* header = new QFrame(page);
-    header->setObjectName("aiHeader");
-    auto* headerLayout = new QHBoxLayout(header);
-    headerLayout->setContentsMargins(0, 0, 0, 12);
-    auto* title = new QLabel("AI Analysis", header);
+    auto* heroCard = new QFrame(page);
+    heroCard->setObjectName("aiHeroCard");
+    auto* heroLayout = new QHBoxLayout(heroCard);
+    heroLayout->setContentsMargins(18, 16, 18, 16);
+    heroLayout->setSpacing(16);
+    auto* heroText = new QVBoxLayout();
+    heroText->setSpacing(4);
+    auto* kicker = new QLabel("AI ANALYSIS", heroCard);
+    kicker->setObjectName("aiSectionKicker");
+    auto* title = new QLabel("AI Analysis", heroCard);
     title->setObjectName("aiTitle");
-    m_aiStatusLabel = new QLabel("AI service not configured", header);
+    auto* subtitle = new QLabel("A bounded analysis workspace for chat, context preview, and provider configuration.", heroCard);
+    subtitle->setObjectName("aiSubtitle");
+    subtitle->setWordWrap(true);
+    heroText->addWidget(kicker);
+    heroText->addWidget(title);
+    heroText->addWidget(subtitle);
+    m_aiStatusLabel = new QLabel("AI service not configured", heroCard);
     m_aiStatusLabel->setObjectName("AiStatus");
-    headerLayout->addWidget(title);
-    headerLayout->addStretch();
-    headerLayout->addWidget(m_aiStatusLabel);
-    mainLayout->addWidget(header);
+    heroLayout->addLayout(heroText, 1);
+    heroLayout->addWidget(m_aiStatusLabel, 0, Qt::AlignTop);
+    mainLayout->addWidget(heroCard);
 
     auto* contentLayout = new QHBoxLayout();
     contentLayout->setContentsMargins(0, 0, 0, 0);
-    contentLayout->setSpacing(16);
+    contentLayout->setSpacing(18);
 
     auto* sidebar = new QWidget(page);
     m_aiSidebarWidget = sidebar;
-    sidebar->setMaximumWidth(380);
-    sidebar->setMinimumWidth(320);
+    sidebar->setMaximumWidth(400);
+    sidebar->setMinimumWidth(330);
     auto* sidebarLayout = new QVBoxLayout(sidebar);
     sidebarLayout->setContentsMargins(0, 0, 0, 0);
-    sidebarLayout->setSpacing(16);
+    sidebarLayout->setSpacing(14);
 
     auto* contextCard = new QFrame(sidebar);
     contextCard->setObjectName("aiSidebarCard");
     auto* contextLayout = new QVBoxLayout(contextCard);
-    contextLayout->setContentsMargins(14, 14, 14, 14);
+    contextLayout->setContentsMargins(16, 16, 16, 16);
     contextLayout->setSpacing(10);
+    auto* contextKicker = new QLabel("LIVE PREVIEW", contextCard);
+    contextKicker->setObjectName("aiSectionKicker");
     auto* contextTitle = new QLabel("AI Context", contextCard);
     contextTitle->setObjectName("aiCardTitle");
+    auto* contextHint = new QLabel("Condensed, bounded session state used for Send, Copy Context, and Export Context.", contextCard);
+    contextHint->setObjectName("aiCardHint");
+    contextHint->setWordWrap(true);
     m_aiContextPreview = new QTextEdit(contextCard);
     m_aiContextPreview->setObjectName("AiEvidence");
     m_aiContextPreview->setReadOnly(true);
     m_aiContextPreview->setPlaceholderText("AI Context preview is generated on demand.");
+    contextLayout->addWidget(contextKicker);
     contextLayout->addWidget(contextTitle);
+    contextLayout->addWidget(contextHint);
     contextLayout->addWidget(m_aiContextPreview, 1);
     sidebarLayout->addWidget(contextCard, 2);
 
     auto* configCard = new QFrame(sidebar);
     configCard->setObjectName("aiSidebarCard");
     auto* configRoot = new QVBoxLayout(configCard);
-    configRoot->setContentsMargins(14, 14, 14, 14);
+    configRoot->setContentsMargins(16, 16, 16, 16);
     configRoot->setSpacing(10);
+    auto* configKicker = new QLabel("PROVIDER", configCard);
+    configKicker->setObjectName("aiSectionKicker");
     auto* configTitle = new QLabel("Provider Configuration", configCard);
     configTitle->setObjectName("aiCardTitle");
+    auto* configHint = new QLabel("Provider, model, key, timeout, and temperature settings stay in one place.", configCard);
+    configHint->setObjectName("aiCardHint");
+    configHint->setWordWrap(true);
     auto* configLayout = new QGridLayout();
     configLayout->setHorizontalSpacing(10);
     configLayout->setVerticalSpacing(10);
+    configLayout->setContentsMargins(0, 4, 0, 0);
+    configRoot->addWidget(configKicker);
     configRoot->addWidget(configTitle);
+    configRoot->addWidget(configHint);
     configRoot->addLayout(configLayout);
 
     m_aiProviderCombo = new QComboBox(configCard);
@@ -580,24 +695,37 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiTemperatureInput = new QLineEdit(configCard);
     m_aiTemperatureInput->setPlaceholderText("0.2");
 
-    configLayout->addWidget(new QLabel("Provider", configCard), 0, 0);
+    auto* providerLabel = new QLabel("Provider", configCard);
+    providerLabel->setObjectName("aiFieldLabel");
+    auto* baseUrlLabel = new QLabel("Base URL", configCard);
+    baseUrlLabel->setObjectName("aiFieldLabel");
+    auto* modelLabel = new QLabel("Model", configCard);
+    modelLabel->setObjectName("aiFieldLabel");
+    auto* apiKeyLabel = new QLabel("API Key", configCard);
+    apiKeyLabel->setObjectName("aiFieldLabel");
+    auto* timeoutLabel = new QLabel("Timeout", configCard);
+    timeoutLabel->setObjectName("aiFieldLabel");
+    auto* tempLabel = new QLabel("Temp", configCard);
+    tempLabel->setObjectName("aiFieldLabel");
+    configLayout->addWidget(providerLabel, 0, 0);
     configLayout->addWidget(m_aiProviderCombo, 0, 1, 1, 3);
-    configLayout->addWidget(new QLabel("Base URL", configCard), 1, 0);
+    configLayout->addWidget(baseUrlLabel, 1, 0);
     configLayout->addWidget(m_aiBaseUrlInput, 1, 1, 1, 3);
-    configLayout->addWidget(new QLabel("Model", configCard), 2, 0);
+    configLayout->addWidget(modelLabel, 2, 0);
     configLayout->addWidget(m_aiModelCombo, 2, 1, 1, 2);
     configLayout->addWidget(m_aiRefreshModelsBtn, 2, 3);
-    configLayout->addWidget(new QLabel("API Key", configCard), 3, 0);
+    configLayout->addWidget(apiKeyLabel, 3, 0);
     configLayout->addWidget(m_aiApiKeyInput, 3, 1, 1, 3);
-    configLayout->addWidget(new QLabel("Timeout", configCard), 4, 0);
+    configLayout->addWidget(timeoutLabel, 4, 0);
     configLayout->addWidget(m_aiTimeoutInput, 4, 1);
-    configLayout->addWidget(new QLabel("Temp", configCard), 4, 2);
+    configLayout->addWidget(tempLabel, 4, 2);
     configLayout->addWidget(m_aiTemperatureInput, 4, 3);
 
     auto* configActions = new QHBoxLayout();
     m_aiSaveConfigBtn = new QPushButton("Save", configCard);
     m_aiDeleteConfigBtn = new QPushButton("Delete", configCard);
     m_aiTestConnectionBtn = new QPushButton("Test Connection", configCard);
+    m_aiSaveConfigBtn->setObjectName("aiPrimaryButton");
     connect(m_aiSaveConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiSaveConfig);
     connect(m_aiDeleteConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiDeleteConfig);
     connect(m_aiTestConnectionBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiTestConnection);
@@ -613,22 +741,29 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     auto* mainArea = new QWidget(page);
     auto* mainAreaLayout = new QVBoxLayout(mainArea);
     mainAreaLayout->setContentsMargins(0, 0, 0, 0);
-    mainAreaLayout->setSpacing(16);
+    mainAreaLayout->setSpacing(14);
 
     auto* resultPanel = new QFrame(mainArea);
     resultPanel->setObjectName("aiResultPanel");
     auto* resultLayout = new QVBoxLayout(resultPanel);
-    resultLayout->setContentsMargins(18, 14, 18, 18);
+    resultLayout->setContentsMargins(18, 16, 18, 18);
     resultLayout->setSpacing(10);
     auto* resultHeader = new QHBoxLayout();
     auto* resultTitle = new QLabel("Chat History", resultPanel);
     resultTitle->setObjectName("aiCardTitle");
+    auto* resultHint = new QLabel("Responses stay in a compact conversation rail, optimized for review and export.", resultPanel);
+    resultHint->setObjectName("aiCardHint");
+    resultHint->setWordWrap(true);
     m_aiExportChatBtn = new QPushButton("Export Chat History", resultPanel);
     m_aiClearChatBtn = new QPushButton("Clear", resultPanel);
+    m_aiExportChatBtn->setObjectName("aiGhostButton");
     connect(m_aiExportChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportChatHistory);
     connect(m_aiClearChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiClearChatHistory);
-    resultHeader->addWidget(resultTitle);
-    resultHeader->addStretch();
+    auto* resultHeading = new QVBoxLayout();
+    resultHeading->setSpacing(2);
+    resultHeading->addWidget(resultTitle);
+    resultHeading->addWidget(resultHint);
+    resultHeader->addLayout(resultHeading, 1);
     resultHeader->addWidget(m_aiExportChatBtn);
     resultHeader->addWidget(m_aiClearChatBtn);
     resultLayout->addLayout(resultHeader);
@@ -636,6 +771,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiResultView->setObjectName("AiChatHistory");
     m_aiResultView->setReadOnly(true);
     m_aiResultView->setOpenExternalLinks(true);
+    m_aiResultView->setFrameShape(QFrame::NoFrame);
     resultLayout->addWidget(m_aiResultView, 1);
     mainAreaLayout->addWidget(resultPanel, 1);
 
@@ -655,7 +791,9 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiRunBtn = new QPushButton("Send", inputBar);
     m_aiRunBtn->setObjectName("aiSendButton");
     m_aiCopyContextBtn = new QPushButton("Copy Context", inputBar);
+    m_aiCopyContextBtn->setObjectName("aiGhostButton");
     m_aiExportContextBtn = new QPushButton("Export Context", inputBar);
+    m_aiExportContextBtn->setObjectName("aiGhostButton");
     connect(m_aiRunBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiRunAnalysis);
     connect(m_aiCopyContextBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiCopyContext);
     connect(m_aiExportContextBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportContext);

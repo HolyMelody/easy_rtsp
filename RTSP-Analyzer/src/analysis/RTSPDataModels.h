@@ -364,6 +364,35 @@ struct RtpStreamInfo {
     bool hasBitrate = false;
 };
 
+inline bool operator==(const RtpStreamInfo& lhs, const RtpStreamInfo& rhs)
+{
+    return lhs.streamId == rhs.streamId
+        && lhs.ssrc == rhs.ssrc
+        && lhs.payloadType == rhs.payloadType
+        && lhs.codec == rhs.codec
+        && lhs.clockRate == rhs.clockRate
+        && lhs.srcEndpoint == rhs.srcEndpoint
+        && lhs.dstEndpoint == rhs.dstEndpoint
+        && lhs.packetCount == rhs.packetCount
+        && lhs.firstSeq == rhs.firstSeq
+        && lhs.lastSeq == rhs.lastSeq
+        && lhs.firstTimestamp == rhs.firstTimestamp
+        && lhs.lastTimestamp == rhs.lastTimestamp
+        && lhs.lossCount == rhs.lossCount
+        && qFuzzyCompare(lhs.lossRatio + 1.0, rhs.lossRatio + 1.0)
+        && qFuzzyCompare(lhs.jitterMs + 1.0, rhs.jitterMs + 1.0)
+        && qFuzzyCompare(lhs.bitrateKbps + 1.0, rhs.bitrateKbps + 1.0)
+        && lhs.firstSeenMs == rhs.firstSeenMs
+        && lhs.lastSeenMs == rhs.lastSeenMs
+        && lhs.hasJitter == rhs.hasJitter
+        && lhs.hasBitrate == rhs.hasBitrate;
+}
+
+inline bool operator!=(const RtpStreamInfo& lhs, const RtpStreamInfo& rhs)
+{
+    return !(lhs == rhs);
+}
+
 struct DiagnosticEvent {
     qint64 timestampMs = 0;
     QString type;
@@ -380,6 +409,29 @@ struct DiagnosticEvent {
     qint64 gopIndex = -1;
     QMap<QString, QString> rawFields;
 };
+
+inline bool operator==(const DiagnosticEvent& lhs, const DiagnosticEvent& rhs)
+{
+    return lhs.timestampMs == rhs.timestampMs
+        && lhs.type == rhs.type
+        && lhs.category == rhs.category
+        && lhs.source == rhs.source
+        && lhs.title == rhs.title
+        && lhs.summary == rhs.summary
+        && lhs.severity == rhs.severity
+        && lhs.evidence == rhs.evidence
+        && lhs.recommendation == rhs.recommendation
+        && lhs.protocol == rhs.protocol
+        && lhs.frameNumber == rhs.frameNumber
+        && lhs.videoFrameNo == rhs.videoFrameNo
+        && lhs.gopIndex == rhs.gopIndex
+        && lhs.rawFields == rhs.rawFields;
+}
+
+inline bool operator!=(const DiagnosticEvent& lhs, const DiagnosticEvent& rhs)
+{
+    return !(lhs == rhs);
+}
 
 inline QDataStream& operator<<(QDataStream& out, const PacketSummary& s) {
     out << s.frameNumber << s.timestamp << s.srcIp << s.dstIp << s.protocol << s.length << s.info

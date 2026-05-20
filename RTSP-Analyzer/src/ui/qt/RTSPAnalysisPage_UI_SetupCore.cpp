@@ -95,9 +95,12 @@ const RTSPAnalysisPage::TabDescriptor* RTSPAnalysisPage::tabDescriptorForWidget(
 void RTSPAnalysisPage::setupAnalysisArea()
 {
     m_analysisTabs = new QTabWidget(this);
+    m_analysisTabs->setUsesScrollButtons(true);
+    m_analysisTabs->setElideMode(Qt::ElideNone);
+    m_analysisTabs->setMovable(true);
+    m_analysisTabs->setDocumentMode(true);
     m_analysisTabs->setStyleSheet(nccs::theme::modernTabWidgetStyle());
     connect(m_analysisTabs, &QTabWidget::currentChanged, this, &RTSPAnalysisPage::onNaluTabChanged);
-
     setupDashboardPage();
     setupSequenceDiagramArea();
     setupSignalingView();
@@ -106,7 +109,8 @@ void RTSPAnalysisPage::setupAnalysisArea()
     setupScoreDashboard();
     setupNaluTimelineArea();
     setupDiagnosticTimelineArea();
-    m_rtpInventoryWidget = new RtpStreamInventoryWidget(this);
+    m_rtpInventoryWidget = new RtpStreamInventoryWidget(m_analysisTabs);
+    m_rtpInventoryWidget->hide();
     setupDeepDiagnosisArea();
     setupAiAnalysisArea();
 
@@ -152,7 +156,8 @@ void RTSPAnalysisPage::setupAnalysisArea()
 
 void RTSPAnalysisPage::setupDiagnosticTimelineArea()
 {
-    m_diagnosticTimelineWidget = new DiagnosticTimelineWidget(this);
+    m_diagnosticTimelineWidget = new DiagnosticTimelineWidget(m_analysisTabs);
+    m_diagnosticTimelineWidget->hide();
 }
 
 void RTSPAnalysisPage::setupControlBar()
