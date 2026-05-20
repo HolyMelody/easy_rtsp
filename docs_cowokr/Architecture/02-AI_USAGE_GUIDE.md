@@ -27,6 +27,15 @@ Read these first, in this order:
 - Probe/backend issue: start from `RTSP-Analyzer - back/src/probe/ProbeControlCenter.cpp`.
 - Protocol parsing issue: check `analysis/*Parser*` and `probe/engine/*Parser*`.
 - Build/run issue: check `BUILD_AND_DEBUG.md` and root `CMakeLists.txt`.
+- AI context/evidence issue: start from `RTSP-Analyzer/src/ui/qt/AiEvidenceProvider.*`, then check `AiAnalysisOrchestrator.*` for prompt/tool catalog behavior.
+
+## AI Evidence Boundary
+- `AiEvidenceProvider` is the page-side read boundary for AI context snapshots and local AI tool evidence.
+- AI analysis code should request bounded data through the provider instead of reading tab widgets such as tables, trees, labels, or text views.
+- `RTSPAnalysisPage::buildAiEvidenceSnapshot()` should only collect basic runtime dependencies plus store-backed data such as QoS, NALU/GOP, protocol distribution, anomaly, and diagnostic-event windows.
+- The provider owns evidence shaping, including SDP summary text, live fingerprint fallback labels, bounded windows, counts, and redacted fields by default.
+- Tool execution is routed through `AiEvidenceProvider::executeToolCall`; prompt text and the tool catalog remain owned by `AiAnalysisOrchestrator`.
+- `diagnostic_event_window` is reserved as a future provider-backed interface; it is not a full forensic timeline in the current scope.
 
 ## Token Saving Practices
 - Do not read `build/`, logs, FFmpeg docs, or backup directories unless required.

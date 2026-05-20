@@ -313,6 +313,42 @@ struct GopSummaryItem {
     QString anomalyType; // Optional GOP-level anomaly tag.
 };
 
+struct NaluSummary {
+    int totalCount = 0;
+    int idrCount = 0;
+    int pCount = 0;
+    int bCount = 0;
+    int spsCount = 0;
+    int ppsCount = 0;
+    int vpsCount = 0;
+    int seiCount = 0;
+    int invalidCount = 0;
+    qint64 maxIdrIntervalMs = 0;
+    qint64 sumIdrIntervalMs = 0;
+    int idrIntervalCount = 0;
+
+    double avgIdrIntervalMs() const {
+        return idrIntervalCount > 0 ? sumIdrIntervalMs / double(idrIntervalCount) : 0.0;
+    }
+};
+
+struct RtpStreamSummary {
+    int sampleCount = 0;
+    quint64 latestTotalPackets = 0;
+    quint64 latestLostPackets = 0;
+    double latestJitterMs = 0.0;
+    double latestBitrateKbps = 0.0;
+    double latestRttMs = 0.0;
+};
+
+struct DiagnosticEvent {
+    qint64 timestampMs = 0;
+    QString type;
+    QString source;
+    QString summary;
+    QString severity = "info";
+};
+
 inline QDataStream& operator<<(QDataStream& out, const PacketSummary& s) {
     out << s.frameNumber << s.timestamp << s.srcIp << s.dstIp << s.protocol << s.length << s.info
         << s.status << s.rtpSeq << s.videoFrameNo

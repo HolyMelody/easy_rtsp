@@ -66,6 +66,31 @@ void RTSPAnalysisPage::setupVideoArea()
     m_videoContainer = group;
 }
 
+void RTSPAnalysisPage::registerAnalysisTab(const QString& id,
+                                           const QString& title,
+                                           QWidget* widget,
+                                           int priority,
+                                           QCheckBox* controller,
+                                           bool visible,
+                                           TabRefreshCallback refreshCallback)
+{
+    m_tabRegistry.append({id, title, widget, priority, controller, visible, refreshCallback});
+}
+
+const RTSPAnalysisPage::TabDescriptor* RTSPAnalysisPage::tabDescriptorForWidget(QWidget* widget) const
+{
+    if (!widget) {
+        return nullptr;
+    }
+
+    for (const auto& tab : m_tabRegistry) {
+        if (tab.widget == widget) {
+            return &tab;
+        }
+    }
+    return nullptr;
+}
+
 void RTSPAnalysisPage::setupAnalysisArea()
 {
     m_analysisTabs = new QTabWidget(this);
@@ -82,17 +107,20 @@ void RTSPAnalysisPage::setupAnalysisArea()
     setupDeepDiagnosisArea();
     setupAiAnalysisArea();
 
-    m_tabRegistry = {
-        {m_dashboardWidget, "Dashboard", 1, nullptr, true},
-        {m_scoreDashboardWidget, "Assessment", 2, nullptr, true},
-        {m_naluTimelineWidget, "GOP Analysis", 3, m_enableGopCheck, false},
-        {m_deepDiagnosisWidget, "Deep Diagnosis", 4, m_enableExpertCheck, false},
-        {m_aiAnalysisWidget, "AI Analysis", 5, m_enableAiCheck, false},
-        {m_sequenceDiagramWidget, "Sequence Diagram", 6, m_enablePerformanceCheck, false},
-        {m_signalingViewWidget, "Signaling", 7, m_enableSignalingCheck, false},
-        {m_qosChartsWidget, "QoS", 8, m_enableQosCheck, false},
-        {m_sdpTranslationWidget, "SDP Translation", 9, m_enableSdpCheck, false},
-    };
+    m_tabRegistry.clear();
+    registerAnalysisTab("dashboard", "Dashboard", m_dashboardWidget, 1, nullptr, true);
+    registerAnalysisTab("assessment", "Assessment", m_scoreDashboardWidget, 2, nullptr, true);
+    registerAnalysisTab("gop-analysis", "GOP Analysis", m_naluTimelineWidget, 3, m_enableGopCheck, false,
+                        &RTSPAnalysisPage::refreshGopAnalysisTab);
+    registerAnalysisTab("deep-diagnosis", "Deep Diagnosis", m_deepDiagnosisWidget, 4, m_enableExpertCheck, false,
+                        &RTSPAnalysisPage::refreshDeepDiagnosisTab);
+    registerAnalysisTab("ai-analysis", "AI Analysis", m_aiAnalysisWidget, 5, m_enableAiCheck, false,
+                        &RTSPAnalysisPage::refreshAiAnalysisTab);
+    registerAnalysisTab("sequence-diagram", "Sequence Diagram", m_sequenceDiagramWidget, 6, m_enablePerformanceCheck, false,
+                        &RTSPAnalysisPage::refreshSequenceDiagramTab);
+    registerAnalysisTab("signaling", "Signaling", m_signalingViewWidget, 7, m_enableSignalingCheck, false);
+    registerAnalysisTab("qos", "QoS", m_qosChartsWidget, 8, m_enableQosCheck, false);
+    registerAnalysisTab("sdp-translation", "SDP Translation", m_sdpTranslationWidget, 9, m_enableSdpCheck, false);
 
     m_analysisTabs->clear();
     updateTabVisibility();
@@ -102,14 +130,14 @@ void RTSPAnalysisPage::setupAnalysisArea()
         qWarning() << "[RTSPAnalysisPage] Tab registry produced 0 visible tabs, applying fallback.";
         for (const auto& info : m_tabRegistry) {
             if (!info.widget) {
-                qWarning() << "[RTSPAnalysisPage] Skip null tab widget for" << info.name;
+                qWarning() << "[RTSPAnalysisPage] Skip null tab widget for" << info.title;
                 continue;
             }
-            const bool shouldAdd = info.isStatic || (info.controller && info.controller->isChecked());
+            const bool shouldAdd = info.visible || (info.controller && info.controller->isChecked());
             if (!shouldAdd) {
                 continue;
             }
-            m_analysisTabs->addTab(info.widget, info.name);
+            m_analysisTabs->addTab(info.widget, info.title);
         }
     }
 

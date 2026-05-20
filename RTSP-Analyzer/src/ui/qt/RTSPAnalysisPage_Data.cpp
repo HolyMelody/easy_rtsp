@@ -118,8 +118,9 @@ void RTSPAnalysisPage::updateLiveFingerprint(const SDPInfo& sdpInfo)
     }
 
     const NALUInfo* live = nullptr;
-    for (int i = m_gopHistory.size() - 1; i >= 0; --i) {
-        const auto& n = m_gopHistory.at(i);
+    const QVector<NALUInfo>& naluHistory = m_sessionStore.naluHistory();
+    for (int i = naluHistory.size() - 1; i >= 0; --i) {
+        const auto& n = naluHistory.at(i);
         if (n.type == NALUType::SPS || n.type == NALUType::VPS || n.type == NALUType::PPS) {
             live = &n;
             if (n.type == NALUType::SPS) {
@@ -207,6 +208,7 @@ void RTSPAnalysisPage::onSignalingRecordCaptured(const SignalingRecord& record)
     if (m_sequenceDiagramWidget) {
         updateSequenceDiagram();
     }
+    markTabRefreshDirty(m_aiAnalysisWidget);
     if (record.method.trimmed().compare("GET_PARAMETER", Qt::CaseInsensitive) == 0) {
         appendAiContextEvent("keepalive_event", "signaling",
                              QString("keepalive %1 %2ms").arg(record.direction, QString::number(record.latencyMs)),
@@ -267,10 +269,13 @@ void RTSPAnalysisPage::onSignalingRecordSelected(const SignalingRecord& record)
 void RTSPAnalysisPage::onAnomalyDetected(const QString& type, const QString& description)
 {
     const QString timestamp = QDateTime::currentDateTime().toString(Qt::ISODate);
-    m_anomalySnapshots.append(QString("### [%1]\n- Type: %2\n- Detail: %3\n").arg(timestamp, type, description));
-    if (m_anomalySnapshots.size() > 20) {
-        m_anomalySnapshots.removeFirst();
-    }
+    DiagnosticEvent event;
+    event.timestampMs = QDateTime::currentMSecsSinceEpoch();
+    event.type = type;
+    event.source = "analyzer";
+    event.summary = description;
+    event.severity = "warning";
+    m_sessionStore.addDiagnosticEvent(event);
     appendAiContextEvent("anomaly_detected", "analyzer",
                          QString("%1 - %2").arg(type, description),
                          "warning");
@@ -373,202 +378,22 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
         updateLossLabels(effectiveStats);
     }
 
-    m_qosSamples.append(effectiveStats);
-    if (m_qosSamples.size() > 120) {
-        m_qosSamples.removeFirst();
-    }
+    m_sessionStore.addRtpStats(effectiveStats);
     markAiContextDirty();
 }
 
 void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
 {
-    m_gopHistory.append(info);
-    if (m_gopHistory.size() > 1000) {
-        m_gopHistory.removeFirst();
-        m_gopSummaryRequiresFullRebuild = true;
-    }
-    appendGopSummaryIncremental(info);
+    m_sessionStore.addNalu(info);
 
     if (m_naluTable) {
         m_naluPendingQueue.append(info);
     }
+    markTabRefreshDirty(m_naluTimelineWidget);
     if (info.type == NALUType::SPS || info.type == NALUType::VPS || info.type == NALUType::PPS) {
         updateLiveFingerprint(m_lastSdpInfo);
     }
     markAiContextDirty();
-}
-
-void RTSPAnalysisPage::finalizeGopSummary(GopSummaryItem& item, qint64 endTimestampMs) const
-{
-    item.durationMs = qMax<qint64>(0, endTimestampMs - item.startTimestampMs);
-    if (item.gopIndex == 0) {
-        return;
-    }
-    if (item.health == PacketSummary::HEALTHY && (item.lossCount > 0 || item.invalidCount > 0)) {
-        item.health = (item.idrCount > 0 || item.frameCount > 0)
-            ? PacketSummary::CRITICAL
-            : PacketSummary::DAMAGED;
-    }
-}
-
-void RTSPAnalysisPage::appendNaluToGopSummary(GopSummaryItem& item, const NALUInfo& n) const
-{
-    item.frameCount += 1;
-    switch (n.type) {
-    case NALUType::IDR: ++item.idrCount; break;
-    case NALUType::P_Slice:
-    case NALUType::Slice: ++item.pCount; break;
-    case NALUType::B_Slice: ++item.bCount; break;
-    case NALUType::SPS: ++item.spsCount; break;
-    case NALUType::PPS: ++item.ppsCount; break;
-    case NALUType::VPS: ++item.vpsCount; break;
-    case NALUType::SEI: ++item.seiCount; break;
-    default: break;
-    }
-    if (!n.complianceValid) {
-        ++item.invalidCount;
-    }
-    if (n.videoFrameNo > 0 && m_packetManager) {
-        item.lossCount = qMax<int>(item.lossCount, static_cast<int>(m_packetManager->getFrameLossCount(n.videoFrameNo)));
-        const auto frameHealth = m_packetManager->getFrameHealthStatus(n.videoFrameNo);
-        if (frameHealth == PacketSummary::CRITICAL) {
-            item.health = PacketSummary::CRITICAL;
-        } else if (frameHealth == PacketSummary::DAMAGED && item.health == PacketSummary::HEALTHY) {
-            item.health = PacketSummary::DAMAGED;
-        }
-    }
-}
-
-bool RTSPAnalysisPage::appendGopSummaryIncremental(const NALUInfo& n)
-{
-    if (m_gopSummaryRequiresFullRebuild || m_gopSummaryHistorySize != m_gopHistory.size() - 1) {
-        m_gopSummaryRequiresFullRebuild = true;
-        return false;
-    }
-
-    if (n.gopIndex == 0) {
-        m_gopSummaryHistorySize = m_gopHistory.size();
-        m_gopSummaryRequiresFullRebuild = true;
-        return false;
-    }
-
-    if (m_gopSummaryItems.isEmpty() || m_gopSummaryItems.last().gopIndex != n.gopIndex) {
-        if (!m_gopSummaryItems.isEmpty()) {
-            finalizeGopSummary(m_gopSummaryItems.last(), n.timestampMs);
-        }
-        GopSummaryItem item;
-        item.gopIndex = n.gopIndex;
-        item.startTimestampMs = n.timestampMs;
-        item.health = PacketSummary::HEALTHY;
-        item.representativeFrameNo = n.videoFrameNo;
-        m_gopSummaryItems.append(item);
-    }
-
-    GopSummaryItem& current = m_gopSummaryItems.last();
-    if (current.representativeFrameNo == 0 || n.type == NALUType::IDR) {
-        current.representativeFrameNo = n.videoFrameNo;
-    }
-    appendNaluToGopSummary(current, n);
-    finalizeGopSummary(current, n.timestampMs);
-    m_gopSummaryHistorySize = m_gopHistory.size();
-    return true;
-}
-
-void RTSPAnalysisPage::rebuildGopSummaryCache()
-{
-    m_gopSummaryItems = buildGopSummaryItems();
-    m_gopSummaryHistorySize = m_gopHistory.size();
-    m_gopSummaryRequiresFullRebuild = false;
-}
-
-QVector<GopSummaryItem> RTSPAnalysisPage::buildGopSummaryItems() const
-{
-    QVector<GopSummaryItem> items;
-    if (m_gopHistory.isEmpty()) {
-        return items;
-    }
-
-    auto finalize = [&](GopSummaryItem& item, qint64 endTimestampMs) {
-        finalizeGopSummary(item, endTimestampMs);
-        items.push_back(item);
-    };
-
-    auto appendFrame = [&](GopSummaryItem& item, const NALUInfo& n) {
-        appendNaluToGopSummary(item, n);
-    };
-
-    const bool hasExplicitGopIndex = std::any_of(m_gopHistory.begin(), m_gopHistory.end(), [](const NALUInfo& n) {
-        return n.gopIndex > 0;
-    });
-
-    if (hasExplicitGopIndex) {
-        GopSummaryItem current;
-        uint64_t activeIndex = 0;
-        bool active = false;
-        for (const auto& n : m_gopHistory) {
-            const uint64_t gopIndex = n.gopIndex;
-            if (gopIndex == 0) {
-                continue;
-            }
-            if (!active || gopIndex != activeIndex) {
-                if (active) {
-                    finalize(current, n.timestampMs);
-                }
-                current = GopSummaryItem();
-                current.gopIndex = gopIndex;
-                current.startTimestampMs = n.timestampMs;
-                current.health = PacketSummary::HEALTHY;
-                activeIndex = current.gopIndex;
-                active = true;
-            }
-            if (current.representativeFrameNo == 0 || n.type == NALUType::IDR) {
-                current.representativeFrameNo = n.videoFrameNo;
-            }
-            appendFrame(current, n);
-        }
-        if (active) {
-            finalize(current, m_gopHistory.last().timestampMs);
-        }
-        return items;
-    }
-
-    int firstIdr = -1;
-    for (int i = 0; i < m_gopHistory.size(); ++i) {
-        if (m_gopHistory.at(i).type == NALUType::IDR) {
-            firstIdr = i;
-            break;
-        }
-    }
-
-    if (firstIdr < 0) {
-        return items;
-    }
-
-    uint64_t currentIndex = 1;
-    int start = firstIdr;
-    while (start < m_gopHistory.size()) {
-        int end = start;
-        while (end + 1 < m_gopHistory.size() && m_gopHistory.at(end + 1).type != NALUType::IDR) {
-            ++end;
-        }
-
-        GopSummaryItem item;
-        item.gopIndex = currentIndex++;
-        item.startTimestampMs = m_gopHistory.at(start).timestampMs;
-        for (int i = start; i <= end; ++i) {
-            if (item.representativeFrameNo == 0 || m_gopHistory.at(i).type == NALUType::IDR) {
-                item.representativeFrameNo = m_gopHistory.at(i).videoFrameNo;
-            }
-            appendFrame(item, m_gopHistory.at(i));
-        }
-        if (item.representativeFrameNo == 0) {
-            item.representativeFrameNo = m_gopHistory.at(start).videoFrameNo;
-        }
-        finalize(item, m_gopHistory.at(end).timestampMs);
-        start = end + 1;
-    }
-
-    return items;
 }
 
 void RTSPAnalysisPage::onGopMetricsUpdated(const GOPMetrics& metrics)
@@ -707,7 +532,8 @@ void RTSPAnalysisPage::onNaluBatchTimeout()
         m_gopPatternLabel->setText(QString("Pattern: I + %1 dependent frames").arg(avgGopLength));
     }
 
-    updateGopBar();
+    markTabRefreshDirty(m_naluTimelineWidget);
+    refreshVisibleDirtyTab();
     checkNaluAutoScrollState();
 
     m_naluTable->setUpdatesEnabled(false);
@@ -774,21 +600,18 @@ void RTSPAnalysisPage::updateGopBar()
     ++s_gopSummaryUpdateCount;
     QElapsedTimer timer;
     timer.start();
-    const bool fullRebuild = m_gopSummaryRequiresFullRebuild
-        || m_gopSummaryHistorySize != m_gopHistory.size();
-    if (fullRebuild) {
-        rebuildGopSummaryCache();
-    }
-    if (s_gopSummaryUpdateCount <= 5 || (s_gopSummaryUpdateCount % 100) == 0 || fullRebuild) {
+    const QVector<NALUInfo>& storeNalus = m_sessionStore.naluHistory();
+    const QVector<GopSummaryItem> storeGops = m_sessionStore.gopSummary();
+    if (s_gopSummaryUpdateCount <= 5 || (s_gopSummaryUpdateCount % 100) == 0) {
         qDebug() << "[GOP][SummaryCache]"
                  << "update=" << s_gopSummaryUpdateCount
-                 << "mode=" << (fullRebuild ? "full" : "incremental")
-                 << "history=" << m_gopHistory.size()
-                 << "gops=" << m_gopSummaryItems.size()
+                 << "mode=store"
+                 << "history=" << storeNalus.size()
+                 << "gops=" << storeGops.size()
                  << "elapsedMs=" << timer.elapsed();
     }
     if (m_gopBarWidget) {
-        m_gopBarWidget->updateData(m_gopHistory, m_gopSummaryItems);
+        m_gopBarWidget->updateData(storeNalus, storeGops);
     }
 }
 
@@ -807,64 +630,20 @@ QMap<QString, double> RTSPAnalysisPage::buildProtocolDistribution(int maxWindow,
 {
     QElapsedTimer timer;
     timer.start();
-    QMap<QString, double> stats;
-    if (!m_expertModel) {
-        return stats;
-    }
-
-    const int rowCount = m_expertModel->rowCount();
-    if (rowCount <= 0) {
-        return stats;
-    }
-
     const int window = qMax(1, maxWindow);
-    const int startRow = qMax(0, rowCount - window);
-    const QString normalizedFilterSrc = filterSrc.trimmed();
-    const QString normalizedFilterDst = filterDst.trimmed();
-    const QString normalizedFilterProto = filterProto.trimmed();
-    int scannedRows = 0;
-    for (int row = startRow; row < rowCount; ++row) {
-        ++scannedRows;
-        const PacketSummary pkt = m_expertModel->getPacket(row);
-        if (!normalizedFilterSrc.isEmpty()
-            && pkt.srcIp != normalizedFilterSrc
-            && !pkt.srcIp.contains(normalizedFilterSrc, Qt::CaseInsensitive)) {
-            continue;
-        }
-        if (!normalizedFilterDst.isEmpty()
-            && pkt.dstIp != normalizedFilterDst
-            && !pkt.dstIp.contains(normalizedFilterDst, Qt::CaseInsensitive)) {
-            continue;
-        }
-        if (!normalizedFilterProto.isEmpty()
-            && !pkt.protocol.contains(normalizedFilterProto, Qt::CaseInsensitive)) {
-            continue;
-        }
-
-        const QString bucket = displayProtocolBucket(pkt);
-        stats[bucket] = stats.value(bucket, 0.0) + 1.0;
-    }
+    const bool hasFilter = !filterSrc.trimmed().isEmpty()
+        || !filterDst.trimmed().isEmpty()
+        || !filterProto.trimmed().isEmpty();
+    const QMap<QString, double> stats = m_sessionStore.protocolDistribution(window, filterSrc, filterDst, filterProto);
 
     static quint64 s_protocolPieMetricCount = 0;
     ++s_protocolPieMetricCount;
     if (s_protocolPieMetricCount <= 5 || (s_protocolPieMetricCount % 100) == 0) {
         qDebug() << "[DeepDiagnosis][ProtocolPie]"
-                 << "scannedRows=" << scannedRows
+                 << "storeMode=" << (hasFilter ? "scan" : "cache")
+                 << "boundedRows=" << qMin(window, m_sessionStore.packetCount())
                  << "elapsedMs=" << timer.elapsed()
                  << "window=" << window;
-    }
-
-    if (stats.isEmpty()) {
-        return stats;
-    }
-
-    const QStringList knownBuckets = {
-        "RTP", "RTSP", "RTCP", "SDP", "HTTP", "TCP", "UDP", "SSDP", "MDNS", "OTHER"
-    };
-    for (const QString& bucket : knownBuckets) {
-        if (!stats.contains(bucket)) {
-            stats[bucket] = 0.0;
-        }
     }
 
     return stats;
@@ -1041,8 +820,8 @@ void RTSPAnalysisPage::updateScores()
     ctx.transportScoreLabel = m_transportScoreLabel;
     ctx.codecScoreLabel = m_codecScoreLabel;
     ctx.complianceScoreLabel = m_complianceScoreLabel;
-    ctx.qosSamples = &m_qosSamples;
-    ctx.gopHistory = &m_gopHistory;
+    ctx.qosSamples = const_cast<QVector<RTPStats>*>(&m_sessionStore.qosSamples());
+    ctx.gopHistory = const_cast<QVector<NALUInfo>*>(&m_sessionStore.naluHistory());
     ctx.lastSdpInfo = &m_lastSdpInfo;
     const AssessmentSnapshot snapshot = nccs::buildAssessmentSnapshot(ctx);
     setDeductions(snapshot.compliance.deductionDetails);
@@ -1067,10 +846,8 @@ void RTSPAnalysisPage::onNaluTabChanged(int index)
     }
 
     QWidget* tabWidget = m_analysisTabs->widget(index);
-    if (tabWidget == m_naluTimelineWidget) {
-        updateGopBar();
-    }
-    refreshTabScopedViews(tabWidget);
+    markTabRefreshDirty(tabWidget);
+    refreshVisibleDirtyTab();
 }
 
 void RTSPAnalysisPage::refreshTabScopedViews(QWidget* tabWidget, bool force)
@@ -1086,31 +863,67 @@ void RTSPAnalysisPage::refreshTabScopedViews(QWidget* tabWidget, bool force)
         }
     }
 
-    if (tabWidget == m_deepDiagnosisWidget && m_packetTableView && m_expertModel) {
-        const bool shouldPrimeDeepDiagnosis = force || !m_deepDiagnosisTabPrimed;
-        if (shouldPrimeDeepDiagnosis) {
-            m_deepDiagnosisTabPrimed = true;
-            ++m_deepDiagnosisTabRefreshCount;
-            m_expertModel->forceRefresh();
-            if (m_packetTableView->viewport()) {
-                m_packetTableView->viewport()->update();
-            }
-            if (m_deepDiagnosisTabRefreshCount <= 5 || (m_deepDiagnosisTabRefreshCount % 100) == 0) {
-                qDebug() << "[DeepDiagnosis][TabRefresh]"
-                         << "count=" << m_deepDiagnosisTabRefreshCount
-                         << "force=" << force
-                         << "rows=" << m_expertModel->rowCount();
-            }
-        }
+    const auto* descriptor = tabDescriptorForWidget(tabWidget);
+    if (descriptor && descriptor->refreshCallback) {
+        (this->*(descriptor->refreshCallback))(force);
+    }
+}
+
+void RTSPAnalysisPage::refreshGopAnalysisTab(bool /*force*/)
+{
+    updateGopBar();
+}
+
+void RTSPAnalysisPage::refreshDeepDiagnosisTab(bool force)
+{
+    if (!m_packetTableView || !m_expertModel) {
+        return;
     }
 
-    if (tabWidget == m_aiAnalysisWidget) {
-        refreshAiContextPreviewForActiveTab(force);
+    if (force || !m_deepDiagnosisTabPrimed) {
+        m_deepDiagnosisTabPrimed = true;
+        m_expertModel->forceRefresh();
+    }
+    ++m_deepDiagnosisTabRefreshCount;
+    updateProtocolPie();
+    if (m_deepDiagnosisTabRefreshCount <= 5 || (m_deepDiagnosisTabRefreshCount % 100) == 0) {
+        qDebug() << "[DeepDiagnosis][TabRefresh]"
+                 << "count=" << m_deepDiagnosisTabRefreshCount
+                 << "force=" << force
+                 << "rows=" << m_expertModel->rowCount();
+    }
+}
+
+void RTSPAnalysisPage::refreshAiAnalysisTab(bool force)
+{
+    refreshAiContextPreviewForActiveTab(force);
+}
+
+void RTSPAnalysisPage::refreshSequenceDiagramTab(bool /*force*/)
+{
+    updateSequenceDiagram();
+}
+
+void RTSPAnalysisPage::markTabRefreshDirty(QWidget* tabWidget)
+{
+    if (tabWidget) {
+        m_dirtyTabs.insert(tabWidget);
+    }
+}
+
+void RTSPAnalysisPage::refreshVisibleDirtyTab()
+{
+    if (!m_analysisTabs) {
+        return;
     }
 
-    if (tabWidget == m_sequenceDiagramWidget) {
-        updateSequenceDiagram();
+    QWidget* tabWidget = m_analysisTabs->currentWidget();
+    if (!tabWidget || !m_dirtyTabs.contains(tabWidget)) {
+        return;
     }
+
+    m_dirtyTabs.remove(tabWidget);
+    refreshTabScopedViews(tabWidget);
 }
 
 void RTSPAnalysisPage::addSignalingToTable(const SignalingRecord& record)

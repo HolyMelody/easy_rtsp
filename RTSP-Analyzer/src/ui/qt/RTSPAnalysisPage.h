@@ -33,6 +33,7 @@
 #include <QListWidget>
 
 #include "analysis/RTSPDataModels.h"
+#include "analysis/AnalysisSessionStore.h"
 #include "analysis/NALUParser.h"
 #include "analysis/CodecScorer.h"
 #include "analysis/ComplianceScorer.h"
@@ -42,6 +43,7 @@
 #include "analysis/TransportHealthScorer.h"
 #include "infrastructure/network/ProbeClient.h"
 #include "infrastructure/network/TSharkProcess.h"
+#include "ui/qt/AiEvidenceProvider.h"
 #include "ui/qt/ExpertTableModel.h"
 #include "ui/qt/GopBarWidget.h"
 #include "ui/qt/JitterWaterLevelWidget.h"
@@ -147,6 +149,9 @@ private slots:
     void onGopViewModeChanged(bool groupView);
 
 private:
+    struct TabDescriptor;
+    using TabRefreshCallback = void (RTSPAnalysisPage::*)(bool force);
+
     // UI Setup
     void setupUi();
     void setupControlBar();
@@ -170,6 +175,12 @@ private:
     void updateEnvironmentStatus();
     void updateTabVisibility();
     void refreshTabScopedViews(QWidget* tabWidget, bool force = false);
+    void refreshGopAnalysisTab(bool force);
+    void refreshDeepDiagnosisTab(bool force);
+    void refreshAiAnalysisTab(bool force);
+    void refreshSequenceDiagramTab(bool force);
+    void markTabRefreshDirty(QWidget* tabWidget);
+    void refreshVisibleDirtyTab();
     void refreshAiContextPreviewForActiveTab(bool force = false);
     void addSignalingToTable(const SignalingRecord& record);
     void updateSDPTranslation(const SDPInfo& sdpInfo);
@@ -178,11 +189,6 @@ private:
     void updateLossLabels(const RTPStats& stats);
     void updateSequenceDiagram();
     void updateScores();
-    QVector<GopSummaryItem> buildGopSummaryItems() const;
-    void rebuildGopSummaryCache();
-    bool appendGopSummaryIncremental(const NALUInfo& info);
-    void appendNaluToGopSummary(GopSummaryItem& item, const NALUInfo& info) const;
-    void finalizeGopSummary(GopSummaryItem& item, qint64 endTimestampMs) const;
     void setDeductions(const QMap<QString, QString>& activeDeductions);
     void copyDeductionsToClipboard();
     void exportDashboardMarkdown();
@@ -209,6 +215,7 @@ private:
                               const QJsonObject& evidence = QJsonObject());
     void refreshAiContextPreview(bool force = false);
     QString redactRtspUrl(const QString& url) const;
+    AiEvidenceProvider::SessionSnapshot buildAiEvidenceSnapshot() const;
     void loadAiChatHistory();
     void saveAiChatHistory() const;
     void appendAiChatMessage(const QString& role,
@@ -218,6 +225,14 @@ private:
     void renderAiChatHistory();
     void applyAiChatImmersiveMode(bool enabled);
     void beginShutdown();
+    void registerAnalysisTab(const QString& id,
+                             const QString& title,
+                             QWidget* widget,
+                             int priority,
+                             QCheckBox* controller,
+                             bool visible,
+                             TabRefreshCallback refreshCallback = nullptr);
+    const TabDescriptor* tabDescriptorForWidget(QWidget* widget) const;
     QJsonObject buildAiToolCatalog(bool includeSensitive) const;
     QJsonObject executeLocalAiToolCall(const QString& toolName,
                                        const QJsonObject& arguments,
@@ -242,8 +257,6 @@ private:
                             bool* finalFlag,
                             QString* reason = nullptr) const;
     QString describeRtspState(const QString& rawStatus) const;
-    QString summarizeSdpInfo(const SDPInfo& sdpInfo) const;
-    QString summarizeLiveFingerprint() const;
     static bool isKeepAliveRecord(const SignalingRecord& record);
 
     struct AiState {
@@ -425,19 +438,14 @@ private:
     QLineEdit* m_filterProtocol = nullptr;
 
     // Data Storage
+    AnalysisSessionStore m_sessionStore;
     QVector<NALUInfo> m_naluPendingQueue;
-    QVector<NALUInfo> m_gopHistory;
-    QVector<GopSummaryItem> m_gopSummaryItems;
-    int m_gopSummaryHistorySize = 0;
-    bool m_gopSummaryRequiresFullRebuild = false;
     uint64_t m_localGopIndex = 0;
-    QVector<RTPStats> m_qosSamples;
     QSet<QString> m_historicalDeductionKeys;
     QMap<QString, QString> m_historicalDeductionDetails;
     QSet<QString> m_discoveredProtocols;
     QString m_signalingShadowLog;
     QString m_activeSessionUrl;
-    QVector<QString> m_anomalySnapshots;
     QString m_lastLiveFingerprint;
     QString m_lastLiveFingerprintSummary;
     PacketDetailPresenter* m_packetDetailPresenter = nullptr;
@@ -475,15 +483,18 @@ private:
     int m_targetBatchInterval = 200;
     bool m_deepDiagnosisTabPrimed = false;
     quint64 m_deepDiagnosisTabRefreshCount = 0;
+    QSet<QWidget*> m_dirtyTabs;
 
-    struct TabInfo {
+    struct TabDescriptor {
+        QString id;
+        QString title;
         QWidget* widget;
-        QString name;
         int priority;
         QCheckBox* controller;
-        bool isStatic = false;
+        bool visible = false;
+        TabRefreshCallback refreshCallback = nullptr;
     };
-    QList<TabInfo> m_tabRegistry;
+    QList<TabDescriptor> m_tabRegistry;
 };
 
 } // namespace nccs

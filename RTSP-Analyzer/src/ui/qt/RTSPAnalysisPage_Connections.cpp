@@ -160,9 +160,6 @@ void RTSPAnalysisPage::setupConnections()
                 m_expertModel->setFrozen(checked);
             }
             if (!checked) {
-                if (m_expertModel) {
-                    m_expertModel->forceRefresh();
-                }
                 if (m_packetTableView) {
                     QMetaObject::invokeMethod(m_packetTableView, "scrollToBottom", Qt::QueuedConnection);
                 }
@@ -193,6 +190,8 @@ void RTSPAnalysisPage::setupConnections()
             }
 
             m_batchElapsedTimer.restart();
+            markTabRefreshDirty(m_deepDiagnosisWidget);
+            markTabRefreshDirty(m_aiAnalysisWidget);
 
             if (m_autoScrollBtn && m_autoScrollBtn->isChecked() && m_packetTableView) {
                 QMetaObject::invokeMethod(m_packetTableView, "scrollToBottom", Qt::QueuedConnection);
@@ -203,14 +202,9 @@ void RTSPAnalysisPage::setupConnections()
             }
             if (m_lastStatTimer.elapsed() >= 1000) {
                 m_lastStatTimer.restart();
-                updateProtocolPie();
+                markTabRefreshDirty(m_deepDiagnosisWidget);
             }
-
-            const bool deepTabActive = m_analysisTabs && m_packetTableView
-                && m_analysisTabs->currentWidget() == m_deepDiagnosisWidget;
-            if (deepTabActive && m_expertModel) {
-                // Model layout signals own live packet refresh; this block only reports view activity.
-            }
+            refreshVisibleDirtyTab();
 
             if (s_packetsUpdatedCount <= 5 || (s_packetsUpdatedCount % 100) == 0) {
                 const QString currentTab = (m_analysisTabs && m_analysisTabs->currentWidget())
@@ -229,8 +223,14 @@ void RTSPAnalysisPage::setupConnections()
         });
     }
 
+    if (m_packetManager) {
+        connect(m_packetManager, &PacketIndexManager::packetAdded, this, [this](const PacketSummary& packet) {
+            m_sessionStore.addPacket(packet);
+        });
+    }
+
     if (m_tshark) {
-        auto ingestTsharkPackets = [this](const QVector<TSharkPacket>& packets) {
+        auto ingestTsharkPackets = [this](const QVector<TSharkPacket>& packets, bool forceRefreshAfterIngest) {
             if (!m_packetManager) {
                 return;
             }
@@ -288,7 +288,7 @@ void RTSPAnalysisPage::setupConnections()
                     m_lastRealPacketTimestamp = summary.timestamp;
                 }
             }
-            if (m_expertModel) {
+            if (forceRefreshAfterIngest && m_expertModel) {
                 m_expertModel->forceRefresh();
             }
         };
@@ -300,13 +300,17 @@ void RTSPAnalysisPage::setupConnections()
             ModernMessageDialog::showError(this, "TShark Error", error);
         });
 
-        connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, ingestTsharkPackets);
-        connect(m_tshark, &TSharkProcess::analysisFinished, this, ingestTsharkPackets);
+        connect(m_tshark, &TSharkProcess::packetsReceivedBatch, this, [ingestTsharkPackets](const QVector<TSharkPacket>& packets) {
+            ingestTsharkPackets(packets, false);
+        });
+        connect(m_tshark, &TSharkProcess::analysisFinished, this, [ingestTsharkPackets](const QVector<TSharkPacket>& packets) {
+            ingestTsharkPackets(packets, true);
+        });
         connect(m_tshark, &TSharkProcess::packetReceived, this, [this, ingestTsharkPackets](const TSharkPacket& packet) {
             if (m_isShuttingDown) {
                 return;
             }
-            ingestTsharkPackets(QVector<TSharkPacket>{packet});
+            ingestTsharkPackets(QVector<TSharkPacket>{packet}, false);
         });
     }
 
@@ -443,9 +447,9 @@ void RTSPAnalysisPage::updateTabVisibility()
     for (const auto& info : m_tabRegistry) {
         SimpleTabInfo simple;
         simple.widget = info.widget;
-        simple.name = info.name;
+        simple.name = info.title;
         simple.priority = info.priority;
-        simple.isStatic = info.isStatic;
+        simple.isStatic = info.visible;
         simple.controllerChecked = info.controller ? info.controller->isChecked() : false;
         infos.append(simple);
     }

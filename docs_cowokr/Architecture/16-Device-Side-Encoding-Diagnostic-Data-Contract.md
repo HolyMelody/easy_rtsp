@@ -9,6 +9,9 @@
 - This document is the source of truth for the AI context summary hierarchy and evidence priority.
 - The active contract is intentionally compact.
 - Detailed derivation, history, and fix narrative belong in the history companion.
+- `AnalysisSessionStore` is the session data boundary for packet windows, protocol distribution, GOP summary, NALU summary, and reserved RTP/event summaries. UI tabs should query this store or a narrow adapter instead of scanning `RTSPAnalysisPage` widget state.
+- GOP summary aggregation has a single owner: `AnalysisSessionStore`. Page code may retain temporary NALU lists for legacy scoring/export paths, but must not maintain a second GOP summary cache or rebuild GOP summary items before rendering.
+- QoS samples, NALU/GOP history, and anomaly snapshots are store-owned SSOT data. `RTSPAnalysisPage` should write these streams into `AnalysisSessionStore` and route assessment/export/AI evidence reads back through the store.
 
 ## 1. Purpose
 - Define what the client can realistically collect for device-side encoding diagnosis.
@@ -56,6 +59,10 @@ Tool invocation rules:
 - Tool outputs must remain bounded by window size, line count, or field count.
 - Sensitive fields are opt-in and must stay redacted by default.
 - Local tool results are evidence, not new primary state.
+- AI evidence is produced through `AiEvidenceProvider`; AI context builders and local tool execution must not scrape tab widgets directly.
+- `RTSPAnalysisPage::buildAiEvidenceSnapshot()` is a thin adapter only: it passes runtime dependencies and store-backed facts to the provider, while summary shaping stays in the provider.
+- Tool execution must go through `AiEvidenceProvider::executeToolCall`; prompt construction and the tool catalog stay outside the provider.
+- Provider evidence must include an explicit limit/window and should not include raw payloads unless an existing tool explicitly requests a capped excerpt.
 
 Available local tools:
 - `deep_analysis_protocol_tree`
@@ -90,6 +97,7 @@ Trigger guidance:
 - Use `event_timeline` when the explanation needs recent state transitions or warning anchors.
 
 Forward path:
+- `diagnostic_event_window` is reserved for a future bounded diagnostic event provider and should be added behind `AiEvidenceProvider`, not by adding a new UI tab dependency.
 - A future MCP wrapper can expose the same local tools without changing the bounded data contract.
 
 ## 6. Client-Collectable Facts
@@ -130,6 +138,13 @@ Forward path:
 - Summarize live SPS and compare against SDP.
 - Feed bounded facts into AI context.
 - Keep raw data as evidence, not as the main presentation layer.
+- Data aggregation belongs in `analysis` store classes; UI pages may format or batch-render results, but should not own new cross-tab query logic.
+- AI evidence aggregation belongs in `AiEvidenceProvider`, using page/session-owned analysis state as input. New AI tools should extend the provider boundary first, then update the tool catalog.
+- The provider owns evidence formatting such as SDP summary text, live fingerprint fallback wording, protocol evidence lists, and bounded excerpts; the page should not duplicate those builders.
+- `packetsUpdated` should update the active packet view and lightweight counters only. Background tabs must query bounded store windows on activation instead of forcing model/layout repaint chains.
+- New diagnostics tabs should depend on store APIs such as `packetCount()`, `packetWindow()`, `protocolDistribution()`, `gopSummary()`, and `naluSummary()` so tab work can be developed independently from page-owned widgets.
+- AI evidence snapshots should prefer store-backed `qosSamples()`, `naluHistory()`, `protocolDistribution()`, `anomalySnapshots()`, and `diagnosticEvents()` instead of page widget/cache fields.
+- Assessment and export paths should also read store-backed QoS/NALU/anomaly data; do not reintroduce page-local mirrors for convenience.
 - For GOP diagnosis, present the GOP as a selectable unit with a clear OK/WARN/FAIL verdict, and keep the legacy frame strip as a reversible fallback view.
 - For GOP band view labels, use a sequential GOP index for the visual title and keep the representative frame number as secondary metadata.
 - Keep `video_frame_no` as the monotonic frame identity for packet/health lookup and use a separate `gop_index` for GOP band grouping; do not reuse one field for both purposes.
@@ -151,8 +166,12 @@ Forward path:
 - GOP overview rendering must consume page-owned GOP summaries and widget-owned frame caches; paint code should not rebuild GOP spans or query `PacketIndexManager` for each visible frame.
 - GOP summary aggregation should append/update the page-owned summary cache during NALU ingestion; full summary rebuild is reserved for history-window compaction, cache mismatch, or legacy records without explicit `gop_index`.
 - Deep Diagnosis tab-entry refresh is a low-frequency priming path only; live packet updates must not reintroduce `forceRefresh` / `doItemsLayout` / `viewport()->update` as a per-batch refresh chain.
+- Analysis tabs refresh through a dirty/visible boundary: packet or GOP data arrival marks affected tabs dirty, and only the current visible tab runs its registered refresh callback.
+- GOP summary, protocol distribution, packet window counts, and AI preview invalidation must stay behind page-owned data/query boundaries; tab widgets consume refreshed snapshots instead of owning data calculation.
 - Shutdown-safe async callbacks must stop feeding UI state once teardown begins; late deferred startup work should early-return during close.
 - Deep Diagnosis tab visibility must not change the packet ingestion cadence; hiding the tab should never reduce TShark flush frequency to zero.
+- Tab descriptors own view registration and optional tab-entry refresh callbacks; shared diagnostic facts must stay queryable without depending on a concrete tab widget.
+- Packet updates may mark affected tabs dirty, but only the active dirty tab should run its view-local refresh callback.
 - Diagnostic frame ingestion must not be throttled by the render loop; UI repaint can downsample, but GOP detection and keyframe classification must see every decoded frame.
 - Frame-expand mode should allow a higher zoom ceiling for inspection, and IDR frames should receive stronger visual emphasis than dependent frames when zoomed in.
 - Frame-expand mode should keep the frame number tag separate from the bottom health ribbon so the `#frame` marker never overlaps the `OK` / loss status text.

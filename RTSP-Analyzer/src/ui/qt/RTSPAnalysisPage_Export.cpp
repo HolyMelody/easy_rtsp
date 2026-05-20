@@ -25,15 +25,9 @@ void RTSPAnalysisPage::onExportJson()
         return;
     }
 
-    QMap<QString, double> protocolDistribution;
-    if (m_packetManager) {
-        const int total = static_cast<int>(m_packetManager->count());
-        const int startIndex = qMax(0, total - 1000);
-        for (int i = startIndex; i < total; ++i) {
-            const auto packet = m_packetManager->getAt(i);
-            protocolDistribution[packet.protocol] = protocolDistribution.value(packet.protocol, 0.0) + 1.0;
-        }
-    }
+    const QVector<RTPStats>& qosSamples = m_sessionStore.qosSamples();
+    const QVector<NALUInfo>& naluHistory = m_sessionStore.naluHistory();
+    const QMap<QString, double> protocolDistribution = m_sessionStore.protocolDistribution(1000);
 
     const QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
     const QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
@@ -42,10 +36,10 @@ void RTSPAnalysisPage::onExportJson()
         ? m_complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies)
         : ComplianceScore();
     const TransportHealthScore transport = m_transportScorer
-        ? m_transportScorer->calculateScore(m_qosSamples)
+        ? m_transportScorer->calculateScore(qosSamples)
         : TransportHealthScore();
     const CodecScore codec = m_codecScorer
-        ? m_codecScorer->calculateScore(m_gopHistory, m_analyzer->getGopMetrics(), sdpInfo)
+        ? m_codecScorer->calculateScore(naluHistory, m_analyzer->getGopMetrics(), sdpInfo)
         : CodecScore();
 
     QString error;
@@ -53,11 +47,11 @@ void RTSPAnalysisPage::onExportJson()
                                m_urlInput->text().trimmed(),
                                signalingRecords,
                                sdpInfo,
-                               m_qosSamples,
+                               qosSamples,
                                anomalies,
                                compliance,
                                transport,
-                               m_analyzer->getNaluRecords(),
+                               naluHistory,
                                protocolDistribution,
                                codec,
                                &error)) {
@@ -97,10 +91,10 @@ void RTSPAnalysisPage::onExportMarkdown()
         }
     }
 
-    QMap<QString, double> protocolDistribution;
-    for (const auto& packet : expertPackets) {
-        protocolDistribution[packet.protocol] = protocolDistribution.value(packet.protocol, 0.0) + 1.0;
-    }
+    const QVector<RTPStats>& qosSamples = m_sessionStore.qosSamples();
+    const QVector<NALUInfo>& naluHistory = m_sessionStore.naluHistory();
+    const QVector<QString>& anomalySnapshots = m_sessionStore.anomalySnapshots();
+    const QMap<QString, double> protocolDistribution = m_sessionStore.protocolDistribution(1000);
 
     const QVector<SignalingRecord> signalingRecords = m_analyzer->getSignalingRecords();
     const QVector<Anomaly> anomalies = m_analyzer->getAnomalies();
@@ -109,10 +103,10 @@ void RTSPAnalysisPage::onExportMarkdown()
         ? m_complianceScorer->calculateScore(signalingRecords, sdpInfo, anomalies)
         : ComplianceScore();
     const TransportHealthScore transport = m_transportScorer
-        ? m_transportScorer->calculateScore(m_qosSamples)
+        ? m_transportScorer->calculateScore(qosSamples)
         : TransportHealthScore();
     const CodecScore codec = m_codecScorer
-        ? m_codecScorer->calculateScore(m_gopHistory, m_analyzer->getGopMetrics(), sdpInfo)
+        ? m_codecScorer->calculateScore(naluHistory, m_analyzer->getGopMetrics(), sdpInfo)
         : CodecScore();
 
     QString error;
@@ -120,16 +114,16 @@ void RTSPAnalysisPage::onExportMarkdown()
                                    m_urlInput->text().trimmed(),
                                    signalingRecords,
                                    sdpInfo,
-                                   m_qosSamples,
+                                   qosSamples,
                                    anomalies,
                                    compliance,
                                    transport,
-                                   m_analyzer->getNaluRecords(),
+                                   naluHistory,
                                    protocolDistribution,
                                    codec,
                                    expertPackets,
                                    m_signalingShadowLog,
-                                   m_anomalySnapshots,
+                                   anomalySnapshots,
                                    &error)) {
         ModernMessageDialog::showInfo(this, "Export Complete", QString("Markdown report saved to:\n%1").arg(filePath));
     } else {
