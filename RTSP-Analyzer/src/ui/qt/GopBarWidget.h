@@ -54,6 +54,13 @@ private:
     double m_zoomFactor = 1.0;
     double m_panOffsetPx = 0.0;
     double m_displayPanOffsetPx = 0.0;
+    // Separate pan/zoom state for each view mode to avoid cross-contamination
+    double m_gopViewZoomFactor = 1.0;
+    double m_gopViewPanOffset = 0.0;
+    double m_gopViewDisplayPan = 0.0;
+    double m_frameViewZoomFactor = 1.0;
+    double m_frameViewPanOffset = 0.0;
+    double m_frameViewDisplayPan = 0.0;
     QTimer m_panAnimationTimer;
     bool m_dragging = false;
     bool m_useGroupView = false;

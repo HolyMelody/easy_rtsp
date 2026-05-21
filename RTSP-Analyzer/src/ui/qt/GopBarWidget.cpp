@@ -162,6 +162,8 @@ void GopBarWidget::updateData(const QVector<NALUInfo>& history, const QVector<Go
         if (m_followLiveEdge) {
             m_panOffsetPx = targetPan;
             m_displayPanOffsetPx = targetPan;
+            m_gopViewPanOffset = m_panOffsetPx;
+            m_gopViewDisplayPan = m_displayPanOffsetPx;
             m_panAnimationTimer.start();
         } else {
             clampPanToContent();
@@ -175,12 +177,13 @@ void GopBarWidget::updateData(const QVector<NALUInfo>& history, const QVector<Go
             const double widthPx = width();
             const int leftMargin = 100;
             const double drawAreaWidth = widthPx - leftMargin;
-            const double effectiveWidth = drawAreaWidth * m_zoomFactor;
-            // In frame view, all frames scale together. When zoomed, total width = effectiveWidth.
-            // To show the latest frames, we need to pan so the last frame is visible on the right.
+            const double effectiveWidth = drawAreaWidth * m_frameViewZoomFactor;
+            // To show the latest frames, pan so the rightmost frame edge is visible
             const double targetPan = qMax(0.0, effectiveWidth - drawAreaWidth);
-            m_panOffsetPx = targetPan;
-            m_displayPanOffsetPx = targetPan;
+            m_frameViewPanOffset = targetPan;
+            m_frameViewDisplayPan = targetPan;
+            m_panOffsetPx = m_frameViewPanOffset;
+            m_displayPanOffsetPx = m_frameViewDisplayPan;
             m_panAnimationTimer.start();
         } else if (!m_followLiveEdge) {
             m_panAnimationTimer.stop();
@@ -407,15 +410,20 @@ void GopBarWidget::setGroupViewEnabled(bool enabled)
     m_useGroupView = enabled;
     m_dragging = false;
     if (m_useGroupView) {
+        // Switching to GOP view: restore GOP view state
+        m_zoomFactor = m_gopViewZoomFactor;
+        m_panOffsetPx = m_gopViewPanOffset;
+        m_displayPanOffsetPx = m_gopViewDisplayPan;
         m_followLiveEdge = true;
         m_panAnimationTimer.start();
         clampPanToContent();
     } else {
+        // Switching to frame view: restore frame view state
+        m_zoomFactor = m_frameViewZoomFactor;
+        m_panOffsetPx = m_frameViewPanOffset;
+        m_displayPanOffsetPx = m_frameViewDisplayPan;
         m_followLiveEdge = true;
         m_panAnimationTimer.stop();
-        m_panOffsetPx = 0.0;
-        m_zoomFactor = 1.0;
-        m_displayPanOffsetPx = m_panOffsetPx;
     }
     update();
     emit viewModeChanged(m_useGroupView);
@@ -433,6 +441,8 @@ void GopBarWidget::setFollowLiveEdge(bool enabled)
     if (m_followLiveEdge && m_useGroupView) {
         clampPanToContent();
         m_displayPanOffsetPx = m_panOffsetPx;
+        m_gopViewPanOffset = m_panOffsetPx;
+        m_gopViewDisplayPan = m_displayPanOffsetPx;
         m_panAnimationTimer.start();
     }
     emit followLiveEdgeChanged(m_followLiveEdge);
@@ -591,8 +601,8 @@ void GopBarWidget::paintFrameView(QPainter& painter)
     }
 
     const double drawAreaWidth = widthPx - leftMargin;
-    const double effectiveWidth = drawAreaWidth * m_zoomFactor;
-    double currentX = leftMargin + m_panOffsetPx;
+    const double effectiveWidth = drawAreaWidth * m_frameViewZoomFactor;
+    double currentX = leftMargin + m_frameViewPanOffset;
 
     RTSPAnalysisPage* page = resolvePage(this);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -657,14 +667,14 @@ void GopBarWidget::paintFrameView(QPainter& painter)
 
         if (drawWidth > 20) {
             painter.setPen(Qt::white);
-            const int labelWeight = (nalu.type == NALUType::IDR && m_zoomFactor >= kFrameIEmphasisZoomThreshold)
+            const int labelWeight = (nalu.type == NALUType::IDR && m_frameViewZoomFactor >= kFrameIEmphasisZoomThreshold)
                 ? QFont::Black
                 : QFont::Bold;
             painter.setFont(QFont("Segoe UI", nalu.type == NALUType::IDR ? 9 : 8, labelWeight));
             painter.drawText(barRect, Qt::AlignCenter, frameLabel(nalu));
         }
 
-        if (drawWidth > 42 || (nalu.type == NALUType::IDR && m_zoomFactor >= kFrameLabelZoomThreshold)) {
+        if (drawWidth > 42 || (nalu.type == NALUType::IDR && m_frameViewZoomFactor >= kFrameLabelZoomThreshold)) {
             painter.setPen(nalu.type == NALUType::IDR ? QColor("#7F1D1D") : QColor("#334155"));
             painter.setFont(QFont("Segoe UI", nalu.type == NALUType::IDR ? 8 : 7, QFont::Bold));
             painter.drawText(barRect.adjusted(6, 2, -6, -4), Qt::AlignTop | Qt::AlignRight,
@@ -757,6 +767,8 @@ void GopBarWidget::wheelEvent(QWheelEvent* event)
         m_panOffsetPx += deltaPx * 0.8;
         clampPanToContent();
         m_displayPanOffsetPx = m_panOffsetPx;
+        m_gopViewPanOffset = m_panOffsetPx;
+        m_gopViewDisplayPan = m_displayPanOffsetPx;
         update();
         event->accept();
         return;
@@ -778,6 +790,11 @@ void GopBarWidget::wheelEvent(QWheelEvent* event)
         m_panOffsetPx = streamPoint * m_zoomFactor - cursorContentX;
         clampPanToContent();
         m_displayPanOffsetPx = m_panOffsetPx;
+        m_gopViewZoomFactor = m_zoomFactor;
+        m_gopViewPanOffset = m_panOffsetPx;
+        m_gopViewDisplayPan = m_displayPanOffsetPx;
+    } else {
+        m_frameViewZoomFactor = m_zoomFactor;
     }
     update();
 }
@@ -836,6 +853,16 @@ void GopBarWidget::mouseMoveEvent(QMouseEvent* event)
     m_displayPanOffsetPx = m_panOffsetPx;
     clampPanToContent();
     m_lastMousePos = event->pos();
+
+    // Save state for current view mode
+    if (m_useGroupView) {
+        m_gopViewPanOffset = m_panOffsetPx;
+        m_gopViewDisplayPan = m_displayPanOffsetPx;
+    } else {
+        m_frameViewPanOffset = m_panOffsetPx;
+        m_frameViewDisplayPan = m_displayPanOffsetPx;
+    }
+
     update();
 }
 
@@ -862,6 +889,12 @@ void GopBarWidget::advancePanAnimation()
     const double delta = m_panOffsetPx - m_displayPanOffsetPx;
     if (qAbs(delta) < 0.25) {
         m_displayPanOffsetPx = m_panOffsetPx;
+        // Save display pan for current view
+        if (m_useGroupView) {
+            m_gopViewDisplayPan = m_displayPanOffsetPx;
+        } else {
+            m_frameViewDisplayPan = m_displayPanOffsetPx;
+        }
         if (!m_dragging) {
             m_panAnimationTimer.stop();
         }
@@ -870,6 +903,12 @@ void GopBarWidget::advancePanAnimation()
     }
 
     m_displayPanOffsetPx += delta * 0.14;
+    // Save display pan for current view
+    if (m_useGroupView) {
+        m_gopViewDisplayPan = m_displayPanOffsetPx;
+    } else {
+        m_frameViewDisplayPan = m_displayPanOffsetPx;
+    }
     update();
 }
 
