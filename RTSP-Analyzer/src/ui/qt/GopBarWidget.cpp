@@ -170,7 +170,21 @@ void GopBarWidget::updateData(const QVector<NALUInfo>& history, const QVector<Go
             }
         }
     } else {
-        m_panAnimationTimer.stop();
+        // Frame view: scroll to follow latest frames when followLiveEdge is enabled
+        if (m_followLiveEdge && m_frameTotalBytes > 0) {
+            const double widthPx = width();
+            const int leftMargin = 100;
+            const double drawAreaWidth = widthPx - leftMargin;
+            const double effectiveWidth = drawAreaWidth * m_zoomFactor;
+            // In frame view, all frames scale together. When zoomed, total width = effectiveWidth.
+            // To show the latest frames, we need to pan so the last frame is visible on the right.
+            const double targetPan = qMax(0.0, effectiveWidth - drawAreaWidth);
+            m_panOffsetPx = targetPan;
+            m_displayPanOffsetPx = targetPan;
+            m_panAnimationTimer.start();
+        } else if (!m_followLiveEdge) {
+            m_panAnimationTimer.stop();
+        }
     }
     update();
 }
@@ -269,6 +283,30 @@ void GopBarWidget::rebuildFrameCache()
             m_frameLossCache.append(frameLoss);
         }
     } else if (newHistorySize > oldCacheSize) {
+        // Fix: Refresh health status for ALL existing frames (not just new ones)
+        // This ensures P frames don't appear "stuck" when their health updates
+        if (packetManager) {
+            for (int i = 0; i < oldCacheSize; ++i) {
+                if (i < m_frameHealthCache.size() && i < m_history.size()) {
+                    const auto& nalu = m_history.at(i);
+                    PacketSummary::Health frameHealth = packetManager->getFrameHealthStatus(nalu.videoFrameNo);
+                    int frameLoss = static_cast<int>(packetManager->getFrameLossCount(nalu.videoFrameNo));
+                    const QVector<int> legacyHealth = packetManager->getFrameHealthMap(nalu.videoFrameNo);
+                    int probeLoss = 0;
+                    for (int status : legacyHealth) {
+                        probeLoss += (status == 1);
+                    }
+                    if (probeLoss > 0 && frameHealth == PacketSummary::HEALTHY) {
+                        frameHealth = (nalu.type == NALUType::IDR)
+                            ? PacketSummary::CRITICAL
+                            : PacketSummary::DAMAGED;
+                    }
+                    m_frameHealthCache[i] = frameHealth;
+                    m_frameLossCache[i] = qMax(frameLoss, probeLoss);
+                }
+            }
+        }
+
         // 增量追加新帧
         for (int i = oldCacheSize; i < newHistorySize; ++i) {
             const auto& nalu = m_history.at(i);
@@ -525,7 +563,7 @@ void GopBarWidget::paintGopView(QPainter& painter)
 void GopBarWidget::paintFrameView(QPainter& painter)
 {
     const double widthPx = width();
-    const double heightPx = height();
+    const double heightPx = height() - 25;  // Leave space for legend
     const int leftMargin = 100;
 
     const int ribbonHeight = qBound(20, static_cast<int>(heightPx * 0.25), 25);
@@ -664,6 +702,35 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
     }
 
     paintFrameView(painter);
+
+    // Draw color legend at the bottom
+    const int legendHeight = 25;
+    const int legendY = height() - legendHeight;
+    const int legendX = 10;
+    const int legendSpacing = 120;
+
+    painter.fillRect(0, legendY, width(), legendHeight, QColor("#EBEBED"));
+    painter.setPen(QColor("#4B4B4B"));
+    painter.setFont(QFont("Segoe UI", 9, QFont::Bold));
+    painter.drawLine(0, legendY, width(), legendY);
+
+    // I-frame legend
+    painter.fillRect(legendX, legendY + 4, 12, 12, QColor("#FF3B30"));
+    painter.drawText(legendX + 18, legendY + 4, 50, 12, Qt::AlignLeft | Qt::AlignVCenter, "IDR");
+
+    // P/B frame legend
+    painter.fillRect(legendX + legendSpacing, legendY + 4, 12, 12, QColor("#007AFF"));
+    painter.drawText(legendX + legendSpacing + 18, legendY + 4, 50, 12, Qt::AlignLeft | Qt::AlignVCenter, "P/B");
+
+    // SPS/PPS legend
+    painter.fillRect(legendX + legendSpacing * 2, legendY + 4, 12, 12, QColor("#34C759"));
+    painter.drawText(legendX + legendSpacing * 2 + 18, legendY + 4, 50, 12, Qt::AlignLeft | Qt::AlignVCenter, "SPS/PPS");
+
+    // Health status legend
+    painter.setFont(QFont("Segoe UI", 8));
+    painter.setPen(QColor("#666666"));
+    painter.drawText(legendX + legendSpacing * 3 + 20, legendY + 4, 70, 12, Qt::AlignLeft | Qt::AlignVCenter,
+                     "🟢OK 🟠DMG 🔴LOSS");
 }
 
 void GopBarWidget::wheelEvent(QWheelEvent* event)
