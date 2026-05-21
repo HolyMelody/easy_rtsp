@@ -18,6 +18,7 @@
 #endif
 
 #include "ui/qt/RTSPAnalysisPage.h"
+#include "ui/qt/UiTheme.h"
 #include "infrastructure/network/TSharkProcess.h"
 #include "analysis/RTSPDataModels.h"
 #include "analysis/NALUParser.h"
@@ -148,8 +149,8 @@ int main(int argc, char* argv[])
     QApplication::setApplicationVersion("1.0.0");
     QApplication::setOrganizationName("NCCS");
 
-    // Use system default style
-    app.setStyle(QStyleFactory::create("WindowsVista"));
+    // Apply Fluent x Apple hybrid theme (Fusion style + global QSS + token font).
+    nccs::theme::applyGlobal(&app);
 
     // Create and show main window
     RTSPAnalysisPage analysisPage;
@@ -157,6 +158,10 @@ int main(int argc, char* argv[])
     analysisPage.resize(1800, 1100);
     analysisPage.setWindowFlag(Qt::Window, true);
     analysisPage.show();
+
+    // Win11 Mica backdrop must be applied after the HWND is realized (post show()).
+    nccs::theme::applyWindowChrome(&analysisPage, /*dark=*/false);
+
     analysisPage.showNormal();
     analysisPage.raise();
     analysisPage.activateWindow();

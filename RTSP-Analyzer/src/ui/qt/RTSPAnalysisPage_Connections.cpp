@@ -153,10 +153,14 @@ void RTSPAnalysisPage::setupConnections()
                 [this](const Anomaly& anomaly) {
                     onAnomalyDetected(anomaly.category, anomaly.description);
                 });
+
+        // Handle shadow packets from FFmpeg frame processing with real RTP endpoints
         connect(m_analyzer, &RTSPAnalyzerThread::shadowPacketReceived, this, [this](PacketSummary packet) {
             if (!m_packetManager || m_isShuttingDown) {
                 return;
             }
+
+            // Only use shadow packets if we don't have real data from TShark/Probe
             const bool tsharkActive = m_tshark && m_tshark->isRunning();
             const bool probeLinked = m_probeClient && m_probeClient->isConnected()
                 && m_probeLinkageToggle && m_probeLinkageToggle->isChecked();
@@ -164,6 +168,17 @@ void RTSPAnalysisPage::setupConnections()
                 && m_lastBackendDataTime > 0
                 && (QDateTime::currentMSecsSinceEpoch() - m_lastBackendDataTime) <= 3000;
             if (tsharkActive || probeLinked || backendFresh) {
+                return;  // Real data source available, skip shadow packet
+            }
+
+            // Fill in real RTP stream endpoints from sessionStore (NOT 127.0.0.1!)
+            const auto& streams = m_sessionStore.rtpStreamSummary();
+            if (!streams.isEmpty()) {
+                const auto& firstStream = streams.first();
+                packet.srcIp = firstStream.srcEndpoint.split(':').first();
+                packet.dstIp = firstStream.dstEndpoint.split(':').first();
+            } else {
+                // If no RTP endpoint info, skip this packet (don't use fake IPs!)
                 return;
             }
 

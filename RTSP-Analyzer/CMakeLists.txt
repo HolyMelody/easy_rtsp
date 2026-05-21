@@ -86,6 +86,7 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AiEvidenceProvider.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/PacketDetailPresenter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/UiTheme.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/MicaHelper.cpp
 )
 
 add_library(rtsp_analyzer_core STATIC ${RTSP_ANALYZER_CORE_SOURCES})
@@ -149,7 +150,7 @@ if(TARGET ffmpeg_import_libs)
 endif()
 
 if(WIN32)
-    target_link_libraries(rtsp_analyzer_core PRIVATE iphlpapi ws2_32)
+    target_link_libraries(rtsp_analyzer_core PRIVATE iphlpapi ws2_32 dwmapi)
 endif()
 
 # Link FFmpeg libraries to core library

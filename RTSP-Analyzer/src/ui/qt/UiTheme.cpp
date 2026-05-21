@@ -1,74 +1,497 @@
 #include "ui/qt/UiTheme.h"
 
+#include "ui/qt/DesignTokens.h"
+#include "ui/qt/MicaHelper.h"
+
+#include <QApplication>
+#include <QFont>
+#include <QFontDatabase>
 #include <QLabel>
+#include <QStyleFactory>
+#include <QWidget>
 
 namespace nccs::theme {
 
-QString deepToolbarStyle()
+namespace t = nccs::tokens;
+
+namespace {
+
+QString pickFamily()
 {
-    return "background: #F9FAFB; border-bottom: 1px solid #E5E7EB; padding: 4px;";
+    const auto families = QFontDatabase::families();
+    for (const char* candidate :
+         {"Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "PingFang SC"}) {
+        if (families.contains(QString::fromLatin1(candidate))) {
+            return QString::fromLatin1(candidate);
+        }
+    }
+    return QStringLiteral("sans-serif");
 }
 
-QString deepFilterBarStyle()
+QString globalQss()
 {
-    return "background: #F9FAFB; border-bottom: 1px solid #E5E7EB; padding: 4px;";
+    return QStringLiteral(R"(
+        QWidget {
+            color: %txtPrimary;
+            background: transparent;
+            font-family: %font;
+            font-size: %bodypx;
+        }
+
+        QMainWindow, QDialog {
+            background-color: %surfaceBase;
+        }
+
+        QToolTip {
+            color: %txtPrimary;
+            background-color: %surfaceElevated;
+            border: 1px solid %strokeDefault;
+            border-radius: %radSmpx;
+            padding: 6px 10px;
+        }
+
+        QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+            background: %surfaceCard;
+            color: %txtPrimary;
+            border: 1px solid %strokeDefault;
+            border-radius: %radSmpx;
+            padding: 6px 10px;
+            selection-background-color: %accentGhost;
+            selection-color: %txtPrimary;
+        }
+        QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {
+            border-color: %strokeHover;
+        }
+        QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus,
+        QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+            border: 1px solid %accent;
+        }
+        QLineEdit:disabled, QComboBox:disabled {
+            color: %txtMuted;
+            background: %surfaceMuted;
+        }
+
+        QPushButton {
+            background: %surfaceCard;
+            color: %txtSecondary;
+            border: 1px solid %strokeDefault;
+            border-radius: %radSmpx;
+            padding: 6px 14px;
+            min-height: 28px;
+            font-weight: 600;
+        }
+        QPushButton:hover {
+            background: %surfaceSubtle;
+            border-color: %strokeHover;
+            color: %txtPrimary;
+        }
+        QPushButton:pressed {
+            background: %surfaceMuted;
+        }
+        QPushButton:disabled {
+            color: %txtMuted;
+            background: %surfaceMuted;
+            border-color: %strokeSubtle;
+        }
+        QPushButton:default, QPushButton[primary="true"] {
+            background: %accent;
+            color: #FFFFFF;
+            border-color: %accent;
+        }
+        QPushButton:default:hover, QPushButton[primary="true"]:hover {
+            background: %accentHover;
+            border-color: %accentHover;
+        }
+        QPushButton:default:pressed, QPushButton[primary="true"]:pressed {
+            background: %accentPressed;
+            border-color: %accentPressed;
+        }
+
+        QCheckBox, QRadioButton {
+            color: %txtSecondary;
+            spacing: 8px;
+        }
+        QCheckBox::indicator, QRadioButton::indicator {
+            width: 16px; height: 16px;
+        }
+
+        QGroupBox {
+            color: %txtPrimary;
+            background: %surfaceCard;
+            border: 1px solid %strokeDefault;
+            border-radius: %radMdpx;
+            margin-top: 12px;
+            padding: 12px;
+            font-weight: 600;
+        }
+        QGroupBox::title {
+            subcontrol-origin: margin;
+            left: 12px;
+            padding: 0 6px;
+        }
+
+        QMenu {
+            background: %surfaceElevated;
+            border: 1px solid %strokeDefault;
+            border-radius: %radSmpx;
+            padding: 4px;
+        }
+        QMenu::item {
+            padding: 6px 18px;
+            border-radius: %radXspx;
+        }
+        QMenu::item:selected {
+            background: %accentGhost;
+            color: %accent;
+        }
+
+        QMenuBar {
+            background: transparent;
+            color: %txtPrimary;
+        }
+        QMenuBar::item:selected {
+            background: %surfaceMuted;
+            border-radius: %radXspx;
+        }
+
+        QStatusBar {
+            background: transparent;
+            color: %txtTertiary;
+        }
+
+        QScrollBar:vertical {
+            background: transparent;
+            width: 10px;
+            margin: 4px 2px;
+        }
+        QScrollBar::handle:vertical {
+            background: %strokeHover;
+            border-radius: 4px;
+            min-height: 24px;
+        }
+        QScrollBar::handle:vertical:hover { background: %txtMuted; }
+        QScrollBar:horizontal {
+            background: transparent;
+            height: 10px;
+            margin: 2px 4px;
+        }
+        QScrollBar::handle:horizontal {
+            background: %strokeHover;
+            border-radius: 4px;
+            min-width: 24px;
+        }
+        QScrollBar::handle:horizontal:hover { background: %txtMuted; }
+        QScrollBar::add-line, QScrollBar::sub-line { background: transparent; border: none; }
+        QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+
+        QSplitter::handle { background: %strokeSubtle; }
+        QSplitter::handle:horizontal { width: 2px; }
+        QSplitter::handle:vertical { height: 2px; }
+
+        QHeaderView::section {
+            background: %surfaceSubtle;
+            color: %txtSecondary;
+            border: none;
+            border-bottom: 1px solid %strokeDefault;
+            padding: 8px 10px;
+            font-weight: 700;
+        }
+
+        QProgressBar {
+            background: %surfaceMuted;
+            border: none;
+            border-radius: %radXspx;
+            text-align: center;
+            color: %txtSecondary;
+            min-height: 8px;
+        }
+        QProgressBar::chunk {
+            background: %accent;
+            border-radius: %radXspx;
+        }
+    )")
+        .replace("%txtPrimary",   t::color::textPrimary)
+        .replace("%txtSecondary", t::color::textSecondary)
+        .replace("%txtTertiary",  t::color::textTertiary)
+        .replace("%txtMuted",     t::color::textMuted)
+        .replace("%surfaceBase",     t::color::surfaceBase)
+        .replace("%surfaceCard",     t::color::surfaceCard)
+        .replace("%surfaceElevated", t::color::surfaceElevated)
+        .replace("%surfaceMuted",    t::color::surfaceMuted)
+        .replace("%surfaceSubtle",   t::color::surfaceSubtle)
+        .replace("%strokeDefault", t::color::strokeDefault)
+        .replace("%strokeHover",   t::color::strokeHover)
+        .replace("%strokeSubtle",  t::color::strokeSubtle)
+        .replace("%accentGhost",   t::color::accentGhost)
+        .replace("%accentHover",   t::color::accentHover)
+        .replace("%accentPressed", t::color::accentPressed)
+        .replace("%accent",        t::color::accent)
+        .replace("%font", t::font::family)
+        .replace("%bodypx", QString::number(t::font::body) + "px")
+        .replace("%radXspx", QString::number(t::radius::xs) + "px")
+        .replace("%radSmpx", QString::number(t::radius::sm) + "px")
+        .replace("%radMdpx", QString::number(t::radius::md) + "px");
 }
 
-QString deepToggleButtonStyle()
+} // namespace
+
+void applyGlobal(QApplication* app)
 {
-    return "QPushButton { border: 1px solid #E5E7EB; padding: 6px 12px; border-radius: 6px; background: #FFFFFF; font-weight: 600; color: #4B5563; } "
-           "QPushButton:hover { background: #F9FAFB; border-color: #D1D5DB; color: #111827; } "
-           "QPushButton:checked { background: #EFF6FF; color: #2563EB; border-color: #BFDBFE; }";
+    if (!app) {
+        return;
+    }
+    // Critical: QSS only fully styles non-native styles. Fusion is required.
+    app->setStyle(QStyleFactory::create("Fusion"));
+
+    QFont base(pickFamily(), t::font::body);
+    base.setHintingPreference(QFont::PreferFullHinting);
+    app->setFont(base);
+
+    app->setStyleSheet(globalQss());
 }
 
-QString deepExportButtonStyle()
+void applyWindowChrome(QWidget* window, bool dark)
 {
-    return "background: #2563EB; color: white; border: none; padding: 8px 18px; border-radius: 6px; font-weight: bold;";
+    if (!window) {
+        return;
+    }
+    applyMicaBackdrop(window, dark);
 }
 
-QString deepProtocolTreeStyle()
+// ─── Component getters ───────────────────────────────────────────────────────
+
+QString cardStyle()
 {
-    return "QTreeWidget { background: #FFFFFF; border: 1.5px solid #E5E7EB; border-radius: 8px; font-family: 'Consolas', monospace; font-size: 12px; color: #1F2937; padding: 6px; } "
-           "QTreeWidget::item { padding: 6px; border-bottom: 1px solid #F3F4F6; } "
-           "QTreeWidget::item:selected { background-color: #EFF6FF; color: #1D4ED8; }";
+    return QStringLiteral(
+        "background-color: %1; border: 1px solid %2; border-radius: %3px;")
+        .arg(t::color::surfaceCard, t::color::strokeDefault)
+        .arg(t::radius::md);
 }
+
+QString elevatedCardStyle()
+{
+    return QStringLiteral(
+        "background-color: %1; border: 1px solid %2; border-radius: %3px;")
+        .arg(t::color::surfaceElevated, t::color::strokeHover)
+        .arg(t::radius::lg);
+}
+
+QString primaryButtonStyle()
+{
+    return QStringLiteral(
+        "QPushButton { background: %1; color: #FFFFFF; border: 1px solid %1;"
+        " border-radius: %4px; padding: 7px 16px; font-weight: 700; }"
+        " QPushButton:hover { background: %2; border-color: %2; }"
+        " QPushButton:pressed { background: %3; border-color: %3; }"
+        " QPushButton:disabled { background: %5; color: %6; border-color: %5; }")
+        .arg(t::color::accent, t::color::accentHover, t::color::accentPressed)
+        .arg(t::radius::sm)
+        .arg(t::color::surfaceMuted, t::color::textMuted);
+}
+
+QString secondaryButtonStyle()
+{
+    return QStringLiteral(
+        "QPushButton { background: %1; color: %2; border: 1px solid %3;"
+        " border-radius: %6px; padding: 7px 14px; font-weight: 600; }"
+        " QPushButton:hover { background: %4; border-color: %5; color: %2; }"
+        " QPushButton:pressed { background: %7; }")
+        .arg(t::color::surfaceCard, t::color::textPrimary, t::color::strokeDefault,
+             t::color::surfaceSubtle, t::color::strokeHover)
+        .arg(t::radius::sm)
+        .arg(t::color::surfaceMuted);
+}
+
+QString ghostButtonStyle()
+{
+    return QStringLiteral(
+        "QPushButton { background: transparent; color: %1; border: none;"
+        " border-radius: %3px; padding: 6px 12px; font-weight: 600; }"
+        " QPushButton:hover { background: %2; color: %4; }"
+        " QPushButton:pressed { background: %5; }")
+        .arg(t::color::textSecondary, t::color::surfaceSubtle)
+        .arg(t::radius::sm)
+        .arg(t::color::textPrimary, t::color::surfaceMuted);
+}
+
+QString destructiveButtonStyle()
+{
+    return QStringLiteral(
+        "QPushButton { background: %1; color: #FFFFFF; border: 1px solid %1;"
+        " border-radius: %3px; padding: 7px 16px; font-weight: 700; }"
+        " QPushButton:hover { background: %2; border-color: %2; }")
+        .arg(t::color::danger, "#DC2626")
+        .arg(t::radius::sm);
+}
+
+QString inputStyle()
+{
+    return QStringLiteral(
+        "QLineEdit, QComboBox { background: %1; color: %2; border: 1px solid %3;"
+        " border-radius: %6px; padding: 7px 11px; }"
+        " QLineEdit:hover, QComboBox:hover { border-color: %4; }"
+        " QLineEdit:focus, QComboBox:focus { border: 1px solid %5; }")
+        .arg(t::color::surfaceCard, t::color::textPrimary, t::color::strokeDefault,
+             t::color::strokeHover, t::color::accent)
+        .arg(t::radius::sm);
+}
+
+QString tabBarStyle()
+{
+    return QStringLiteral(
+        "QTabWidget::pane { border: none; background: transparent; top: -1px; }"
+        " QTabBar { qproperty-drawBase: 0; }"
+        " QTabBar::tab { background: transparent; padding: 9px 18px;"
+        " color: %1; font-weight: 600; border: none;"
+        " border-bottom: 2px solid transparent; margin-right: 4px; }"
+        " QTabBar::tab:hover { color: %2; }"
+        " QTabBar::tab:selected { color: %3; font-weight: 700;"
+        " border-bottom: 2px solid %3; }")
+        .arg(t::color::textTertiary, t::color::textPrimary, t::color::accent);
+}
+
+QString tableStyle()
+{
+    return QStringLiteral(
+        "QTableWidget, QTableView { background-color: %1; border: 1px solid %2;"
+        " border-radius: %6px; gridline-color: transparent;"
+        " selection-background-color: %3; selection-color: %4; }"
+        " QTableWidget::item, QTableView::item { padding: 8px;"
+        " border-bottom: 1px solid %5; }"
+        " QTableWidget::item:selected, QTableView::item:selected {"
+        " background-color: %3; color: %4; }"
+        " QHeaderView::section { background-color: %7; border: none;"
+        " border-bottom: 1px solid %2; padding: 9px 10px; font-weight: 700;"
+        " color: %8; }")
+        .arg(t::color::surfaceCard, t::color::strokeDefault,
+             t::color::accentGhost, t::color::accentHover, t::color::strokeSubtle)
+        .arg(t::radius::md)
+        .arg(t::color::surfaceSubtle, t::color::textSecondary);
+}
+
+QString treeStyle()
+{
+    return QStringLiteral(
+        "QTreeWidget, QTreeView { background: %1; border: 1px solid %2;"
+        " border-radius: %5px; padding: 6px; color: %3;"
+        " font-family: %4; font-size: 12px;"
+        " selection-background-color: %6; selection-color: %7; }"
+        " QTreeWidget::item, QTreeView::item { padding: 5px;"
+        " border-bottom: 1px solid %8; }"
+        " QTreeWidget::item:selected, QTreeView::item:selected {"
+        " background-color: %6; color: %7; }"
+        " QTreeWidget::item:hover, QTreeView::item:hover {"
+        " background-color: %9; }")
+        .arg(t::color::surfaceCard, t::color::strokeDefault,
+             t::color::textPrimary, t::font::monoFamily)
+        .arg(t::radius::md)
+        .arg(t::color::accentGhost, t::color::accentHover,
+             t::color::strokeSubtle, t::color::surfaceSubtle);
+}
+
+QString toolbarStyle()
+{
+    return QStringLiteral(
+        "background: %1; border-bottom: 1px solid %2; padding: 6px;")
+        .arg(t::color::surfaceSubtle, t::color::strokeDefault);
+}
+
+QString filterBarStyle()
+{
+    return toolbarStyle();
+}
+
+QString toggleButtonStyle()
+{
+    return QStringLiteral(
+        "QPushButton { border: 1px solid %1; padding: 6px 12px;"
+        " border-radius: %5px; background: %2; font-weight: 600; color: %3; }"
+        " QPushButton:hover { background: %4; border-color: %6; color: %7; }"
+        " QPushButton:checked { background: %8; color: %9;"
+        " border-color: %10; }")
+        .arg(t::color::strokeDefault, t::color::surfaceCard,
+             t::color::textSecondary, t::color::surfaceSubtle)
+        .arg(t::radius::sm)
+        .arg(t::color::strokeHover, t::color::textPrimary,
+             t::color::accentGhost, t::color::accent,
+             t::color::accentGhostBorder);
+}
+
+QString statusPillStyle(const QString& tone)
+{
+    const char* bg = t::color::accentGhost;
+    const char* fg = t::color::accentHover;
+    const char* border = t::color::accentGhostBorder;
+    if (tone == "success") {
+        bg = t::color::successGhost; fg = t::color::success; border = t::color::success;
+    } else if (tone == "warning") {
+        bg = t::color::warningGhost; fg = t::color::warning; border = t::color::warning;
+    } else if (tone == "danger") {
+        bg = t::color::dangerGhost; fg = t::color::danger; border = t::color::danger;
+    } else if (tone == "muted") {
+        bg = t::color::neutralGhost; fg = t::color::textSecondary; border = t::color::strokeDefault;
+    }
+    return QStringLiteral(
+        "background-color: %1; color: %2; border: 1px solid %3;"
+        " border-radius: %4px; padding: 4px 12px; font-weight: 700;")
+        .arg(bg, fg, border)
+        .arg(t::radius::pill);
+}
+
+QString scrollBarStyle()
+{
+    return QStringLiteral(
+        "QScrollBar:vertical { background: transparent; width: 10px; margin: 4px 2px; }"
+        " QScrollBar::handle:vertical { background: %1; border-radius: 4px; min-height: 24px; }"
+        " QScrollBar::handle:vertical:hover { background: %2; }"
+        " QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px 4px; }"
+        " QScrollBar::handle:horizontal { background: %1; border-radius: 4px; min-width: 24px; }"
+        " QScrollBar::handle:horizontal:hover { background: %2; }"
+        " QScrollBar::add-line, QScrollBar::sub-line { background: transparent; border: none; }"
+        " QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }")
+        .arg(t::color::strokeHover, t::color::textMuted);
+}
+
+// ─── Inline label helpers ────────────────────────────────────────────────────
 
 QString metricLabelStyle(const QString& colorHex)
 {
-    return QString("font-weight: bold; color: %1; font-size: 14px;").arg(colorHex);
+    return QStringLiteral("font-weight: 700; color: %1; font-size: %2px;")
+        .arg(colorHex)
+        .arg(t::font::subtitle);
 }
 
 QString refreshLabelIdleStyle()
 {
-    return "font-weight: bold; color: #9CA3AF;";
+    return QStringLiteral("font-weight: 700; color: %1;").arg(t::color::textMuted);
 }
 
 QString refreshLabelWarningStyle()
 {
-    return "color: #EF4444; font-weight: bold;";
+    return QStringLiteral("font-weight: 700; color: %1;").arg(t::color::danger);
 }
 
 QString refreshLabelActiveStyle()
 {
-    return "color: #3B82F6; font-weight: bold;";
+    return QStringLiteral("font-weight: 700; color: %1;").arg(t::color::info);
 }
 
 QString environmentOkStyle()
 {
-    return "color: #10B981; font-weight: 700;";
+    return QStringLiteral("color: %1; font-weight: 700;").arg(t::color::success);
 }
 
 QString environmentBadStyle()
 {
-    return "color: #EF4444; font-weight: 700;";
+    return QStringLiteral("color: %1; font-weight: 700;").arg(t::color::danger);
 }
 
-void applyMetricLabelStyle(QLabel* label, const QString& colorHex, const QString& extra)
+void applyMetricLabelStyle(QLabel* label, const QString& colorHex,
+                           const QString& extra)
 {
     if (!label) {
         return;
     }
-
     QString style = metricLabelStyle(colorHex);
     if (!extra.isEmpty()) {
         style += " " + extra;
@@ -76,176 +499,109 @@ void applyMetricLabelStyle(QLabel* label, const QString& colorHex, const QString
     label->setStyleSheet(style);
 }
 
-QString modernTabWidgetStyle()
-{
-    return "QTabWidget::pane { border: none; background: transparent; } "
-           "QTabBar::tab { background: transparent; padding: 8px 20px; color: #6B7280; font-weight: 600; border-bottom: 2.5px solid transparent; } "
-           "QTabBar::tab:selected { color: #2563EB; font-weight: 700; border-bottom: 2.5px solid #2563EB; } "
-           "QTabBar::tab:hover { color: #374151; }";
-}
+// ─── Legacy aliases ──────────────────────────────────────────────────────────
 
-QString modernTableStyle()
+QString deepToolbarStyle()       { return toolbarStyle(); }
+QString deepFilterBarStyle()     { return filterBarStyle(); }
+QString deepToggleButtonStyle()  { return toggleButtonStyle(); }
+QString deepExportButtonStyle()
 {
-    return "QTableWidget { background-color: #FFFFFF; border: 1.5px solid #E5E7EB; border-radius: 8px; gridline-color: transparent; } "
-           "QHeaderView::section { background-color: #F9FAFB; border: none; border-bottom: 1px solid #E5E7EB; padding: 10px; font-weight: 700; color: #4B5563; } "
-           "QTableWidget::item { padding: 8px; border-bottom: 1px solid #F3F4F6; } "
-           "QTableWidget::item:selected { background-color: #EFF6FF; color: #1D4ED8; }";
+    return QStringLiteral(
+        "background: %1; color: white; border: none; padding: 8px 18px;"
+        " border-radius: %2px; font-weight: 700;")
+        .arg(t::color::accent)
+        .arg(t::radius::sm);
 }
-
-QString modernCardStyle()
-{
-    return "background-color: #FFFFFF; border: 1.5px solid #E5E7EB; border-radius: 12px;";
-}
-
-QString metricPillStyle()
-{
-    return "background-color: #F3F4F6; border: none; border-radius: 14px;";
-}
+QString deepProtocolTreeStyle()  { return treeStyle(); }
+QString modernTabWidgetStyle()   { return tabBarStyle(); }
+QString modernTableStyle()       { return tableStyle(); }
+QString modernCardStyle()        { return cardStyle(); }
+QString metricPillStyle()        { return statusPillStyle("info"); }
 
 QString aiAnalysisPageStyle()
 {
-    return R"(
+    return QStringLiteral(R"(
         QWidget#aiAnalysisRoot {
             background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #F8FAFC, stop:1 #EEF2F7);
+                                        stop:0 %surfaceSubtle, stop:1 %surfaceBase);
         }
-
         QFrame#aiHeroCard,
         QFrame#aiSidebarCard,
         QFrame#aiResultPanel,
         QFrame#aiInputBar {
-            background: #FFFFFF;
-            border: 1px solid #E2E8F0;
-            border-radius: 16px;
+            background: %surfaceCard;
+            border: 1px solid %strokeDefault;
+            border-radius: %radLgpx;
         }
-
-        QFrame#aiHeroCard {
-            border-color: #DCE7F2;
-        }
-
         QLabel#aiTitle {
-            color: #0F172A;
-            font-size: 24px;
+            color: %txtPrimary;
+            font-size: %heropx;
             font-weight: 800;
             letter-spacing: 0.2px;
         }
-
-        QLabel#aiSubtitle {
-            color: #64748B;
-            font-size: 13px;
-        }
-
+        QLabel#aiSubtitle { color: %txtTertiary; font-size: %bodypx; }
         QLabel#AiStatus {
-            background: #EFF6FF;
-            color: #1D4ED8;
-            border: 1px solid #BFDBFE;
-            border-radius: 14px;
+            background: %accentGhost;
+            color: %accentHover;
+            border: 1px solid %accentGhostBorder;
+            border-radius: %radPillpx;
             padding: 5px 12px;
             font-size: 12px;
             font-weight: 700;
         }
-
-        QLabel#aiCardTitle {
-            color: #0F172A;
-            font-size: 14px;
-            font-weight: 800;
-        }
-
-        QLabel#aiCardHint {
-            color: #64748B;
-            font-size: 12px;
-        }
-
+        QLabel#aiCardTitle { color: %txtPrimary; font-size: %subtitlepx; font-weight: 800; }
+        QLabel#aiCardHint  { color: %txtTertiary; font-size: 12px; }
         QLabel#aiSectionKicker {
-            color: #2563EB;
-            font-size: 11px;
-            font-weight: 800;
-            letter-spacing: 1px;
-            text-transform: uppercase;
+            color: %accent; font-size: 11px; font-weight: 800;
+            letter-spacing: 1px; text-transform: uppercase;
         }
-
-        QLabel#aiFieldLabel {
-            color: #475569;
-            font-size: 12px;
-            font-weight: 700;
+        QLabel#aiFieldLabel { color: %txtSecondary; font-size: 12px; font-weight: 700; }
+        QTextEdit#ChatInput, QTextBrowser#AiChatHistory, QTextEdit#AiEvidence {
+            background: %surfaceCard; color: %txtPrimary; border: none;
         }
-
-        QTextEdit#ChatInput,
-        QTextBrowser#AiChatHistory,
         QTextEdit#AiEvidence {
-            background: #FFFFFF;
-            color: #0F172A;
-            border: none;
-        }
-
-        QTextEdit#AiEvidence {
-            background: #F8FAFC;
-            border: 1px solid #E2E8F0;
-            border-radius: 12px;
-            color: #334155;
-            font-family: Consolas, "Fira Code", monospace;
+            background: %surfaceSubtle;
+            border: 1px solid %strokeDefault;
+            border-radius: %radMdpx;
+            color: %txtSecondary;
+            font-family: %monoFont;
             font-size: 12px;
         }
-
-        QFrame#aiInputBar {
-            border-color: #D9E2EC;
-            padding: 2px;
+        QFrame#aiInputBar { border-color: %strokeHover; padding: 2px; }
+        QPushButton#aiPrimaryButton, QPushButton#aiSendButton {
+            background: %accent; color: #FFFFFF; border: 1px solid %accent;
+            border-radius: %radSmpx; padding: 7px 14px; font-weight: 700;
         }
-
-        QLineEdit,
-        QComboBox {
-            background: #FFFFFF;
-            color: #0F172A;
-            border: 1px solid #CBD5E1;
-            border-radius: 10px;
-            padding: 7px 11px;
-            selection-background-color: #DBEAFE;
-            selection-color: #0F172A;
+        QPushButton#aiPrimaryButton:hover, QPushButton#aiSendButton:hover {
+            background: %accentHover; border-color: %accentHover;
         }
-
-        QLineEdit:focus,
-        QComboBox:focus {
-            border: 1px solid #2563EB;
-        }
-
-        QPushButton {
-            background: #FFFFFF;
-            color: #334155;
-            border: 1px solid #CBD5E1;
-            border-radius: 10px;
-            padding: 7px 14px;
-            min-height: 34px;
-            font-weight: 600;
-        }
-
-        QPushButton:hover {
-            background: #F8FAFC;
-            border-color: #94A3B8;
-            color: #0F172A;
-        }
-
-        QPushButton#aiPrimaryButton,
-        QPushButton#aiSendButton {
-            background: #2563EB;
-            color: #FFFFFF;
-            border: 1px solid #2563EB;
-            font-weight: 700;
-        }
-
-        QPushButton#aiPrimaryButton:hover,
-        QPushButton#aiSendButton:hover {
-            background: #1D4ED8;
-            border-color: #1D4ED8;
-        }
-
         QPushButton#aiGhostButton {
-            background: #F8FAFC;
+            background: %surfaceSubtle; border: 1px solid %strokeDefault;
+            border-radius: %radSmpx; padding: 7px 14px; color: %txtSecondary;
         }
-
-        QPushButton#aiGhostButton:hover {
-            background: #EEF2F7;
-        }
-    )";
+        QPushButton#aiGhostButton:hover { background: %surfaceMuted; color: %txtPrimary; }
+    )")
+        .replace("%surfaceBase",   t::color::surfaceBase)
+        .replace("%surfaceCard",   t::color::surfaceCard)
+        .replace("%surfaceSubtle", t::color::surfaceSubtle)
+        .replace("%surfaceMuted",  t::color::surfaceMuted)
+        .replace("%strokeDefault", t::color::strokeDefault)
+        .replace("%strokeHover",   t::color::strokeHover)
+        .replace("%accentGhostBorder", t::color::accentGhostBorder)
+        .replace("%accentGhost",   t::color::accentGhost)
+        .replace("%accentHover",   t::color::accentHover)
+        .replace("%accent",        t::color::accent)
+        .replace("%txtPrimary",   t::color::textPrimary)
+        .replace("%txtSecondary", t::color::textSecondary)
+        .replace("%txtTertiary",  t::color::textTertiary)
+        .replace("%monoFont", t::font::monoFamily)
+        .replace("%heropx",     QString::number(t::font::hero) + "px")
+        .replace("%subtitlepx", QString::number(t::font::subtitle) + "px")
+        .replace("%bodypx",     QString::number(t::font::body) + "px")
+        .replace("%radSmpx",   QString::number(t::radius::sm) + "px")
+        .replace("%radMdpx",   QString::number(t::radius::md) + "px")
+        .replace("%radLgpx",   QString::number(t::radius::lg) + "px")
+        .replace("%radPillpx", QString::number(t::radius::pill) + "px");
 }
 
 } // namespace nccs::theme

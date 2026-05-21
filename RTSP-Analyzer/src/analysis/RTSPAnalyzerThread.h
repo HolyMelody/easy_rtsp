@@ -99,7 +99,7 @@ signals:
     // [NEW] RTP Port Discovered (Phase 4.1)
     void rtpPortDiscovered(int port);
 
-    // [NEW] Shadow Packet Received (Phase 4.1 Fallback)
+    // Shadow Packet Received (with RTP diagnostics)
     void shadowPacketReceived(const nccs::PacketSummary& packet);
 
 protected:

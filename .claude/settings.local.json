@@ -4,7 +4,17 @@
       "Bash(cd /d \"D:\\\\WJH\\\\Learn\\\\EasyPlayer\\\\EasyPlayer-RTSP-Win\")",
       "Bash(cmake --build build --config Debug)",
       "Bash(cd D:\\\\\\\\WJH\\\\\\\\Learn\\\\\\\\EasyPlayer\\\\\\\\EasyPlayer-RTSP-Win)",
-      "Bash(cmake --build \"D:\\\\WJH\\\\Learn\\\\EasyPlayer\\\\EasyPlayer-RTSP-Win\\\\build\" --config Debug)"
+      "Bash(cmake --build \"D:\\\\WJH\\\\Learn\\\\EasyPlayer\\\\EasyPlayer-RTSP-Win\\\\build\" --config Debug)",
+      "WebSearch",
+      "Bash(cmake --build build --config Debug --clean-first)",
+      "Bash(cmake --build . --config Release --target rtsp_analyzer_core)",
+      "Bash(git add *)",
+      "Bash(git diff *)",
+      "Read(//tmp/**)",
+      "Bash(cmake --version)",
+      "Bash(cmake -B build -G \"Visual Studio 17 2022\")",
+      "Bash(cmake --build . --config Release)",
+      "Bash(powershell -NoProfile -ExecutionPolicy Bypass scripts/sync_architecture.ps1)"
     ]
   }
 }

@@ -445,14 +445,8 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
 
         m_rtpStats.totalBytes += qMax(size / 20, 1000);
 
-        // --- Shadow Signal Upgrade: Build & emit enhanced PacketSummary ---
+        // --- Emit RTP packet diagnostics (real endpoints filled in by UI layer) ---
         {
-            // FU-A bits: FFmpeg delivers assembled frames, so every frame is complete
-            bool fuStartBit = true;
-            bool fuEndBit = true;
-            bool frameComplete = true;
-
-            // NALU type as raw H.264 value
             uint8_t rawNaluType = 0;
             if (nalu.type == NALUType::IDR) rawNaluType = 5;
             else if (nalu.type == NALUType::SPS) rawNaluType = 7;
@@ -460,124 +454,55 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
             else if (nalu.type == NALUType::Slice || nalu.type == NALUType::P_Slice || nalu.type == NALUType::B_Slice) rawNaluType = 1;
             else if (nalu.type == NALUType::SEI) rawNaluType = 6;
 
-            // Health Status Evaluation (Qualitative Analysis)
-            // IDR frame truncation/loss -> CRITICAL (蹇呯劧鑺卞睆)
-            // P frame truncation/loss -> DAMAGED (鍙兘鑺卞睆)
             PacketSummary::Health health = PacketSummary::HEALTHY;
-
             if (!nalu.complianceValid) {
-                if (nalu.type == NALUType::IDR || isKeyFrame) {
-                    health = PacketSummary::CRITICAL;
-                } else {
-                    health = PacketSummary::DAMAGED;
-                }
+                health = (nalu.type == NALUType::IDR || isKeyFrame) ? PacketSummary::CRITICAL : PacketSummary::DAMAGED;
             }
-
-            // Seq gap affects health (from RTP seq if available)
             if (seqGapDetected) {
-                if (isKeyFrame || nalu.type == NALUType::IDR) {
-                    health = PacketSummary::CRITICAL; // IDR + 涓㈠寘 = 蹇呯劧鑺卞睆
-                } else if (health == PacketSummary::HEALTHY) {
-                    health = PacketSummary::DAMAGED;  // P甯?+ 涓㈠寘 = 鍙兘鑺卞睆
-                }
+                health = (isKeyFrame || nalu.type == NALUType::IDR) ? PacketSummary::CRITICAL : (health == PacketSummary::HEALTHY ? PacketSummary::DAMAGED : health);
             }
-
-            // 鍒拌揪闂撮殧寮傚父鎺ㄦ柇涓㈠寘 (FFmpeg 鏃?RTP seq 鏃剁殑鏍稿績璇婃柇鎵嬫)
             if (arrivalAnomalyDetected) {
-                if (isKeyFrame || nalu.type == NALUType::IDR) {
-                    health = PacketSummary::CRITICAL;
-                } else if (health == PacketSummary::HEALTHY) {
-                    health = PacketSummary::DAMAGED;
-                }
+                health = (isKeyFrame || nalu.type == NALUType::IDR) ? PacketSummary::CRITICAL : (health == PacketSummary::HEALTHY ? PacketSummary::DAMAGED : health);
             }
 
-            // FFmpeg 瑙ｇ爜閿欒妫€娴?(鑺卞睆鏍稿績璇婃柇)
-            // FFmpeg 瑙ｇ爜鎹熷潖甯ф椂浼氳緭鍑?error/warning 鏃ュ織
-            bool ffmpegError = m_ffmpegDecodeError.exchange(false);
-            if (ffmpegError) {
-                if (isKeyFrame || nalu.type == NALUType::IDR) {
-                    health = PacketSummary::CRITICAL;
-                } else if (health == PacketSummary::HEALTHY) {
-                    health = PacketSummary::DAMAGED;
-                }
-            }
-
-            // Probe/TShark 绱Н涓㈠寘缁熻涔熷奖鍝嶈瘖鏂?
             uint16_t probeLossDelta = 0;
             if (m_rtpStats.lostPackets > m_lastLostPackets) {
                 probeLossDelta = static_cast<uint16_t>(m_rtpStats.lostPackets - m_lastLostPackets);
-                if (isKeyFrame || nalu.type == NALUType::IDR) {
-                    health = PacketSummary::CRITICAL;
-                } else if (health == PacketSummary::HEALTHY) {
-                    health = PacketSummary::DAMAGED;
-                }
+                health = (isKeyFrame || nalu.type == NALUType::IDR) ? PacketSummary::CRITICAL : (health == PacketSummary::HEALTHY ? PacketSummary::DAMAGED : health);
             }
             m_lastLostPackets = m_rtpStats.lostPackets;
 
-            // Shadow Signal diagnostic logging (first 20 frames)
-            static int s_healthLogCount = 0;
-            if (++s_healthLogCount <= 20) {
-                qDebug() << "[ShadowSignal] frame#" << frameNo
-                         << "type=" << nalu.typeName << "keyFrame=" << isKeyFrame
-                         << "complianceValid=" << nalu.complianceValid
-                         << "seqGap=" << seqGapDetected << "arrivalAnomaly=" << arrivalAnomalyDetected
-                         << "ffmpegErr=" << ffmpegError << "probeLoss=" << probeLossDelta
-                         << "=> health=" << health;
-            }
+            nccs::PacketSummary pkt;
+            pkt.timestamp = static_cast<double>(now - m_sessionStartTimeMs) / 1000.0;
+            pkt.protocol = "RTP";
+            pkt.srcIp = "";  // Will be filled by UI from real RTP endpoint
+            pkt.dstIp = "";  // Will be filled by UI from real RTP endpoint
+            pkt.length = static_cast<uint32_t>(size);
+            pkt.rtpSeq = rtpSeq;
+            pkt.videoFrameNo = frameNo;
+            pkt.hasSeqGap = seqGapDetected || (probeLossDelta > 0) || arrivalAnomalyDetected;
+            pkt.lossCount = qMax(seqGapLoss, probeLossDelta);
+            pkt.isKeyframe = isKeyFrame;
+            pkt.naluType = rawNaluType;
+            pkt.fuStart = true;
+            pkt.fuEnd = true;
+            pkt.isComplete = true;
+            pkt.healthStatus = health;
+            pkt.truthSource = PacketSummary::SHADOW;
 
-            // Build and emit enhanced PacketSummary
-            nccs::PacketSummary shadowPkt;
-            shadowPkt.timestamp = static_cast<double>(now - m_sessionStartTimeMs) / 1000.0;
-            shadowPkt.protocol = "RTP";
-            shadowPkt.srcIp = "127.0.0.1";
-            shadowPkt.dstIp = "127.0.0.1";
-            shadowPkt.length = static_cast<uint32_t>(size);
-            shadowPkt.rtpSeq = rtpSeq;
-            shadowPkt.videoFrameNo = frameNo;
-            shadowPkt.hasSeqGap = seqGapDetected || (probeLossDelta > 0) || arrivalAnomalyDetected;
-            shadowPkt.lossCount = qMax(seqGapLoss, probeLossDelta);
-            shadowPkt.isKeyframe = isKeyFrame;
-            shadowPkt.naluType = rawNaluType;
-            shadowPkt.fuStart = fuStartBit;
-            shadowPkt.fuEnd = fuEndBit;
-            shadowPkt.isComplete = frameComplete;
-            shadowPkt.healthStatus = health;
-            shadowPkt.truthSource = PacketSummary::SHADOW;
-
-            // Build info string with diagnostic summary
             if (health == PacketSummary::CRITICAL) {
-                shadowPkt.info = QString("IDR DAMAGED seq=%1").arg(rtpSeq);
+                pkt.info = QString("IDR DAMAGED seq=%1").arg(rtpSeq);
+                pkt.status = 1;
             } else if (health == PacketSummary::DAMAGED) {
-                shadowPkt.info = QString("P DAMAGED seq=%1").arg(rtpSeq);
+                pkt.info = QString("P DAMAGED seq=%1").arg(rtpSeq);
+                pkt.status = 2;
             } else {
-                shadowPkt.info = QString("%1 seq=%2 ok")
-                    .arg(isKeyFrame ? "IDR" : "P")
-                    .arg(rtpSeq);
-            }
-            if (!hasRtpSeq) {
-                shadowPkt.info = QString("%1 (no seq)").arg(isKeyFrame ? "IDR" : "P");
+                pkt.info = QString("%1 seq=%2 ok").arg(isKeyFrame ? "IDR" : "P").arg(rtpSeq);
             }
 
-            // Map health to legacy status field for backward compatibility
-            if (health == PacketSummary::CRITICAL) {
-                shadowPkt.status = 1; // Loss
-            } else if (health == PacketSummary::DAMAGED) {
-                shadowPkt.status = 2; // Disorder
-            }
-
-            static int shadowLogCount = 0;
-            if (++shadowLogCount <= 5 || health != PacketSummary::HEALTHY) {
-                qDebug() << "[ShadowSignal] emit shadowPacketReceived:"
-                         << "frameNo=" << frameNo
-                         << "isKey=" << isKeyFrame
-                         << "naluType=" << rawNaluType
-                         << "health=" << (health == PacketSummary::HEALTHY ? "HEALTHY" :
-                                         health == PacketSummary::DAMAGED ? "DAMAGED" : "CRITICAL")
-                         << "rtpSeq=" << rtpSeq;
-            }
-
-            emit shadowPacketReceived(shadowPkt);
+            emit shadowPacketReceived(pkt);
         }
+
     }
 }
 
