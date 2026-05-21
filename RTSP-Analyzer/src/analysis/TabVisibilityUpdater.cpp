@@ -14,25 +14,61 @@ void updateTabVisibility(QTabWidget* tabs, const QVector<SimpleTabInfo>& infos)
         return lhs.priority < rhs.priority;
     });
 
-    while (tabs->count() > 0) {
-        QWidget* page = tabs->widget(0);
-        tabs->removeTab(0);
-        if (page) {
-            page->hide();
-        }
-    }
-
+    QWidget* currentWidget = tabs->currentWidget();
+    QVector<QWidget*> targetOrder;
+    targetOrder.reserve(orderedInfos.size());
     for (const auto& info : orderedInfos) {
         if (!info.widget) {
             continue;
         }
-        bool shouldBeVisible = info.isStatic || info.controllerChecked;
-        if (shouldBeVisible) {
-            tabs->addTab(info.widget, info.name);
-            info.widget->show();
-        } else {
-            info.widget->hide();
+        if (info.isStatic || info.controllerChecked) {
+            targetOrder.append(info.widget);
         }
+    }
+
+    for (int i = tabs->count() - 1; i >= 0; --i) {
+        QWidget* page = tabs->widget(i);
+        if (!targetOrder.contains(page)) {
+            tabs->removeTab(i);
+            if (page) {
+                page->hide();
+            }
+        }
+    }
+
+    for (int targetIndex = 0; targetIndex < targetOrder.size(); ++targetIndex) {
+        QWidget* widget = targetOrder.at(targetIndex);
+        const int currentIndex = tabs->indexOf(widget);
+        QString title;
+        for (const auto& info : orderedInfos) {
+            if (info.widget == widget) {
+                title = info.name;
+                break;
+            }
+        }
+
+        if (currentIndex < 0) {
+            tabs->insertTab(targetIndex, widget, title);
+        } else {
+            if (currentIndex != targetIndex) {
+                tabs->removeTab(currentIndex);
+                tabs->insertTab(targetIndex, widget, title);
+            } else {
+                tabs->setTabText(currentIndex, title);
+            }
+        }
+        widget->show();
+    }
+
+    if (currentWidget) {
+        const int index = tabs->indexOf(currentWidget);
+        if (index >= 0) {
+            tabs->setCurrentIndex(index);
+        } else if (tabs->count() > 0) {
+            tabs->setCurrentIndex(0);
+        }
+    } else if (tabs->count() > 0) {
+        tabs->setCurrentIndex(0);
     }
 
     tabs->blockSignals(false);

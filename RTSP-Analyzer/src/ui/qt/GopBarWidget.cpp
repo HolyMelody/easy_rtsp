@@ -225,45 +225,124 @@ void GopBarWidget::rebuildFrameCache()
 {
     QElapsedTimer timer;
     timer.start();
-    m_frameTotalBytes = 0;
-    m_frameDisplayWidths.clear();
-    m_frameHealthCache.clear();
-    m_frameLossCache.clear();
-    m_frameDisplayWidths.reserve(m_history.size());
-    m_frameHealthCache.reserve(m_history.size());
-    m_frameLossCache.reserve(m_history.size());
+
     RTSPAnalysisPage* page = resolvePage(this);
     PacketIndexManager* packetManager = page ? page->packetManager() : nullptr;
-    for (const auto& nalu : m_history) {
-        const qint64 widthSeed = qMax(1, nalu.size);
-        m_frameTotalBytes += widthSeed;
-        m_frameDisplayWidths.append(widthSeed);
-        PacketSummary::Health frameHealth = PacketSummary::HEALTHY;
-        int frameLoss = 0;
-        if (packetManager && nalu.videoFrameNo > 0) {
-            frameHealth = packetManager->getFrameHealthStatus(nalu.videoFrameNo);
-            frameLoss = static_cast<int>(packetManager->getFrameLossCount(nalu.videoFrameNo));
-            const QVector<int> legacyHealth = packetManager->getFrameHealthMap(nalu.videoFrameNo);
-            int probeLoss = 0;
-            for (int status : legacyHealth) {
-                probeLoss += (status == 1);
+
+    // 增量更新：只处理新增的帧
+    const int oldCacheSize = m_frameDisplayWidths.size();
+    const int newHistorySize = m_history.size();
+
+    if (oldCacheSize == 0) {
+        // 首次构建
+        m_frameTotalBytes = 0;
+        m_frameDisplayWidths.clear();
+        m_frameHealthCache.clear();
+        m_frameLossCache.clear();
+        m_frameDisplayWidths.reserve(newHistorySize);
+        m_frameHealthCache.reserve(newHistorySize);
+        m_frameLossCache.reserve(newHistorySize);
+
+        for (const auto& nalu : m_history) {
+            const qint64 widthSeed = qMax(1, nalu.size);
+            m_frameTotalBytes += widthSeed;
+            m_frameDisplayWidths.append(widthSeed);
+
+            PacketSummary::Health frameHealth = PacketSummary::HEALTHY;
+            int frameLoss = 0;
+            if (packetManager && nalu.videoFrameNo > 0) {
+                frameHealth = packetManager->getFrameHealthStatus(nalu.videoFrameNo);
+                frameLoss = static_cast<int>(packetManager->getFrameLossCount(nalu.videoFrameNo));
+                const QVector<int> legacyHealth = packetManager->getFrameHealthMap(nalu.videoFrameNo);
+                int probeLoss = 0;
+                for (int status : legacyHealth) {
+                    probeLoss += (status == 1);
+                }
+                if (probeLoss > 0 && frameHealth == PacketSummary::HEALTHY) {
+                    frameHealth = (nalu.type == NALUType::IDR)
+                        ? PacketSummary::CRITICAL
+                        : PacketSummary::DAMAGED;
+                }
+                frameLoss = qMax(frameLoss, probeLoss);
             }
-            if (probeLoss > 0 && frameHealth == PacketSummary::HEALTHY) {
-                frameHealth = (nalu.type == NALUType::IDR)
-                    ? PacketSummary::CRITICAL
-                    : PacketSummary::DAMAGED;
-            }
-            frameLoss = qMax(frameLoss, probeLoss);
+            m_frameHealthCache.append(frameHealth);
+            m_frameLossCache.append(frameLoss);
         }
-        m_frameHealthCache.append(frameHealth);
-        m_frameLossCache.append(frameLoss);
+    } else if (newHistorySize > oldCacheSize) {
+        // 增量追加新帧
+        for (int i = oldCacheSize; i < newHistorySize; ++i) {
+            const auto& nalu = m_history.at(i);
+            const qint64 widthSeed = qMax(1, nalu.size);
+            m_frameTotalBytes += widthSeed;
+            m_frameDisplayWidths.append(widthSeed);
+
+            PacketSummary::Health frameHealth = PacketSummary::HEALTHY;
+            int frameLoss = 0;
+            if (packetManager && nalu.videoFrameNo > 0) {
+                frameHealth = packetManager->getFrameHealthStatus(nalu.videoFrameNo);
+                frameLoss = static_cast<int>(packetManager->getFrameLossCount(nalu.videoFrameNo));
+                const QVector<int> legacyHealth = packetManager->getFrameHealthMap(nalu.videoFrameNo);
+                int probeLoss = 0;
+                for (int status : legacyHealth) {
+                    probeLoss += (status == 1);
+                }
+                if (probeLoss > 0 && frameHealth == PacketSummary::HEALTHY) {
+                    frameHealth = (nalu.type == NALUType::IDR)
+                        ? PacketSummary::CRITICAL
+                        : PacketSummary::DAMAGED;
+                }
+                frameLoss = qMax(frameLoss, probeLoss);
+            }
+            m_frameHealthCache.append(frameHealth);
+            m_frameLossCache.append(frameLoss);
+        }
+    } else if (newHistorySize < oldCacheSize) {
+        // 历史被清空或缩小，重建
+        m_frameTotalBytes = 0;
+        m_frameDisplayWidths.clear();
+        m_frameHealthCache.clear();
+        m_frameLossCache.clear();
+        m_frameDisplayWidths.reserve(newHistorySize);
+        m_frameHealthCache.reserve(newHistorySize);
+        m_frameLossCache.reserve(newHistorySize);
+
+        for (const auto& nalu : m_history) {
+            const qint64 widthSeed = qMax(1, nalu.size);
+            m_frameTotalBytes += widthSeed;
+            m_frameDisplayWidths.append(widthSeed);
+
+            PacketSummary::Health frameHealth = PacketSummary::HEALTHY;
+            int frameLoss = 0;
+            if (packetManager && nalu.videoFrameNo > 0) {
+                frameHealth = packetManager->getFrameHealthStatus(nalu.videoFrameNo);
+                frameLoss = static_cast<int>(packetManager->getFrameLossCount(nalu.videoFrameNo));
+                const QVector<int> legacyHealth = packetManager->getFrameHealthMap(nalu.videoFrameNo);
+                int probeLoss = 0;
+                for (int status : legacyHealth) {
+                    probeLoss += (status == 1);
+                }
+                if (probeLoss > 0 && frameHealth == PacketSummary::HEALTHY) {
+                    frameHealth = (nalu.type == NALUType::IDR)
+                        ? PacketSummary::CRITICAL
+                        : PacketSummary::DAMAGED;
+                }
+                frameLoss = qMax(frameLoss, probeLoss);
+            }
+            m_frameHealthCache.append(frameHealth);
+            m_frameLossCache.append(frameLoss);
+        }
     }
+
+    m_lastCachedFrameCount = newHistorySize;
+
     static quint64 s_frameCacheCount = 0;
     ++s_frameCacheCount;
     if (shouldLogHotPath(s_frameCacheCount)) {
         qDebug() << "[GopBar][FrameCache]"
                  << "history=" << m_history.size()
+                 << "cached=" << m_frameDisplayWidths.size()
                  << "totalBytes=" << m_frameTotalBytes
+                 << "incremental=" << (oldCacheSize > 0 && newHistorySize > oldCacheSize)
                  << "elapsedMs=" << timer.elapsed();
     }
 }

@@ -32,8 +32,8 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     m_probeReconnectTimer = new QTimer(this);
     m_probeReconnectTimer->setInterval(3000);
     m_logFileTailer = new QTimer(this);
-    m_uiRefreshTimer = new QTimer(this);
-    m_uiRefreshTimer->setInterval(200);
+    m_refreshCountdownTimer = new QTimer(this);
+    m_refreshCountdownTimer->setInterval(200);
 
     m_batchElapsedTimer.start();
 
@@ -65,8 +65,8 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
         m_probeLinkageToggle->setText(m_shouldBeConnected ? "Probe Linkage: ON" : "Probe Linkage: OFF");
     }
 
-    connect(m_uiRefreshTimer, &QTimer::timeout, this, &RTSPAnalysisPage::updateRefreshCountdown);
-    m_uiRefreshTimer->start();
+    connect(m_refreshCountdownTimer, &QTimer::timeout, this, &RTSPAnalysisPage::updateRefreshCountdown);
+    m_refreshCountdownTimer->start();
 
     if (m_analysisTabs) {
         if (m_analysisTabs->count() > 0) {
@@ -157,6 +157,9 @@ void RTSPAnalysisPage::beginShutdown()
     }
     if (m_uiRefreshTimer) {
         m_uiRefreshTimer->stop();
+    }
+    if (m_refreshCountdownTimer) {
+        m_refreshCountdownTimer->stop();
     }
 
     if (m_analyzer) {

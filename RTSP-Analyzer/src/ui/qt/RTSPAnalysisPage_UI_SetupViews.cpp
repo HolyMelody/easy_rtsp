@@ -574,10 +574,12 @@ void RTSPAnalysisPage::setupNaluTimelineArea()
     });
     m_periodicUpdateTimer->start();
 
-    m_uiRefreshTimer = new QTimer(this);
-    m_uiRefreshTimer->setSingleShot(true);
-    m_uiRefreshTimer->setInterval(33);
-    connect(m_uiRefreshTimer, &QTimer::timeout, this, &RTSPAnalysisPage::processDeferredUiRefresh);
+    if (!m_uiRefreshTimer) {
+        m_uiRefreshTimer = new QTimer(this);
+        m_uiRefreshTimer->setSingleShot(true);
+        m_uiRefreshTimer->setInterval(33);
+        connect(m_uiRefreshTimer, &QTimer::timeout, this, &RTSPAnalysisPage::processDeferredUiRefresh);
+    }
 }
 
 void RTSPAnalysisPage::setupAiAnalysisArea()
@@ -755,9 +757,11 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     resultHint->setObjectName("aiCardHint");
     resultHint->setWordWrap(true);
     m_aiExportChatBtn = new QPushButton("Export Chat History", resultPanel);
+    m_aiNewChatBtn = new QPushButton("New Chat", resultPanel);
     m_aiClearChatBtn = new QPushButton("Clear", resultPanel);
     m_aiExportChatBtn->setObjectName("aiGhostButton");
     connect(m_aiExportChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportChatHistory);
+    connect(m_aiNewChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiNewChat);
     connect(m_aiClearChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiClearChatHistory);
     auto* resultHeading = new QVBoxLayout();
     resultHeading->setSpacing(2);
@@ -765,6 +769,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     resultHeading->addWidget(resultHint);
     resultHeader->addLayout(resultHeading, 1);
     resultHeader->addWidget(m_aiExportChatBtn);
+    resultHeader->addWidget(m_aiNewChatBtn);
     resultHeader->addWidget(m_aiClearChatBtn);
     resultLayout->addLayout(resultHeader);
     m_aiResultView = new QTextBrowser(resultPanel);

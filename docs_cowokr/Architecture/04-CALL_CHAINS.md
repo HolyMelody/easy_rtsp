@@ -44,3 +44,11 @@
 2. `HtmlReportGenerator` renders HTML string.
 3. `protocol_lab_report.html` is written in exe directory.
 4. HTTP server serves the report on configured port.
+
+## Chain 8: Coalesced UI Refresh (Frontend)
+1. Packet bursts flow into `PacketIndexManager` and `ExpertTableModel` pending queue.
+2. `ExpertTableModel::processBatchUpdates()` updates model state on batch cadence and emits `packetsUpdated`.
+3. `RTSPAnalysisPage` marks tab-level dirty flags instead of forcing immediate tab redraw.
+4. `m_uiRefreshTimer` (single-shot, 33ms) coalesces burst events into one active-tab refresh pass.
+5. Active tab callback consumes store/widget caches (`AnalysisSessionStore`, widget signatures) and avoids full tree rebuild.
+6. `updateTabVisibility` keeps current widget stable and applies incremental tab add/remove/reorder.

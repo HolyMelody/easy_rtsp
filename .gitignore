@@ -40,5 +40,12 @@ artifacts/archive/docs_cowokr/changelog/repo_size_report_*.md
 *.vsix
 /_rehost/
 
-# Temp
+# Temp and debug files
 temp_*.txt
+temp_*.cpp
+temp_*.h
+orig_*.cpp
+orig_*.h
+*_backup.*
+tshark_test_*.txt
+expert_packets_*.csv

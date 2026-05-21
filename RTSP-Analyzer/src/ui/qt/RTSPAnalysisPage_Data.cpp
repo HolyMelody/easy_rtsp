@@ -1082,6 +1082,11 @@ void RTSPAnalysisPage::processDeferredUiRefresh()
     }
 
     refreshVisibleDirtyTab();
+    // Only keep draining when the active tab is still dirty after a refresh pass.
+    QWidget* active = m_analysisTabs->currentWidget();
+    if (m_uiRefreshTimer && active && m_dirtyTabs.contains(active)) {
+        m_uiRefreshTimer->start(33);
+    }
 
     if (m_analysisTabs->currentWidget() == m_aiAnalysisWidget) {
         refreshAiContextPreview(false);

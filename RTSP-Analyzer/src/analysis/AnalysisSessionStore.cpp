@@ -468,6 +468,7 @@ void AnalysisSessionStore::updateRtpStreamInventory(const PacketSummary& packet)
         : 0.0;
 
     refreshRtpStreamSdpMetadata();
+    m_rtpStreamSummaryDirty = true;
 }
 
 void AnalysisSessionStore::refreshRtpStreamSdpMetadata()

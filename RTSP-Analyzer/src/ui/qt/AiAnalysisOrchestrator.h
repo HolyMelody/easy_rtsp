@@ -33,6 +33,8 @@ public:
                                         const QString& systemPrompt,
                                         const QString& userContent);
     static QString extractCompletionText(const QByteArray& payload);
+    static QString extractFinishReason(const QByteArray& payload);
+    static bool responseLikelyTruncated(const QByteArray& payload, const QString& assistantText);
     static bool extractToolRequestFromPayload(const QByteArray& payload,
                                               QJsonArray* toolCalls,
                                               bool* finalFlag,

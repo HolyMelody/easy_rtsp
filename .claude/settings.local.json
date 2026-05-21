@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cd /d \"D:\\\\WJH\\\\Learn\\\\EasyPlayer\\\\EasyPlayer-RTSP-Win\")",
+      "Bash(cmake --build build --config Debug)",
+      "Bash(cd D:\\\\\\\\WJH\\\\\\\\Learn\\\\\\\\EasyPlayer\\\\\\\\EasyPlayer-RTSP-Win)",
+      "Bash(cmake --build \"D:\\\\WJH\\\\Learn\\\\EasyPlayer\\\\EasyPlayer-RTSP-Win\\\\build\" --config Debug)"
+    ]
+  }
+}

@@ -19,6 +19,7 @@
 #include <QTreeWidgetItem>
 #include <QTimer>
 
+#include <algorithm>
 #include <climits>
 #include <functional>
 #include <memory>
@@ -285,6 +286,40 @@ QString chatRoleLabel(const QString& role)
         return "AI";
     }
     return "System";
+}
+
+QString buildRecentChatHistoryForPrompt(const QVariantList& chatMessages, int maxTurns = 6)
+{
+    if (chatMessages.isEmpty()) {
+        return QString();
+    }
+
+    QStringList lines;
+    lines << "Recent chat history (for continuity):";
+    int appendedTurns = 0;
+    for (int i = chatMessages.size() - 1; i >= 0 && appendedTurns < maxTurns; --i) {
+        const QVariantMap msg = chatMessages.at(i).toMap();
+        const QString role = msg.value("role").toString().trimmed();
+        QString content = msg.value("content").toString().trimmed();
+        if (role.isEmpty() || content.isEmpty()) {
+            continue;
+        }
+        if (content == "AI is thinking...") {
+            continue;
+        }
+        content = content.left(320);
+        lines << QString("%1: %2").arg(chatRoleLabel(role), content.replace('\n', ' '));
+        ++appendedTurns;
+    }
+    std::reverse(lines.begin() + 1, lines.end());
+    return lines.join('\n');
+}
+
+QString stripContinuationMarker(const QString& text)
+{
+    QString normalized = text;
+    normalized.replace("[CONTINUE]", "");
+    return normalized.trimmed();
 }
 
 QVariantMap diagnosisCardMetadata(const QJsonObject& context, const QString& statusText)
@@ -1205,10 +1240,17 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     elapsed->start();
     auto timedOut = std::make_shared<bool>(false);
     auto roundCounter = std::make_shared<int>(0);
+    auto continuationCounter = std::make_shared<int>(0);
+    auto accumulatedAnswerParts = std::make_shared<QStringList>();
 
-    auto runRound = std::make_shared<std::function<void(QStringList)>>();
-    *runRound = [=](QStringList priorToolNotes) mutable {
-        const QString userContent = buildAiAnalysisUserContent(analysisQuestion, contextDoc, toolCatalog, priorToolNotes);
+    auto runRound = std::make_shared<std::function<void(QStringList, QString)>>();
+    *runRound = [=](QStringList cumulativeToolNotes, QString continuationInstruction) mutable {
+        QString roundQuestion = analysisQuestion;
+        if (!continuationInstruction.trimmed().isEmpty()) {
+            roundQuestion += "\n\nContinuation directive:\n";
+            roundQuestion += continuationInstruction.trimmed();
+        }
+        const QString userContent = buildAiAnalysisUserContent(roundQuestion, contextDoc, toolCatalog, cumulativeToolNotes);
         const QJsonObject body = buildAiAnalysisMessageBody(model, temperature, systemPrompt, userContent);
         QNetworkReply* reply = manager->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
 
@@ -1230,7 +1272,8 @@ void RTSPAnalysisPage::onAiRunAnalysis()
             QString resultText;
             QString summary;
             bool shouldContinue = false;
-            QStringList nextToolNotes;
+            QStringList nextToolNotes = cumulativeToolNotes;
+            QString nextContinuationInstruction;
 
             if (reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300) {
                 QJsonArray payloadToolCalls;
@@ -1243,17 +1286,21 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                 bool finalFlag = true;
                 QString toolReason;
                 bool parsedOk = AiAnalysisOrchestrator::parseToolRequest(resultText, &toolCalls, &finalFlag, &toolReason);
-                if ((!parsedOk || toolCalls.isEmpty()) && payloadRequestsTools) {
+                const bool payloadHasToolCalls = !payloadToolCalls.isEmpty();
+                if ((!parsedOk || toolCalls.isEmpty()) && payloadRequestsTools && payloadHasToolCalls) {
                     toolCalls = payloadToolCalls;
                     finalFlag = payloadFinalFlag;
                     toolReason = payloadReason;
                     parsedOk = true;
-                    resultText.clear();
+                    if (!finalFlag) {
+                        resultText.clear();
+                    }
                 }
                 const bool wantsTools = parsedOk && !toolCalls.isEmpty() && !finalFlag;
 
                 if (wantsTools && *roundCounter < 2) {
                     ++(*roundCounter);
+                    QStringList currentToolNotes = cumulativeToolNotes;
                     for (const QJsonValue& callValue : toolCalls) {
                         const QJsonObject callObj = callValue.toObject();
                         const QString toolName = callObj.value("tool_name").toString().trimmed();
@@ -1267,8 +1314,9 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                             toolError,
                             boundedString(args, "reason"),
                             false);
-                        nextToolNotes.append(QString::fromUtf8(QJsonDocument(note).toJson(QJsonDocument::Compact)));
+                        currentToolNotes.append(QString::fromUtf8(QJsonDocument(note).toJson(QJsonDocument::Compact)));
                     }
+                    nextToolNotes = currentToolNotes;
                     shouldContinue = true;
                     appendAiContextEvent("ai_tool_call", "ai",
                                          QString("AI requested local tools: %1").arg(toolCalls.size()),
@@ -1286,15 +1334,49 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                         m_aiState.chatMessages.removeAt(thinkingMessageIndex);
                     }
                     if (!resultText.trimmed().isEmpty()) {
-                        appendAiChatMessage("assistant", resultText, true, diagnosisCardMetadata(contextDoc.object(), summary));
+                        const QString cleanedText = stripContinuationMarker(resultText);
+                        const bool truncated = AiAnalysisOrchestrator::responseLikelyTruncated(payload, resultText);
+                        if (truncated && *continuationCounter < 3) {
+                            ++(*continuationCounter);
+                            accumulatedAnswerParts->append(cleanedText);
+                            nextContinuationInstruction =
+                                "Continue exactly from where you stopped. Do not repeat earlier sections. "
+                                "Output only the remaining content, keep the same language, and omit any preface.";
+                            shouldContinue = true;
+                            nextToolNotes = cumulativeToolNotes;
+                            appendAiContextEvent("ai_response_continues", "ai",
+                                                 QString("AI continuation requested (%1)").arg(*continuationCounter),
+                                                 "info");
+                            if (m_aiStatusLabel) {
+                                m_aiStatusLabel->setText(QString("AI response continuing (%1)").arg(*continuationCounter));
+                            }
+                        } else {
+                            if (!cleanedText.isEmpty()) {
+                                accumulatedAnswerParts->append(cleanedText);
+                            }
+                            appendAiChatMessage("assistant",
+                                                accumulatedAnswerParts->join("\n\n"),
+                                                true,
+                                                diagnosisCardMetadata(contextDoc.object(), summary));
+                            accumulatedAnswerParts->clear();
+                        }
                     } else if (payloadRequestsTools && !toolCalls.isEmpty()) {
                         appendAiChatMessage("assistant",
                                             QString("Tool request received for %1 call(s), but no final answer was returned. Local tool results were executed; please rerun analysis or inspect the tool outputs in the context preview.").arg(toolCalls.size()),
                                             true,
                                             diagnosisCardMetadata(contextDoc.object(), summary));
                     } else {
+                        QString fallbackMessage =
+                            "AI analysis completed but did not return a visible final answer text.";
+                        if (!toolReason.trimmed().isEmpty()) {
+                            fallbackMessage += QString("\nProvider reason: %1").arg(toolReason.trimmed());
+                        }
+                        const QString payloadPreview = QString::fromUtf8(payload).trimmed().left(1200);
+                        if (!payloadPreview.isEmpty()) {
+                            fallbackMessage += QString("\nResponse preview: %1").arg(payloadPreview);
+                        }
                         appendAiChatMessage("assistant",
-                                            "AI analysis complete: the provider returned no final answer text. The response was parsed successfully, but it contained only internal reasoning or an empty assistant message.",
+                                            fallbackMessage,
                                             true,
                                             diagnosisCardMetadata(contextDoc.object(), summary));
                     }
@@ -1330,7 +1412,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
 
             if (shouldContinue) {
                 reply->deleteLater();
-                (*runRound)(nextToolNotes);
+                (*runRound)(nextToolNotes, nextContinuationInstruction);
                 return;
             }
 
@@ -1345,7 +1427,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
         });
     };
 
-    (*runRound)(QStringList());
+    (*runRound)(QStringList(), QString());
 }
 
 QString RTSPAnalysisPage::buildAiAnalysisSystemPrompt() const
@@ -1358,7 +1440,14 @@ QString RTSPAnalysisPage::buildAiAnalysisUserContent(const QString& question,
                                                     const QJsonObject& toolCatalog,
                                                     const QStringList& priorToolNotes) const
 {
-    return AiAnalysisOrchestrator::buildUserContent(question, contextDoc, toolCatalog, priorToolNotes);
+    QString scopedQuestion = question;
+    const QString recentHistory = buildRecentChatHistoryForPrompt(m_aiState.chatMessages, 6);
+    if (!recentHistory.isEmpty()) {
+        scopedQuestion += "\n\n";
+        scopedQuestion += recentHistory.left(2200);
+        scopedQuestion += "\n\nUser language preference: reply in the same language as the latest user message.";
+    }
+    return AiAnalysisOrchestrator::buildUserContent(scopedQuestion, contextDoc, toolCatalog, priorToolNotes);
 }
 
 QJsonObject RTSPAnalysisPage::buildAiAnalysisMessageBody(const QString& model,
@@ -1820,6 +1909,20 @@ void RTSPAnalysisPage::onAiClearChatHistory()
     renderAiChatHistory();
     if (m_aiStatusLabel) {
         m_aiStatusLabel->setText("Chat history cleared");
+    }
+}
+
+void RTSPAnalysisPage::onAiNewChat()
+{
+    m_aiState.chatMessages.clear();
+    saveAiChatHistory();
+    renderAiChatHistory();
+    if (m_aiQuestionInput) {
+        m_aiQuestionInput->clear();
+        m_aiQuestionInput->setFocus();
+    }
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText("New chat started");
     }
 }
 

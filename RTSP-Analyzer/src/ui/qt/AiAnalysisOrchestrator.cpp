@@ -1,4 +1,4 @@
-#include "AiAnalysisOrchestrator.h"
+﻿#include "AiAnalysisOrchestrator.h"
 
 #include <QJsonParseError>
 
@@ -65,8 +65,13 @@ QString AiAnalysisOrchestrator::buildSystemPrompt()
         "You are an RTSP diagnostics assistant. Use local diagnostic context first. "
         "If you need more detail, return JSON only in the form "
         "{\"tool_calls\":[{\"tool_name\":\"...\",\"arguments\":{...}}],\"final\":false,\"reason\":\"...\"}. "
-        "When enough evidence is available, return final markdown with sections: Conclusion, Evidence, Suggested Actions, Limitations.";
+        "When enough evidence is available, return final markdown with sections: Conclusion, Evidence, Suggested Actions, Limitations. "
+        "Reply in the same language as the latest user message. "
+        "Prefer a clear, natural style that matches the user's intent; be concise only when it improves readability. "
+        "If the answer is long, keep structure compact and avoid repeating evidence blocks. "
+        "If the answer still cannot fit, end the partial response with exactly: [CONTINUE]";
 }
+
 
 QJsonObject AiAnalysisOrchestrator::buildToolCatalog(bool includeSensitive)
 {
@@ -274,12 +279,12 @@ QString AiAnalysisOrchestrator::buildUserContent(const QString& question,
 {
     QString userContent = question;
     userContent += "\n\nDiagnostic context JSON:\n";
-    userContent += QString::fromUtf8(contextDoc.toJson(QJsonDocument::Compact)).left(12000);
+    userContent += QString::fromUtf8(contextDoc.toJson(QJsonDocument::Compact)).left(9000);
     userContent += "\n\nLocal tool catalog JSON:\n";
-    userContent += QString::fromUtf8(QJsonDocument(toolCatalog).toJson(QJsonDocument::Compact)).left(8000);
+    userContent += QString::fromUtf8(QJsonDocument(toolCatalog).toJson(QJsonDocument::Compact)).left(5000);
     if (!priorToolNotes.isEmpty()) {
         userContent += "\n\nPrior local tool results:\n";
-        userContent += priorToolNotes.join("\n\n").left(12000);
+        userContent += priorToolNotes.join("\n\n").left(8000);
     }
     return userContent;
 }
@@ -297,22 +302,97 @@ QJsonObject AiAnalysisOrchestrator::buildMessageBody(const QString& model,
     body["model"] = model;
     body["messages"] = messages;
     body["temperature"] = temperature;
-    body["max_tokens"] = 1100;
+    body["max_tokens"] = 1800;
     return body;
 }
 
 QString AiAnalysisOrchestrator::extractCompletionText(const QByteArray& payload)
 {
     const QJsonDocument doc = QJsonDocument::fromJson(payload);
-    const QJsonArray choices = doc.object().value("choices").toArray();
+    const QJsonObject root = doc.object();
     QString text;
+
+    const QJsonArray choices = root.value("choices").toArray();
     if (!choices.isEmpty()) {
-        text = choices.first().toObject().value("message").toObject().value("content").toString().trimmed();
+        const QJsonObject firstChoice = choices.first().toObject();
+        const QJsonObject message = firstChoice.value("message").toObject();
+        const QJsonValue contentValue = message.value("content");
+        if (contentValue.isString()) {
+            text = contentValue.toString().trimmed();
+        } else if (contentValue.isArray()) {
+            QStringList parts;
+            const QJsonArray contentArray = contentValue.toArray();
+            for (const QJsonValue& item : contentArray) {
+                const QJsonObject obj = item.toObject();
+                const QString part = obj.value("text").toString().trimmed();
+                if (!part.isEmpty()) {
+                    parts << part;
+                }
+            }
+            text = parts.join("\n").trimmed();
+        }
+        if (text.isEmpty()) {
+            text = firstChoice.value("text").toString().trimmed();
+        }
     }
+
+    if (text.isEmpty()) {
+        text = root.value("output_text").toString().trimmed();
+    }
+    if (text.isEmpty()) {
+        const QJsonArray output = root.value("output").toArray();
+        QStringList parts;
+        for (const QJsonValue& outputItem : output) {
+            const QJsonObject outputObj = outputItem.toObject();
+            const QJsonArray content = outputObj.value("content").toArray();
+            for (const QJsonValue& contentItem : content) {
+                const QJsonObject contentObj = contentItem.toObject();
+                const QString part = contentObj.value("text").toString().trimmed();
+                if (!part.isEmpty()) {
+                    parts << part;
+                }
+            }
+        }
+        text = parts.join("\n").trimmed();
+    }
+
     if (text.isEmpty()) {
         text = QString::fromUtf8(payload).left(8000);
     }
     return text;
+}
+
+QString AiAnalysisOrchestrator::extractFinishReason(const QByteArray& payload)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(payload);
+    const QJsonObject root = doc.object();
+    const QJsonArray choices = root.value("choices").toArray();
+    if (!choices.isEmpty()) {
+        return choices.first().toObject().value("finish_reason").toString().trimmed();
+    }
+    return root.value("finish_reason").toString().trimmed();
+}
+
+bool AiAnalysisOrchestrator::responseLikelyTruncated(const QByteArray& payload, const QString& assistantText)
+{
+    const QString finishReason = extractFinishReason(payload).toLower();
+    if (finishReason == "length" || finishReason == "max_tokens") {
+        return true;
+    }
+
+    const QString trimmed = assistantText.trimmed();
+    if (trimmed.endsWith("[CONTINUE]")) {
+        return true;
+    }
+    if (trimmed.isEmpty()) {
+        return false;
+    }
+
+    const QChar tail = trimmed.back();
+    if (tail.isLetterOrNumber() || tail == ',' || tail == ':' || tail == ';' || tail == '-') {
+        return true;
+    }
+    return false;
 }
 
 bool AiAnalysisOrchestrator::extractToolRequestFromPayload(const QByteArray& payload,

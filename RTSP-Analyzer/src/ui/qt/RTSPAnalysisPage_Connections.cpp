@@ -226,7 +226,6 @@ void RTSPAnalysisPage::setupConnections()
     if (m_packetManager) {
         connect(m_packetManager, &PacketIndexManager::packetAdded, this, [this](const PacketSummary& packet) {
             m_sessionStore.addPacket(packet);
-            markTabRefreshDirty(m_rtpInventoryWidget);
         });
     }
 
@@ -456,6 +455,9 @@ void RTSPAnalysisPage::updateTabVisibility()
     }
 
     nccs::updateTabVisibility(m_analysisTabs, infos);
+    if (QWidget* active = m_analysisTabs->currentWidget()) {
+        markTabRefreshDirty(active);
+    }
 }
 
 int RTSPAnalysisPage::getTabIndexByPriority(int priority)

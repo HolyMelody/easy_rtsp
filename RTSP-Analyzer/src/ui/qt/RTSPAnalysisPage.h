@@ -116,6 +116,7 @@ private slots:
     void onAiExportContext();
     void onAiCopyContext();
     void onAiExportChatHistory();
+    void onAiNewChat();
     void onAiClearChatHistory();
     void onAiToggleImmersiveChat();
     void onRtspHistorySelected(int index);
@@ -365,6 +366,7 @@ private:
     QPushButton* m_aiExportContextBtn = nullptr;
     QPushButton* m_aiCopyContextBtn = nullptr;
     QPushButton* m_aiExportChatBtn = nullptr;
+    QPushButton* m_aiNewChatBtn = nullptr;
     QPushButton* m_aiClearChatBtn = nullptr;
     QPushButton* m_aiImmersiveChatBtn = nullptr;
     QPushButton* m_aiRunBtn = nullptr;
@@ -498,6 +500,7 @@ private:
     QTimer* m_probeReconnectTimer = nullptr;
     QTimer* m_logFileTailer = nullptr;
     QTimer* m_uiRefreshTimer = nullptr;
+    QTimer* m_refreshCountdownTimer = nullptr;
     QElapsedTimer m_lastStatTimer;
     QElapsedTimer m_batchElapsedTimer;
     qint64 m_logFilePos = 0;

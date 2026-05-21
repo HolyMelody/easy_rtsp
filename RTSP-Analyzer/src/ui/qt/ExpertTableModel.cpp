@@ -87,6 +87,8 @@ void ExpertTableModel::setManager(PacketIndexManager* manager)
     m_manager = manager;
     m_lastOffset = 0;
     m_lastVisibleCount = 0;
+    m_liveWindowCache.clear();
+    m_liveWindowOffset = 0;
     if (m_manager) {
         connect(m_manager, &PacketIndexManager::packetAdded,
                 this, &ExpertTableModel::onPacketAdded,
@@ -107,6 +109,9 @@ int ExpertTableModel::visibleOffset() const
     }
     
     if (m_isFiltering) return 0; // 绛涢€夋ā寮忎笉浣跨敤婊戝姩鍋忕Щ
+    if (m_liveWindowOffset >= 0) {
+        return m_liveWindowOffset;
+    }
     if (!m_manager) return 0;
     size_t total = m_manager->count();
     if (total <= MAX_VISIBLE_ROWS) return 0;
@@ -124,8 +129,7 @@ int ExpertTableModel::rowCount(const QModelIndex& parent) const
     
     if (!m_manager) return 0;
     if (m_isFiltering) return m_filteredIndices.size();
-    size_t total = m_manager->count();
-    return static_cast<int>(qMin(total, static_cast<size_t>(MAX_VISIBLE_ROWS)));
+    return m_liveWindowCache.size();
 }
 
 int ExpertTableModel::columnCount(const QModelIndex& parent) const
@@ -154,12 +158,14 @@ QVariant ExpertTableModel::data(const QModelIndex& index, int role) const
         if (m_isFiltering) {
             if (index.row() >= m_filteredIndices.size()) return QVariant();
             actualRow = m_filteredIndices[index.row()];
+            if (actualRow >= static_cast<int>(m_manager->count())) return QVariant();
+            pkt = m_manager->getAt(actualRow);
         } else {
-            actualRow = visibleOffset() + index.row();
+            if (index.row() >= m_liveWindowCache.size()) {
+                return QVariant();
+            }
+            pkt = m_liveWindowCache.at(index.row());
         }
-        
-        if (actualRow >= static_cast<int>(m_manager->count())) return QVariant();
-        pkt = m_manager->getAt(actualRow);
     }
 
     static bool loggedOnce = false;
@@ -266,20 +272,43 @@ void ExpertTableModel::onBufferCleared()
     }
     m_lastOffset = 0;
     m_lastVisibleCount = 0;
+    m_liveWindowCache.clear();
+    m_liveWindowOffset = 0;
     beginResetModel();
     endResetModel();
 }
 
 void ExpertTableModel::forceRefresh()
 {
-    emit layoutAboutToBeChanged();
-    emit layoutChanged();
+    if (!m_frozen) {
+        if (m_isFiltering) {
+            setFilter(m_filterSrc, m_filterDst, m_filterProto);
+        } else {
+            rebuildLiveWindowCache();
+        }
+    }
+    beginResetModel();
+    endResetModel();
 }
 
 void ExpertTableModel::updateRow(uint64_t frameNumber)
 {
-    emit layoutAboutToBeChanged();
-    emit layoutChanged();
+    if (!m_manager || frameNumber == 0) {
+        return;
+    }
+
+    const int rows = rowCount();
+    if (rows <= 0) {
+        return;
+    }
+
+    for (int row = 0; row < rows; ++row) {
+        const PacketSummary pkt = getPacket(row);
+        if (pkt.frameNumber == frameNumber) {
+            emit dataChanged(index(row, 0), index(row, columnCount() - 1));
+            return;
+        }
+    }
 }
 
 void ExpertTableModel::setSmartInfo(uint64_t frameNumber, const QString& summary)
@@ -338,6 +367,11 @@ void ExpertTableModel::setFrozen(bool frozen)
         m_frozenOffset = -1;
         m_frozenDataCache.clear();
         m_frozenFilteredIndices.clear();
+        if (m_isFiltering) {
+            setFilter(m_filterSrc, m_filterDst, m_filterProto);
+        } else {
+            rebuildLiveWindowCache();
+        }
         forceRefresh();
     }
 }
@@ -378,8 +412,32 @@ void ExpertTableModel::setFilter(const QString& src, const QString& dst, const Q
              << "scanMs=" << timer.elapsed();
 
     if (filterChanged) {
+        if (!m_isFiltering) {
+            rebuildLiveWindowCache();
+        }
         beginResetModel();
         endResetModel();
+    }
+}
+
+void ExpertTableModel::rebuildLiveWindowCache()
+{
+    m_liveWindowCache.clear();
+    m_liveWindowOffset = 0;
+    if (!m_manager || m_isFiltering) {
+        return;
+    }
+
+    const int total = static_cast<int>(m_manager->count());
+    if (total <= 0) {
+        return;
+    }
+
+    m_liveWindowOffset = qMax(0, total - MAX_VISIBLE_ROWS);
+    const int visible = qMin(total, MAX_VISIBLE_ROWS);
+    m_liveWindowCache.reserve(visible);
+    for (int i = 0; i < visible; ++i) {
+        m_liveWindowCache.append(m_manager->getAt(m_liveWindowOffset + i));
     }
 }
 
@@ -387,6 +445,8 @@ void ExpertTableModel::processBatchUpdates()
 {
     QElapsedTimer timer;
     timer.start();
+    const int beforeRowCount = rowCount();
+    const int beforeOffset = visibleOffset();
     std::vector<PacketSummary> pendingPackets;
     size_t pendingBefore = 0;
     {
@@ -403,6 +463,9 @@ void ExpertTableModel::processBatchUpdates()
     }
 
     bool visibleChanged = false;
+    int newRowsStart = -1;
+    int newRowsEnd = -1;
+
     if (m_isFiltering && m_manager) {
         const int totalCount = static_cast<int>(m_manager->count());
         const int startIdx = qMax(0, totalCount - static_cast<int>(pendingPackets.size()));
@@ -419,13 +482,54 @@ void ExpertTableModel::processBatchUpdates()
         }
         visibleChanged = (m_filteredIndices.size() != beforeCount);
     } else {
-        visibleChanged = !pendingPackets.empty();
+        // 非过滤模式：增量更新缓存
+        if (!pendingPackets.empty()) {
+            const int oldCacheSize = m_liveWindowCache.size();
+            const int totalCount = static_cast<int>(m_manager->count());
+            const int newOffset = qMax(0, totalCount - MAX_VISIBLE_ROWS);
+
+            // 检查是否需要重建（偏移变化）
+            if (newOffset != m_liveWindowOffset) {
+                // 偏移变化，需要重建
+                rebuildLiveWindowCache();
+                visibleChanged = true;
+                newRowsStart = 0;
+                newRowsEnd = m_liveWindowCache.size() - 1;
+            } else {
+                // 偏移不变，增量追加
+                const int newPacketsToAdd = qMin(static_cast<int>(pendingPackets.size()),
+                                                  MAX_VISIBLE_ROWS - oldCacheSize);
+                if (newPacketsToAdd > 0) {
+                    newRowsStart = oldCacheSize;
+                    for (int i = 0; i < newPacketsToAdd; ++i) {
+                        m_liveWindowCache.append(pendingPackets[static_cast<size_t>(i)]);
+                    }
+                    newRowsEnd = m_liveWindowCache.size() - 1;
+                    visibleChanged = true;
+                }
+            }
+        }
     }
 
-    if (visibleChanged) {
-        emit layoutAboutToBeChanged();
-        emit layoutChanged();
+    const int afterRowCount = rowCount();
+    const int afterOffset = visibleOffset();
+    const bool structureChanged = (afterRowCount != beforeRowCount);
+
+    if (structureChanged) {
+        beginResetModel();
+        endResetModel();
+    } else if (visibleChanged && afterRowCount > 0) {
+        // 只发出变化的行范围
+        if (newRowsStart >= 0 && newRowsEnd >= 0) {
+            emit dataChanged(index(newRowsStart, 0), index(newRowsEnd, columnCount() - 1));
+        } else {
+            // 过滤模式或其他情况，发出全量
+            emit dataChanged(index(0, 0), index(afterRowCount - 1, columnCount() - 1));
+        }
     }
+
+    m_lastOffset = afterOffset;
+    m_lastVisibleCount = afterRowCount;
 
     static quint64 s_batchMetricCount = 0;
     ++s_batchMetricCount;
@@ -435,6 +539,9 @@ void ExpertTableModel::processBatchUpdates()
                  << "pendingBefore=" << static_cast<qulonglong>(pendingBefore)
                  << "pendingAfter=0"
                  << "visibleChanged=" << visibleChanged
+                 << "structureChanged=" << structureChanged
+                 << "offsetDelta=" << (afterOffset - beforeOffset)
+                 << "newRowsRange=[" << newRowsStart << "," << newRowsEnd << "]"
                  << "elapsedMs=" << timer.elapsed();
     }
 
@@ -454,16 +561,14 @@ PacketSummary ExpertTableModel::getPacket(int row) const
 {
     if (!m_manager || row < 0 || row >= rowCount()) return PacketSummary();
 
-    int actualRow;
     if (m_isFiltering) {
         if (row >= m_filteredIndices.size()) return PacketSummary();
-        actualRow = m_filteredIndices[row];
-    } else {
-        actualRow = visibleOffset() + row;
+        const int actualRow = m_filteredIndices[row];
+        if (actualRow >= static_cast<int>(m_manager->count())) return PacketSummary();
+        return m_manager->getAt(actualRow);
     }
-
-    if (actualRow >= static_cast<int>(m_manager->count())) return PacketSummary();
-    return m_manager->getAt(actualRow);
+    if (row >= m_liveWindowCache.size()) return PacketSummary();
+    return m_liveWindowCache.at(row);
 }
 
 QString ExpertTableModel::getRowText(int row) const

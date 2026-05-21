@@ -197,12 +197,36 @@ void RtpStreamInventoryWidget::setStreams(const QVector<RtpStreamInfo>& streams)
     m_emptyLabel->setVisible(!hasData);
     if (!hasData) {
         m_table->setRowCount(0);
+        m_streamIdToRow.clear();
         return;
     }
 
     m_table->setUpdatesEnabled(false);
     m_table->setSortingEnabled(false);
+
+    // 构建新的 streamId -> row 映射
+    QMap<QString, int> newStreamIdToRow;
+    for (int i = 0; i < streams.size(); ++i) {
+        newStreamIdToRow[streams[i].streamId] = i;
+    }
+
+    // 检测删除的流
+    QVector<int> rowsToDelete;
+    for (auto it = m_streamIdToRow.begin(); it != m_streamIdToRow.end(); ++it) {
+        if (!newStreamIdToRow.contains(it.key())) {
+            rowsToDelete.append(it.value());
+        }
+    }
+    // 从后往前删除，避免索引变化
+    std::sort(rowsToDelete.rbegin(), rowsToDelete.rend());
+    for (int row : rowsToDelete) {
+        m_table->removeRow(row);
+    }
+
+    // 设置新的行数
     m_table->setRowCount(streams.size());
+
+    // 更新或新增行
     for (int row = 0; row < streams.size(); ++row) {
         const RtpStreamInfo& stream = streams.at(row);
         const QString lossRatio = stream.packetCount > 0
@@ -230,11 +254,17 @@ void RtpStreamInventoryWidget::setStreams(const QVector<RtpStreamInfo>& streams)
         };
 
         for (int col = 0; col < values.size(); ++col) {
-            auto* item = new QTableWidgetItem(values.at(col));
-            item->setTextAlignment(Qt::AlignCenter);
-            m_table->setItem(row, col, item);
+            QTableWidgetItem* item = m_table->item(row, col);
+            if (!item) {
+                item = new QTableWidgetItem();
+                item->setTextAlignment(Qt::AlignCenter);
+                m_table->setItem(row, col, item);
+            }
+            item->setText(values.at(col));
         }
     }
+
+    m_streamIdToRow = newStreamIdToRow;
     m_table->setSortingEnabled(true);
     m_table->setUpdatesEnabled(true);
 }

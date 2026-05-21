@@ -50,6 +50,7 @@ private:
     QVector<int> m_frameLossCache;
     qint64 m_frameTotalBytes = 0;
     QString m_lastCacheKey;
+    int m_lastCachedFrameCount = 0;  // 上次缓存的帧数，用于增量更新
     double m_zoomFactor = 1.0;
     double m_panOffsetPx = 0.0;
     double m_displayPanOffsetPx = 0.0;

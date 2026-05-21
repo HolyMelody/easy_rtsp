@@ -37,6 +37,7 @@ private:
     QTableWidget* m_table = nullptr;
     QLabel* m_emptyLabel = nullptr;
     QString m_lastSignature;
+    QMap<QString, int> m_streamIdToRow;  // streamId -> row index mapping
 };
 
 } // namespace nccs

@@ -35,6 +35,8 @@ Read these first, in this order:
 - `RTSPAnalysisPage::buildAiEvidenceSnapshot()` should only collect basic runtime dependencies plus store-backed data such as QoS, NALU/GOP, protocol distribution, anomaly, and diagnostic-event windows.
 - The provider owns evidence shaping, including SDP summary text, live fingerprint fallback labels, bounded windows, counts, and redacted fields by default.
 - Tool execution is routed through `AiEvidenceProvider::executeToolCall`; prompt text and the tool catalog remain owned by `AiAnalysisOrchestrator`.
+- Provider response parsing must handle both chat-completions style (`choices[].message.content`) and responses-style payloads (`output_text` / `output[].content[].text`) to avoid false empty-answer fallbacks.
+- Persisted chat history is UI state by default; if conversational continuity is required, inject a bounded recent history summary into the next user content explicitly.
 - `diagnostic_event_timeline` is now part of the compact AI context, and `diagnostic_event_window` is a bounded provider-backed tool for filtered event forensics.
 - `raw_evidence_index` in the compact context is a bounded availability map for cross-linked packet, NALU, signaling, SDP, and diagnostic evidence windows.
 - `raw_evidence_bundle` is the composite provider-backed tool for correlated packet, NALU, event, signaling, and SDP windows. It remains bounded and uses `include_sensitive` to gate raw excerpts.

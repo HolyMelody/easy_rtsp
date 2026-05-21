@@ -82,6 +82,8 @@ private slots:
     void processBatchUpdates();
 
 private:
+    void rebuildLiveWindowCache();
+
     PacketIndexManager* m_manager = nullptr;
     bool m_hideKeepAlive = false;
     QStringList m_headers;
@@ -103,6 +105,8 @@ private:
     QString m_filterProto;
     QVector<int> m_filteredIndices; // Indices into manager that match filter
     bool m_isFiltering = false;
+    QVector<PacketSummary> m_liveWindowCache;
+    int m_liveWindowOffset = 0;
 
     QMap<uint64_t, QString> m_smartInfoCache;
 };
