@@ -554,7 +554,7 @@ void GopBarWidget::paintFrameView(QPainter& painter)
 
     const double drawAreaWidth = widthPx - leftMargin;
     const double effectiveWidth = drawAreaWidth * m_zoomFactor;
-    double currentX = widthPx - m_panOffsetPx;
+    double currentX = leftMargin + m_panOffsetPx;
 
     RTSPAnalysisPage* page = resolvePage(this);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -563,16 +563,16 @@ void GopBarWidget::paintFrameView(QPainter& painter)
         && (page->m_lastBackendDataTime > 0)
         && ((now - page->m_lastBackendDataTime) > 3000);
 
-    for (int i = m_history.size() - 1; i >= 0; --i) {
+    for (int i = 0; i < m_history.size(); ++i) {
         const auto& nalu = m_history[i];
         const qint64 widthSeed = (i < m_frameDisplayWidths.size()) ? m_frameDisplayWidths.at(i) : qMax(1, nalu.size);
         const double blockWidth = static_cast<double>(widthSeed) / m_frameTotalBytes * effectiveWidth;
-        currentX -= blockWidth;
 
-        if (currentX + blockWidth <= leftMargin) {
+        if (currentX >= widthPx) {
             break;
         }
-        if (currentX >= widthPx) {
+        if (currentX + blockWidth <= leftMargin) {
+            currentX += blockWidth;
             continue;
         }
 
@@ -582,6 +582,7 @@ void GopBarWidget::paintFrameView(QPainter& painter)
             drawWidth = widthPx - drawX;
         }
         if (drawWidth <= 0.5) {
+            currentX += blockWidth;
             continue;
         }
 
@@ -637,6 +638,8 @@ void GopBarWidget::paintFrameView(QPainter& painter)
             painter.setFont(QFont("Segoe UI", 7, QFont::DemiBold));
             painter.drawText(barRect.adjusted(0, 2, 0, -2), Qt::AlignTop | Qt::AlignHCenter, "IDR");
         }
+
+        currentX += blockWidth;
     }
 
 }
@@ -762,7 +765,7 @@ void GopBarWidget::mouseMoveEvent(QMouseEvent* event)
     }
 
     const int deltaX = event->pos().x() - m_lastMousePos.x();
-    m_panOffsetPx -= deltaX;
+    m_panOffsetPx += deltaX;
     m_displayPanOffsetPx = m_panOffsetPx;
     clampPanToContent();
     m_lastMousePos = event->pos();
