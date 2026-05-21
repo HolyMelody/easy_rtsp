@@ -47,8 +47,13 @@
 
 ## Chain 8: Coalesced UI Refresh (Frontend)
 1. Packet bursts flow into `PacketIndexManager` and `ExpertTableModel` pending queue.
-2. `ExpertTableModel::processBatchUpdates()` updates model state on batch cadence and emits `packetsUpdated`.
+2. `ExpertTableModel::processBatchUpdates()` updates model state on batch cadence (200ms):
+   - **Non-filter mode (incremental)**: append new packets to `m_liveWindowCache`, emit `dataChanged(newRowsStart, newRowsEnd)` only for newly visible rows.
+   - **Filter mode**: append matching packets to `m_filteredIndices`, emit full-range `dataChanged` only if structure changed.
+   - Rebuild cache only on offset change (when total > MAX_VISIBLE_ROWS and window slides).
 3. `RTSPAnalysisPage` marks tab-level dirty flags instead of forcing immediate tab redraw.
 4. `m_uiRefreshTimer` (single-shot, 33ms) coalesces burst events into one active-tab refresh pass.
 5. Active tab callback consumes store/widget caches (`AnalysisSessionStore`, widget signatures) and avoids full tree rebuild.
 6. `updateTabVisibility` keeps current widget stable and applies incremental tab add/remove/reorder.
+7. **RtpStreamInventoryWidget**: on `setStreams()` call, detect added/updated/deleted streams via `m_streamIdToRow` mapping, only call `setItem()` for changed rows, reuse QTableWidgetItem objects.
+8. **GopBarWidget**: on `updateData()` call, `rebuildFrameCache()` appends only new frames to cache (tracked by `m_lastCachedFrameCount`), full rebuild only on history shrink.

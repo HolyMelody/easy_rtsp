@@ -153,6 +153,25 @@ void RTSPAnalysisPage::setupConnections()
                 [this](const Anomaly& anomaly) {
                     onAnomalyDetected(anomaly.category, anomaly.description);
                 });
+        connect(m_analyzer, &RTSPAnalyzerThread::shadowPacketReceived, this, [this](PacketSummary packet) {
+            if (!m_packetManager || m_isShuttingDown) {
+                return;
+            }
+            const bool tsharkActive = m_tshark && m_tshark->isRunning();
+            const bool probeLinked = m_probeClient && m_probeClient->isConnected()
+                && m_probeLinkageToggle && m_probeLinkageToggle->isChecked();
+            const bool backendFresh = m_useBackendTruth
+                && m_lastBackendDataTime > 0
+                && (QDateTime::currentMSecsSinceEpoch() - m_lastBackendDataTime) <= 3000;
+            if (tsharkActive || probeLinked || backendFresh) {
+                return;
+            }
+
+            packet.frameNumber = m_packetManager->getNextSequence();
+            packet.truthSource = PacketSummary::SHADOW;
+            m_packetManager->addPacket(packet);
+            m_discoveredProtocols.insert(packet.protocol);
+        });
     }
 
     if (m_freezeBtn) {
