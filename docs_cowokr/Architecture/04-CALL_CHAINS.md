@@ -6,6 +6,7 @@
 3. Register Qt meta-types for cross-thread signals.
 4. Parse CLI options and set app properties.
 5. Create `RTSPAnalysisPage` and show main window.
+6. Hub/frontend executable name: `RTSPAnalyzer`.
 
 ## Chain 2: Start RTSP Analysis (Frontend)
 1. User action in `RTSPAnalysisPage` start flow.
@@ -19,6 +20,7 @@
 3. `handleMessage(START_CAPTURE)` parses URL/interface.
 4. Create or replace `CaptureContext` for client.
 5. `CaptureContext` starts tshark-related process flow through `TShark*` modules.
+6. Probe/backend executable name: `RTSPProbe`.
 
 ## Chain 4: Probe Summary Push
 1. `ProbeControlCenter` summary timer ticks at 1Hz.
@@ -57,3 +59,8 @@
 6. `updateTabVisibility` keeps current widget stable and applies incremental tab add/remove/reorder.
 7. **RtpStreamInventoryWidget**: on `setStreams()` call, detect added/updated/deleted streams via `m_streamIdToRow` mapping, only call `setItem()` for changed rows, reuse QTableWidgetItem objects.
 8. **GopBarWidget**: on `updateData()` call, `rebuildFrameCache()` appends only new frames to cache (tracked by `m_lastCachedFrameCount`), full rebuild only on history shrink.
+9. **GopBarWidget view isolation**:
+   - `updateData()` routes to `updateGopData()` or `updateFrameData()` based on current view mode.
+   - GOP pan clamp uses `clampGopPan()` only.
+   - Frame pan clamp uses `clampFramePan()` only.
+   - Frame rendering width uses per-frame unit width (`pixelsPerUnit`) instead of byte-ratio width, avoiding historical frame shrink when new frames arrive.

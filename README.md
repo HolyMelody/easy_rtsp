@@ -1,39 +1,34 @@
-# RTSP Analyzer 项目 (RTSP Analyzer)
+# EasyPlayer RTSP Win
 
-基于 Qt 6 的图形化 RTSP 流分析平台。
+This repository contains one product split into two executables:
 
-## 1. 项目结构
+- `RTSPAnalyzer`: Hub/frontend UI
+- `RTSPProbe`: Probe/backend capture service
 
-- **[RTSP-Analyzer](./RTSP-Analyzer)**: 前端分析器，提供完整的 RTSP 流诊断和分析功能。
+## Layout
 
----
+- `RTSPAnalyzer/`: frontend source tree
+- `RTSPProbe/`: backend source tree
+- `build/`: the only active workspace build directory
+- `docs_cowokr/`: canonical docs and architecture contract
 
-## 2. 前端分析器 (RTSP-Analyzer)
-- **Windows**: 10/11 (x64)
-- **Qt**: 6.11.0+ (MSVC 2022)
-- **CMake**: 3.23+
-- **FFmpeg**: 已内置在 `third_party/ffmpeg`
+## Build
 
-### 编译指令
-1. 打开 `x64 Native Tools Command Prompt for VS 2022`。
-2. 进入目录：`cd RTSP-Analyzer`
-3. 创建构建目录：`mkdir build && cd build`
-4. 配置项目：
-   ```bash
-   cmake -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="E:/QT/6.11.0/msvc2022_64" ..
-   ```
-5. 编译项目：
-   ```bash
-   cmake --build . --config Release
-   ```
+From the repository root:
 
-### 启动指令
-1. 进入输出目录：`cd Release`
-2. 运行程序：`RTSPAnalyzer.exe`
-   - *注意：`windeployqt` 会在编译后自动运行，确保 DLL 完整。*
+```powershell
+mkdir build
+cd build
+cmake -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="E:/QT/6.11.0/msvc2022_64" ..
+cmake --build . --config Debug
+```
 
----
+## Run
 
-## 3. 常见问题
-- **缺失 DLL**: 确保 `CMAKE_PREFIX_PATH` 指向正确的 Qt 安装目录。
-- **TShark 错误**: 请确保已安装 Wireshark 并将安装路径添加到系统 PATH 环境变量中。
+- Start `RTSPProbe.exe` first if you want the backend available immediately.
+- Start `RTSPAnalyzer.exe` second; it will resolve the real `RTSPProbe.exe` from the workspace outputs when available.
+
+## Notes
+
+- Do not use historical folder names such as `RTSP-Analyzer` or `RTSP-Analyzer - back` in new docs or build notes.
+- Do not create additional active build trees outside the root `build/` directory.

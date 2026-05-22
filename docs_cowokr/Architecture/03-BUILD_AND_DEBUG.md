@@ -1,30 +1,45 @@
-﻿# Build And Debug
+# Build And Debug
 
-## Frontend Build (RTSP-Analyzer)
-1. Configure with CMake and Qt6 path.
+## Product Layout
+- One repository, one workspace build tree, two executables.
+- `RTSPAnalyzer` is the Hub/frontend UI.
+- `RTSPProbe` is the Probe/backend capture service.
+
+## Build Rule
+1. Use the repository root `build/` directory only.
+2. Do not keep nested active build trees under `RTSPAnalyzer/` or `RTSPProbe/`.
+3. The root `CMakeLists.txt` is the canonical build entry for the whole product.
+
+## Frontend Build
+1. Configure from the repository root.
 2. Build target `RTSPAnalyzer`.
-3. Runtime deploy via post-build `windeployqt` and ffmpeg dll copy.
+3. Runtime deploy is handled by post-build `windeployqt` and FFmpeg DLL copy.
 
 Key file:
-- `RTSP-Analyzer/CMakeLists.txt`
+- `RTSPAnalyzer/CMakeLists.txt`
 
-## Backend Build (RTSP-Analyzer - back)
-1. Configure with CMake and Qt6 path.
+## Backend Build
+1. Configure from the repository root.
 2. Build target `RTSPProbe`.
-3. Runtime deploy via post-build `windeployqt` and ffmpeg dll copy.
+3. Runtime deploy is handled by post-build `windeployqt` and FFmpeg DLL copy.
+4. If `RTSPProbe.exe` cannot be resolved from the root workspace build outputs, deep-diagnosis features must fail fast instead of looping on localhost reconnects.
 
 Key file:
-- `RTSP-Analyzer - back/CMakeLists.txt`
+- `RTSPProbe/CMakeLists.txt`
 
 ## Runtime Entry
-- Frontend: `RTSP-Analyzer/src/main.cpp`
-- Backend: `RTSP-Analyzer - back/src/probe/main_probe.cpp`
+- Frontend: `RTSPAnalyzer/src/main.cpp`
+- Backend: `RTSPProbe/src/probe/main_probe.cpp`
+
+## Naming Rule
+- Use `Hub` for the frontend analysis UI and `Probe` for the backend capture service in docs, logs, and build notes.
+- Avoid labels like `main app`, `back app`, `Qt app`, or legacy folder names when they can be mistaken for the wrong executable.
 
 ## Debug Priority
 1. Check executable local logs (`rtsp_analyzer.log`, debug logs).
 2. Confirm probe TCP/HTTP ports are open.
-3. Validate tshark availability and permission (backend requires elevated rights on Windows).
-4. Validate frame serialization contract (`Protocol.h`, probe send/receive, frontend parser).
+3. Validate tshark availability and permission on the backend.
+4. Validate the wire contract (`Protocol.h`, probe send/receive, frontend parser).
 
 ## Known Environment Assumptions
 - Windows + MSVC 2022 toolchain.

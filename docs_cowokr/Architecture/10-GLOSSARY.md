@@ -6,8 +6,9 @@
 - RTCP: RTP control protocol for quality/statistics feedback.
 - NALU: Network Abstraction Layer Unit (H.264/H.265 payload unit).
 - GOP: Group of Pictures, keyframe and dependent frame interval unit.
-- Probe: backend capture/analyze process (`RTSPProbe`).
-- Hub: frontend side control/visualization consumer in this repo.
+- Probe: backend capture/analyze process executable (`RTSPProbe`).
+- Hub: frontend side control/visualization executable (`RTSPAnalyzer`).
+- Product: one repository/product split into Hub/frontend + Probe/backend executables.
 - CaptureContext: backend per-stream session runtime object.
 - PacketIndex: lightweight row-level packet summary for UI lists.
 - ProbeSummary: periodic aggregate metrics payload (pps, bitrate, loss, jitter, etc.).

@@ -40,6 +40,8 @@ Read these first, in this order:
 - `diagnostic_event_timeline` is now part of the compact AI context, and `diagnostic_event_window` is a bounded provider-backed tool for filtered event forensics.
 - `raw_evidence_index` in the compact context is a bounded availability map for cross-linked packet, NALU, signaling, SDP, and diagnostic evidence windows.
 - `raw_evidence_bundle` is the composite provider-backed tool for correlated packet, NALU, event, signaling, and SDP windows. It remains bounded and uses `include_sensitive` to gate raw excerpts.
+- GOP or bitstream questions should prefer `gop_nalu_window` first; reserve `diagnostic_event_window` for explicit event, severity, or timeline requests.
+- After local tool results are returned, the model must produce a final answer and must not stop at tool_calls-only output.
 - AI evidence stays bounded by default. Raw event excerpts, payload excerpts, and sensitive fields require explicit tool arguments plus `includeSensitive=true`.
 
 ## Token Saving Practices
