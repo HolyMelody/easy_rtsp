@@ -50,6 +50,10 @@ private:
     void sendFrame(QTcpSocket* client, protocol::MessageType type, const QByteArray& payload);
     void handleInterleavedData(QTcpSocket* client, const QByteArray& data);
 
+    // Synchronous stop() before deleteLater() — required so the TShark thread is torn
+    // down before ~CaptureContext runs from the event loop.
+    void destroyContextFor(QTcpSocket* client);
+
     QTcpServer* m_server;
     QVector<QTcpSocket*> m_clients;
     QMap<QTcpSocket*, CaptureContext*> m_clientContexts;

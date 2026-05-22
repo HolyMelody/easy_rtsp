@@ -225,6 +225,13 @@ ProbeControlCenter::~ProbeControlCenter() {
     if (m_server) m_server->close();
 }
 
+void ProbeControlCenter::destroyContextFor(QTcpSocket* client) {
+    if (CaptureContext* ctx = m_clientContexts.take(client)) {
+        ctx->stop();
+        ctx->deleteLater();
+    }
+}
+
 bool ProbeControlCenter::startServer(quint16 port) {
     if (!m_server->listen(QHostAddress::Any, port)) {
         qCritical() << "Probe Server failed to start:" << m_server->errorString();
@@ -255,13 +262,7 @@ void ProbeControlCenter::onClientDisconnected() {
     QTcpSocket* client = qobject_cast<QTcpSocket*>(sender());
     if (client) {
         m_clients.removeAll(client);
-        if (m_clientContexts.contains(client)) {
-            CaptureContext* ctx = m_clientContexts.take(client);
-            // Must stop synchronously to ensure TShark thread cleanup
-            // before deleteLater destroys the object
-            ctx->stop();
-            ctx->deleteLater();
-        }
+        destroyContextFor(client);
         m_interleavedBuffers.remove(client);
         m_lastHeartbeat.remove(client);
         client->deleteLater();
@@ -403,10 +404,7 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
                     << "urlLen:" << urlLen
                     << "requestedIface:" << (requestedIface.isEmpty() ? "AUTO" : requestedIface);
 
-            if (m_clientContexts.contains(client)) {
-                m_clientContexts[client]->stop();
-                m_clientContexts[client]->deleteLater();
-            }
+            destroyContextFor(client);
 
             CaptureContext* ctx = new CaptureContext(url, this);
             m_clientContexts[client] = ctx;
@@ -439,8 +437,7 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
                     qWarning() << "[PROBE] Interface detection failed for" << hostIp << ", capture aborted";
                     sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
                               QString("ERROR: Interface detection failed for %1. Capture not started; choose a concrete interface instead of AUTO.").arg(hostIp).toUtf8());
-                    ctx->deleteLater();
-                    m_clientContexts.remove(client);
+                    destroyContextFor(client);
                     break;
                 }
 
@@ -453,8 +450,7 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
             if (!ok) {
                 sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
                           QString("ERROR: Failed to start capture. Check tshark installation/permissions/interface=%1").arg(targetInterface).toUtf8());
-                ctx->deleteLater();
-                m_clientContexts.remove(client);
+                destroyContextFor(client);
             }
             break;
         }
@@ -467,10 +463,7 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
         case protocol::MessageType::RESET_CAPTURE:
             qInfo() << "[PROBE] Received RESET_CAPTURE - performing emergency cleanup";
             if (m_clientContexts.contains(client)) {
-                CaptureContext* ctx = m_clientContexts[client];
-                ctx->stop();
-                m_clientContexts.remove(client);
-                ctx->deleteLater();
+                destroyContextFor(client);
                 qInfo() << "[PROBE] Old context destroyed for reset";
             }
             break;
@@ -520,11 +513,7 @@ void ProbeControlCenter::checkClientHealth() {
         client->disconnectFromHost();
 
         m_clients.removeAll(client);
-        if (m_clientContexts.contains(client)) {
-            CaptureContext* ctx = m_clientContexts.take(client);
-            ctx->stop();
-            ctx->deleteLater();
-        }
+        destroyContextFor(client);
         m_interleavedBuffers.remove(client);
         m_lastHeartbeat.remove(client);
         client->deleteLater();

@@ -6,6 +6,7 @@
 #include "TSharkParserWorker.h"
 #include <QDebug>
 #include <QFileInfo>
+#include <QHash>
 #include <QNetworkAddressEntry>
 #include <QCoreApplication>
 #include <QVariant>
@@ -24,30 +25,35 @@ namespace nccs {
 namespace {
 
 #ifdef Q_OS_WIN
-QString interfaceGuidForIndex(ULONG ifIndex)
+// Enumerate Windows adapters once and return an IfIndex -> adapter-GUID map.
+// QNetworkInterface::name() does not expose the GUID on Windows, so we cross-reference
+// via the iphlpapi index here. The map is intended to be built once per detection pass.
+QHash<ULONG, QString> buildIfIndexToGuidMap()
 {
+    QHash<ULONG, QString> result;
     ULONG outBufLen = 15000;
-    QByteArray buffer(static_cast<int>(outBufLen), 0);
+    QByteArray buffer;
+    buffer.resize(static_cast<int>(outBufLen));
     IP_ADAPTER_ADDRESSES* addresses = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
-    ULONG result = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX, nullptr, addresses, &outBufLen);
-    if (result == ERROR_BUFFER_OVERFLOW) {
+    ULONG rc = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX, nullptr, addresses, &outBufLen);
+    if (rc == ERROR_BUFFER_OVERFLOW) {
         buffer.resize(static_cast<int>(outBufLen));
         addresses = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
-        result = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX, nullptr, addresses, &outBufLen);
+        rc = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX, nullptr, addresses, &outBufLen);
     }
-    if (result != NO_ERROR) {
-        return QString();
+    if (rc != NO_ERROR) {
+        qWarning() << "[TShark] GetAdaptersAddresses failed:" << rc;
+        return result;
     }
 
     for (IP_ADAPTER_ADDRESSES* current = addresses; current; current = current->Next) {
-        if (current->IfIndex == ifIndex || current->Ipv6IfIndex == ifIndex) {
-            const QString adapterName = QString::fromLatin1(current->AdapterName).trimmed();
-            if (!adapterName.isEmpty()) {
-                return adapterName.toLower();
-            }
-        }
+        const QString adapterName = QString::fromLatin1(current->AdapterName).trimmed().toLower();
+        if (adapterName.isEmpty()) continue;
+        // QNetworkInterface::index() reports the IPv4 IfIndex on Windows; the subnet match
+        // upstream only fires for IPv4 entries, so keying on IfIndex (not Ipv6IfIndex) is correct.
+        result.insert(current->IfIndex, adapterName);
     }
-    return QString();
+    return result;
 }
 #endif
 
@@ -216,6 +222,10 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
     // Ensure interface list is cached before detection
     cacheInterfaceList();
 
+#ifdef Q_OS_WIN
+    const QHash<ULONG, QString> ifIndexToGuid = buildIfIndexToGuidMap();
+#endif
+
     // Step 1: Find which local interface is on the same subnet as hostIp
     for (const QNetworkInterface& iface : QNetworkInterface::allInterfaces()) {
         if (iface.flags() & QNetworkInterface::IsLoopBack) continue;
@@ -231,7 +241,7 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
             if ((local & mask) == (target & mask)) {
                 QString windowsGuid;
 #ifdef Q_OS_WIN
-                windowsGuid = interfaceGuidForIndex(static_cast<ULONG>(iface.index()));
+                windowsGuid = ifIndexToGuid.value(static_cast<ULONG>(iface.index()));
 #endif
 
                 qDebug() << "[TShark] Subnet match:" << hostIp << "<->" << entry.ip().toString()
@@ -245,24 +255,19 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
                     return idx;
                 }
 
-                // Fallback: localized adapter names still vary, so keep a soft description match.
-                QProcess listProc;
-                listProc.start(m_tsharkPath, QStringList{"-D"});
-                if (listProc.waitForStarted() && listProc.waitForFinished(5000)) {
-                    QString output = QString::fromLocal8Bit(listProc.readAllStandardOutput());
-                    QString humanName = iface.humanReadableName();
-                    // Some Windows systems use localized adapter names.
-                    for (const QString& line : output.split('\n')) {
-                        if (line.contains(humanName, Qt::CaseInsensitive) || 
-                            (humanName.contains("Ethernet", Qt::CaseInsensitive) && line.contains("Ethernet", Qt::CaseInsensitive)) ||
-                            (humanName.contains("WLAN") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive) || line.contains("鏃犵嚎", Qt::CaseInsensitive))) ||
-                            (humanName.contains("鏃犵嚎") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive)))) {
-                            int dotPos = line.trimmed().indexOf('.');
-                            if (dotPos > 0) {
-                                QString idx = line.trimmed().left(dotPos).trimmed();
-                                qDebug() << "[TShark] Matched by description match (" << humanName << ") -> index" << idx;
-                                return idx;
-                            }
+                // Fallback: Windows localized adapter names (e.g. zh-CN "无线网络") don't match
+                // the GUID-keyed cache, so do a soft description match against m_interfaceList.
+                const QString humanName = iface.humanReadableName();
+                for (const QString& line : m_interfaceList) {
+                    if (line.contains(humanName, Qt::CaseInsensitive) ||
+                        (humanName.contains("Ethernet", Qt::CaseInsensitive) && line.contains("Ethernet", Qt::CaseInsensitive)) ||
+                        (humanName.contains("WLAN") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive) || line.contains("鏃犵嚎", Qt::CaseInsensitive))) ||
+                        (humanName.contains("鏃犵嚎") && (line.contains("WLAN", Qt::CaseInsensitive) || line.contains("Wi-Fi", Qt::CaseInsensitive)))) {
+                        int dotPos = line.indexOf('.');
+                        if (dotPos > 0) {
+                            QString idx = line.left(dotPos).trimmed();
+                            qDebug() << "[TShark] Matched by description match (" << humanName << ") -> index" << idx;
+                            return idx;
                         }
                     }
                 }

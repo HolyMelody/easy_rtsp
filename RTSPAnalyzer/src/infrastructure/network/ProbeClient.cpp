@@ -561,13 +561,13 @@ void ProbeClient::processMessage(ProbeMessageType type, const QByteArray& payloa
                 text = QString::fromUtf8(payload);
             }
             QString level = "DEBUG";
-            const QString normalized = text.trimmed();
-            if (normalized.startsWith("ERROR:", Qt::CaseInsensitive)) {
-                level = "ERROR";
-            } else if (normalized.startsWith("WARN:", Qt::CaseInsensitive)) {
-                level = "WARN";
-            } else if (!normalized.isEmpty()) {
-                level = "INFO";
+            if (!text.isEmpty()) {
+                const QString normalized = text.trimmed();
+                if (normalized.startsWith("ERROR:", Qt::CaseInsensitive)) {
+                    level = "ERROR";
+                } else if (normalized.startsWith("WARN:", Qt::CaseInsensitive)) {
+                    level = "WARN";
+                }
             }
             emit logMessage(QString("Heartbeat ACK received") + (text.isEmpty() ? "" : ": " + text), level);
             break;

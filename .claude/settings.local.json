@@ -16,7 +16,8 @@
       "Bash(cmake --build . --config Release)",
       "Bash(powershell -NoProfile -ExecutionPolicy Bypass scripts/sync_architecture.ps1)",
       "Bash(cmake --build . --target rtsp_analyzer_core --config Debug)",
-      "Bash(cmake --build . --config Debug)"
+      "Bash(cmake --build . --config Debug)",
+      "Bash(grep -E \"\\\\.\\(cpp|h\\)$\")"
     ]
   }
 }
