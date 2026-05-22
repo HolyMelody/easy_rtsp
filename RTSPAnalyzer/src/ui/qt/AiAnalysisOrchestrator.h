@@ -24,14 +24,23 @@ public:
     static QVector<ToolSuggestion> suggestTools(const QString& question, const QJsonObject& contextSnapshot);
     static QString buildStrategyHint(const QString& question, const QJsonObject& contextSnapshot);
     static QString buildToolSelectionPrompt(const QString& question, const QJsonObject& contextSnapshot);
+    struct BudgetConfig {
+        int contextBudget = 120000;
+        int toolCatalogBudget = 30000;
+        int priorNotesBudget = 60000;
+    };
+
     static QString buildUserContent(const QString& question,
                                     const QJsonDocument& contextDoc,
                                     const QJsonObject& toolCatalog,
-                                    const QStringList& priorToolNotes);
+                                    const QStringList& priorToolNotes,
+                                    const BudgetConfig& budget = BudgetConfig());
+    static bool isReasoningModel(const QString& model);
     static QJsonObject buildMessageBody(const QString& model,
                                         double temperature,
                                         const QString& systemPrompt,
-                                        const QString& userContent);
+                                        const QString& userContent,
+                                        int maxTokens = 16384);
     static QString extractCompletionText(const QByteArray& payload);
     static QString extractFinishReason(const QByteArray& payload);
     static bool responseLikelyTruncated(const QByteArray& payload, const QString& assistantText);

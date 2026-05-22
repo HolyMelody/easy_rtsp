@@ -226,16 +226,16 @@ void RTSPAnalysisPage::applyModernStyle()
 
         /* 2. Control Panel Header styling (Fluent Acrylic concept) */
         QWidget#controlPanel {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #FFFFFF, stop:1 #F9FAFB);
-            border-bottom: 1px solid #E5E7EB;
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                                        stop:0 #FFFFFF, stop:0.55 #F7FAFF, stop:1 #F3F7FD);
+            border-bottom: 1px solid #D9E5F6;
         }
 
         QLabel#controlCaption {
-            color: #4B5563;
+            color: #52607A;
             font-size: 11px;
             font-weight: 700;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.8px;
             text-transform: uppercase;
         }
 
@@ -310,7 +310,7 @@ void RTSPAnalysisPage::applyModernStyle()
         /* Accent start/stop button styling */
         QPushButton#playButton {
             min-width: 100px;
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2563EB, stop:1 #1D4ED8);
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #2563EB, stop:1 #0F5BD7);
             border: 1px solid #1D4ED8;
             color: #FFFFFF;
         }
@@ -327,7 +327,7 @@ void RTSPAnalysisPage::applyModernStyle()
 
         QPushButton#pauseButton {
             min-width: 70px;
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #EF4444, stop:1 #DC2626);
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #EF4444, stop:1 #D92D20);
             border: 1px solid #DC2626;
             color: #FFFFFF;
         }
@@ -346,7 +346,7 @@ void RTSPAnalysisPage::applyModernStyle()
         QLabel#statusBadge {
             padding: 6px 14px;
             border-radius: 14px;
-            background: #EFF6FF;
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #EFF6FF, stop:1 #DBEAFE);
             color: #1D4ED8;
             font-weight: 700;
             border: 1px solid #DBEAFE;
@@ -355,25 +355,31 @@ void RTSPAnalysisPage::applyModernStyle()
 
         /* 3. Metric Pills styling */
         QFrame#metricPill {
-            background: #FFFFFF;
-            border: 1.5px solid #E5E7EB;
-            border-radius: 10px;
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #FFFFFF, stop:1 #F8FAFC);
+            border: 1px solid #D9E2EF;
+            border-radius: 14px;
         }
 
         QFrame#metricPill:hover {
-            border-color: #CBD5E1;
+            border-color: #BFDBFE;
+            background: #FFFFFF;
+        }
+
+        QFrame#metricPill[role="status"] {
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #F8FBFF, stop:1 #EEF5FF);
+            border-color: #C7DAF7;
         }
 
         QLabel#metricKey {
-            color: #6B7280;
+            color: #64748B;
             font-size: 11px;
             font-weight: 700;
-            letter-spacing: 0.3px;
+            letter-spacing: 0.6px;
         }
 
         QLabel#metricValue {
             color: #111827;
-            font-size: 13px;
+            font-size: 14px;
             font-weight: 800;
         }
         

@@ -255,15 +255,25 @@ void RTSPAnalysisPage::setupControlBar()
     m_aiImmersiveChatBtn->setToolTip("Enter a focused AI workspace while keeping AI context and provider settings visible.");
     connect(m_aiImmersiveChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiToggleImmersiveChat);
 
-    auto* liveTag = new QLabel("Live Status", m_controlPanel);
+    auto* liveTag = new QLabel("Frontend", m_controlPanel);
     liveTag->setObjectName("controlCaption");
+    auto* backendTag = new QLabel("Backend Probe", m_controlPanel);
+    backendTag->setObjectName("controlCaption");
 
     m_statusLabel = new QLabel("Idle", m_controlPanel);
     m_statusLabel->setObjectName("statusBadge");
-    m_statusLabel->setMinimumWidth(150);
-    m_statusLabel->setMaximumWidth(320);
+    m_statusLabel->setMinimumWidth(112);
+    m_statusLabel->setMaximumWidth(220);
     m_statusLabel->setWordWrap(false);
-    m_statusLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    m_statusLabel->setAlignment(Qt::AlignCenter);
+    m_statusLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    m_probeInlineSummaryLabel = new QLabel("Waiting for probe data", m_controlPanel);
+    m_probeInlineSummaryLabel->setObjectName("metricKey");
+    m_probeInlineSummaryLabel->setMinimumWidth(220);
+    m_probeInlineSummaryLabel->setMaximumWidth(360);
+    m_probeInlineSummaryLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_probeInlineSummaryLabel->setWordWrap(false);
+    m_probeInlineSummaryLabel->setToolTip("Backend probe summary");
 
     auto* mainRow = new QHBoxLayout();
     mainRow->setContentsMargins(0, 0, 0, 0);
@@ -287,6 +297,9 @@ void RTSPAnalysisPage::setupControlBar()
     settingsRow->addStretch();
     settingsRow->addWidget(liveTag);
     settingsRow->addWidget(m_statusLabel);
+    settingsRow->addSpacing(10);
+    settingsRow->addWidget(backendTag);
+    settingsRow->addWidget(m_probeInlineSummaryLabel);
     rootLayout->addLayout(settingsRow);
 
     auto* metricsRow = new QHBoxLayout();
@@ -299,12 +312,11 @@ void RTSPAnalysisPage::setupControlBar()
     m_jitterValLabel = new QLabel("0.0", m_controlPanel);
     m_sessionRuntimeLabel = new QLabel("--:--", m_controlPanel);
 
-    auto addMetricPill = [&](const QString& labelText, QLabel* valueLabel) {
+    auto addMetricPill = [&](const QString& labelText, QLabel* valueLabel, int minWidth = 132, int maxWidth = 168) {
         auto* pill = new QFrame(m_controlPanel);
-        pill->setStyleSheet(nccs::theme::metricPillStyle());
         pill->setObjectName("metricPill");
-        pill->setMinimumWidth(132);
-        pill->setMaximumWidth(168);
+        pill->setMinimumWidth(minWidth);
+        pill->setMaximumWidth(maxWidth);
         auto* pillLayout = new QHBoxLayout(pill);
         pillLayout->setContentsMargins(12, 6, 12, 6);
         pillLayout->setSpacing(8);

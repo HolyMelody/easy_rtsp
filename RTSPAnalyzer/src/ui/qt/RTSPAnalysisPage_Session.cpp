@@ -392,8 +392,10 @@ QString diagnosisCardHtml(const QVariantMap& metadata)
                      source.value("confidence").toString().toHtmlEscaped());
         }
         if (sources.size() > maxSources) {
-            html += QString("<div style='font-size:11px;color:#64748B;'>+%1 more bounded sources in AI Context.</div>")
-                .arg(sources.size() - maxSources);
+            html += QString("<div style='font-size:11px;color:#64748B;margin-top:4px;'>"
+                            "Showing %1 of %2 sources here — the AI received the full list.</div>")
+                .arg(maxSources)
+                .arg(sources.size());
         }
         html += "</div>";
     }
@@ -475,6 +477,7 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
     if (m_packetDetailPresenter) {
         m_packetDetailPresenter->clear();
     }
+    resetProbeCaptureState();
     m_lastSdpInfo = SDPInfo();
     m_localGopIndex = 0;
     m_naluPendingQueue.clear();
@@ -551,15 +554,11 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
     }, Qt::SingleShotConnection);
 
     if (m_probeClient && m_probeClient->isConnected() && m_probeLinkageToggle && m_probeLinkageToggle->isChecked()) {
-        QString iface = selectedIface;
-        if (iface == "AUTO") {
-            iface.clear();
-        }
+        const QString iface = selectedIface.compare("AUTO", Qt::CaseInsensitive) == 0 ? QString() : selectedIface.trimmed();
         if (iface.isEmpty() && m_probeLogView) {
             m_probeLogView->append("[INFO] Probe capture interface: AUTO. Backend resolver will choose the NIC.");
         }
-        m_probeClient->sendSubscribeDiagnosis();
-        m_probeClient->sendStartCapture(url, iface);
+        ensureProbeCaptureArmed("play-entry", true);
     }
 }
 
@@ -580,7 +579,9 @@ void RTSPAnalysisPage::onPauseClicked()
     }
     if (m_probeClient && m_probeClient->isConnected()) {
         m_probeClient->sendStopCapture();
+        m_probeClient->sendResetCapture();
     }
+    resetProbeCaptureState();
     if (m_statusLabel) {
         m_statusLabel->setText("Stopped");
     }
@@ -794,6 +795,7 @@ void RTSPAnalysisPage::rebuildAiProviderSelector()
         if (m_aiApiKeyInput) m_aiApiKeyInput->clear();
         if (m_aiTimeoutInput) m_aiTimeoutInput->setText("15000");
         if (m_aiTemperatureInput) m_aiTemperatureInput->setText("0.2");
+        if (m_aiMaxTokensInput) m_aiMaxTokensInput->setText("16384");
         if (m_aiStatusLabel) {
             m_aiStatusLabel->setText("AI service not configured");
         }
@@ -822,6 +824,10 @@ void RTSPAnalysisPage::onAiProviderSelectionChanged(int index)
     if (m_aiApiKeyInput) m_aiApiKeyInput->setText(cfg.value("api_key").toString());
     if (m_aiTimeoutInput) m_aiTimeoutInput->setText(QString::number(cfg.value("timeout_ms").toInt()));
     if (m_aiTemperatureInput) m_aiTemperatureInput->setText(cfg.value("temperature").toString());
+    if (m_aiMaxTokensInput) {
+        const int mt = cfg.value("max_tokens").toInt();
+        m_aiMaxTokensInput->setText(QString::number(mt > 0 ? mt : 16384));
+    }
     if (m_aiStatusLabel) m_aiStatusLabel->setText("AI provider loaded. Online call is feature-flagged off.");
 }
 
@@ -851,6 +857,7 @@ void RTSPAnalysisPage::onAiSaveConfig()
     cfg["api_key"] = m_aiApiKeyInput ? m_aiApiKeyInput->text() : QString();
     cfg["timeout_ms"] = m_aiTimeoutInput ? m_aiTimeoutInput->text().toInt() : 15000;
     cfg["temperature"] = m_aiTemperatureInput ? m_aiTemperatureInput->text().trimmed() : QString();
+    cfg["max_tokens"] = m_aiMaxTokensInput ? qMax(1024, m_aiMaxTokensInput->text().toInt()) : 16384;
 
     int existing = -1;
     for (int i = 0; i < m_aiState.providerConfigs.size(); ++i) {
@@ -1170,6 +1177,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     const int configuredTimeoutMs = m_aiTimeoutInput ? m_aiTimeoutInput->text().toInt() : 15000;
     const int timeoutMs = qMax(60000, configuredTimeoutMs);
     const double temperature = m_aiTemperatureInput ? m_aiTemperatureInput->text().toDouble() : 0.2;
+    const int maxTokens = m_aiMaxTokensInput ? qMax(1024, m_aiMaxTokensInput->text().toInt()) : 16384;
     const QString displayQuestion = question.isEmpty()
         ? QString("Analyze the current RTSP diagnostic context.")
         : question;
@@ -1252,7 +1260,7 @@ void RTSPAnalysisPage::onAiRunAnalysis()
             roundQuestion += continuationInstruction.trimmed();
         }
         const QString userContent = buildAiAnalysisUserContent(roundQuestion, contextDoc, toolCatalog, cumulativeToolNotes);
-        const QJsonObject body = buildAiAnalysisMessageBody(model, temperature, systemPrompt, userContent);
+        const QJsonObject body = buildAiAnalysisMessageBody(model, temperature, systemPrompt, userContent, maxTokens);
         QNetworkReply* reply = manager->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
 
         auto* timeout = new QTimer(reply);
@@ -1470,9 +1478,10 @@ QString RTSPAnalysisPage::buildAiAnalysisUserContent(const QString& question,
 QJsonObject RTSPAnalysisPage::buildAiAnalysisMessageBody(const QString& model,
                                                          double temperature,
                                                          const QString& systemPrompt,
-                                                         const QString& userContent) const
+                                                         const QString& userContent,
+                                                         int maxTokens) const
 {
-    return AiAnalysisOrchestrator::buildMessageBody(model, temperature, systemPrompt, userContent);
+    return AiAnalysisOrchestrator::buildMessageBody(model, temperature, systemPrompt, userContent, maxTokens);
 }
 
 QString RTSPAnalysisPage::extractAiCompletionText(const QByteArray& payload) const

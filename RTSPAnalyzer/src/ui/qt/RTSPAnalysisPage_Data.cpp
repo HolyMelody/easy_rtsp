@@ -557,15 +557,8 @@ void RTSPAnalysisPage::onConnectionStatusChanged(const QString& status)
         m_statusLabel->setText(status);
     }
     const QString lowered = status.trimmed().toLower();
-    if (m_probeClient && m_probeClient->isConnected() && m_isAnalyzing
-        && m_urlInput && !m_urlInput->text().trimmed().isEmpty()
-        && (lowered.contains("playing") || lowered.contains("connected"))) {
-        const QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString() : QString("AUTO");
-        m_probeClient->sendSubscribeDiagnosis();
-        m_probeClient->sendStartCapture(m_urlInput->text().trimmed(), iface == "AUTO" ? QString() : iface);
-        if (m_probeLogView) {
-            m_probeLogView->append(QString("[INFO] Probe capture armed from status change: %1").arg(status));
-        }
+    if ((lowered.contains("playing") || lowered.contains("connected")) && m_probeClient && m_probeClient->isConnected()) {
+        ensureProbeCaptureArmed(QString("session-status:%1").arg(status), false);
     }
     if (lowered.contains("error") || lowered.contains("failed") || lowered.contains("disconnect")) {
         recordDiagnosticEvent("RTSP",
@@ -833,17 +826,71 @@ void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
     if (m_probeConnectionStatus) {
         m_probeConnectionStatus->setText(connected ? "Probe: connected" : "Probe: disconnected");
     }
+    if (m_probeInlineSummaryLabel && !connected) {
+        m_probeInlineSummaryLabel->setText("Waiting for probe data");
+        m_probeInlineSummaryLabel->setToolTip("Backend probe is disconnected");
+    }
+    if (m_probeSummaryLabel && !connected) {
+        m_probeSummaryLabel->setText("Backend summary: waiting for data");
+    }
 
     if (connected) {
         if (m_probeClient) {
-            m_probeClient->sendSubscribeDiagnosis();
-            if (m_shouldBeConnected && m_isAnalyzing && m_urlInput && !m_urlInput->text().trimmed().isEmpty()) {
-                const QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString() : QString("AUTO");
-                m_probeClient->sendStartCapture(m_urlInput->text().trimmed(), iface == "AUTO" ? QString() : iface);
-            }
+            ensureProbeCaptureArmed("probe-connected", true);
         }
     } else {
         m_useBackendTruth = false;
+        resetProbeCaptureState();
+    }
+}
+
+QString RTSPAnalysisPage::currentProbeInterfaceSelection() const
+{
+    const QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString().trimmed() : QString("AUTO");
+    return iface.compare("AUTO", Qt::CaseInsensitive) == 0 ? QString() : iface;
+}
+
+void RTSPAnalysisPage::resetProbeCaptureState()
+{
+    m_probeCaptureArmed = false;
+    m_probeEmptyWatchdogRaised = false;
+    m_probeCaptureSignature.clear();
+    m_probeCaptureArmTimeMs = 0;
+}
+
+void RTSPAnalysisPage::ensureProbeCaptureArmed(const QString& reason, bool forceReset)
+{
+    if (!m_probeClient || !m_probeClient->isConnected() || !m_shouldBeConnected || !m_isAnalyzing || !m_urlInput) {
+        return;
+    }
+
+    const QString url = m_urlInput->text().trimmed();
+    if (url.isEmpty()) {
+        return;
+    }
+
+    const QString iface = currentProbeInterfaceSelection();
+    const QString signature = QString("%1|%2").arg(url, iface);
+    if (!forceReset && m_probeCaptureArmed && m_probeCaptureSignature == signature) {
+        return;
+    }
+
+    m_probeClient->sendSubscribeDiagnosis();
+    if (forceReset || m_probeCaptureSignature != signature) {
+        m_probeClient->sendResetCapture();
+    }
+    m_probeClient->sendStartCapture(url, iface);
+
+    m_probeCaptureArmed = true;
+    m_probeEmptyWatchdogRaised = false;
+    m_probeCaptureSignature = signature;
+    m_probeCaptureArmTimeMs = QDateTime::currentMSecsSinceEpoch();
+
+    if (m_probeLogView) {
+        m_probeLogView->append(QString("[INFO] Probe capture armed (%1) for %2 on %3")
+            .arg(reason,
+                 redactRtspUrl(url),
+                 iface.isEmpty() ? QString("AUTO") : iface));
     }
 }
 
@@ -1019,10 +1066,9 @@ void RTSPAnalysisPage::refreshDeepDiagnosisTab(bool force)
         return;
     }
 
-    if (force || !m_deepDiagnosisTabPrimed) {
-        m_deepDiagnosisTabPrimed = true;
-        m_expertModel->forceRefresh();
-    }
+    // Deep Diagnosis is a live window; refresh the backing model whenever this tab is repainted.
+    m_deepDiagnosisTabPrimed = true;
+    m_expertModel->forceRefresh();
     ++m_deepDiagnosisTabRefreshCount;
     updateProtocolPie();
     if (m_deepDiagnosisTabRefreshCount <= 5 || (m_deepDiagnosisTabRefreshCount % 100) == 0) {
@@ -1067,12 +1113,19 @@ void RTSPAnalysisPage::refreshVisibleDirtyTab()
     }
 
     QWidget* tabWidget = m_analysisTabs->currentWidget();
-    if (!tabWidget || !m_dirtyTabs.contains(tabWidget)) {
+    if (!tabWidget) {
+        return;
+    }
+
+    const bool needsImmediateRefresh = (tabWidget == m_deepDiagnosisWidget)
+        || (tabWidget == m_rtpInventoryWidget)
+        || (tabWidget == m_diagnosticTimelineWidget);
+    if (!needsImmediateRefresh && !m_dirtyTabs.contains(tabWidget)) {
         return;
     }
 
     m_dirtyTabs.remove(tabWidget);
-    refreshTabScopedViews(tabWidget);
+    refreshTabScopedViews(tabWidget, needsImmediateRefresh);
 }
 
 void RTSPAnalysisPage::processDeferredUiRefresh()

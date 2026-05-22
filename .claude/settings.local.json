@@ -17,7 +17,11 @@
       "Bash(powershell -NoProfile -ExecutionPolicy Bypass scripts/sync_architecture.ps1)",
       "Bash(cmake --build . --target rtsp_analyzer_core --config Debug)",
       "Bash(cmake --build . --config Debug)",
-      "Bash(grep -E \"\\\\.\\(cpp|h\\)$\")"
+      "Bash(grep -E \"\\\\.\\(cpp|h\\)$\")",
+      "Bash(git commit -m ' *)",
+      "Bash(cmake --build . --config Release --target RTSPAnalyzer)",
+      "Bash(cmake --build build --config Release --target RTSPAnalyzer -- /m)",
+      "Bash(cmake --build build --config Release --target RTSPAnalyzer)"
     ]
   }
 }

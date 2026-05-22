@@ -496,16 +496,18 @@ bool RTSPPlayerController::playSelfResearch()
             // Hard timeout: interrupt callback couldn't abort FFmpeg (Windows TCP connect blocked)
             LOG_ERROR("[RTSP] HARD TIMEOUT: avformat_open_input did not return within timeout, forcing abort");
             std::cout << "[RTSP] HARD TIMEOUT: forcing abort after " << connectTimeoutSec << "s" << std::endl;
-            // Set shouldStop so interrupt callback returns quickly (if it eventually gets called)
             m_impl->shouldStop = true;
-            // Wait a bit more to give FFmpeg a chance to exit on its own
-            openFuture.wait_for(std::chrono::seconds(3));
-            // If still not returned, formatCtx may be in inconsistent state, but we can't safely free it
-            // Set formatCtx to null so later code skips cleanup
-            m_impl->formatCtx = nullptr;
-            m_impl->shouldStop = false; // Reset, allow future retries
+            // Wait for the async worker to actually finish. std::launch::async future destructor blocks anyway;
+            // doing it here explicitly lets us release the AVFormatContext to avoid native heap leaks across retries.
+            openFuture.wait();
+            (void)openFuture.get();
+            if (m_impl->formatCtx) {
+                avformat_close_input(&m_impl->formatCtx);
+                m_impl->formatCtx = nullptr;
+            }
+            m_impl->shouldStop = false;
             outRet = AVERROR_EXIT;
-            LOG_ERROR("[RTSP] avformat_open_input hard timeout, connection aborted");
+            LOG_ERROR("[RTSP] avformat_open_input hard timeout, resources released");
             return false;
         }
         

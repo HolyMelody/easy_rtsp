@@ -974,12 +974,16 @@ QJsonObject AiEvidenceProvider::executeToolCall(const QString& toolName,
 
 QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) const
 {
-    constexpr int kMaxRecentQosSamples = 8;
-    constexpr int kQosWindow = 20;
-    constexpr int kMaxRecentNalus = 40;
-    constexpr int kMaxRecentPackets = 30;
-    constexpr int kPacketScanWindow = 200;
-    constexpr int kMaxPacketIssues = 12;
+    // Widened windows so reasoning models receive enough evidence to derive their own conclusions
+    // rather than starving on the most recent dozen samples. Pruning to the byte budget happens
+    // downstream in AiAnalysisOrchestrator::pruneContextToBudget if the resulting JSON is still
+    // too large for the chosen model.
+    constexpr int kMaxRecentQosSamples = 32;
+    constexpr int kQosWindow = 80;
+    constexpr int kMaxRecentNalus = 200;
+    constexpr int kMaxRecentPackets = 120;
+    constexpr int kPacketScanWindow = 800;
+    constexpr int kMaxPacketIssues = 48;
 
     QJsonObject root;
     root["schema_version"] = "ai_context.v3";
@@ -1519,6 +1523,34 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
 
     root["diagnostic_event_timeline"] = buildDiagnosticEventTimeline(m_snapshot.diagnosticEvents, 20);
     root["event_timeline"] = buildEventTimeline(m_snapshot.contextEvents, 20);
+
+    // Tool usage hints — make it obvious to the model when to switch from summary fields to a
+    // bounded fetch tool. Reduces the chance the model spends its token budget reasoning about
+    // missing detail instead of asking for it.
+    QJsonArray hints;
+    auto addHint = [&hints](const QString& trigger, const QString& tool, const QString& example) {
+        QJsonObject h;
+        h["when"] = trigger;
+        h["call"] = tool;
+        h["example_arguments"] = example;
+        hints.append(h);
+    };
+    addHint("need raw signaling exchange for a specific RTSP method or status code",
+            "signaling_window",
+            "{\"method\":\"DESCRIBE\"} or {\"status_code\":401}");
+    addHint("need full RTP/RTCP packet bytes for jitter/loss anomaly window",
+            "packet_window",
+            "{\"start_ms\":<t0>,\"end_ms\":<t1>,\"protocol\":\"RTP\"}");
+    addHint("need detailed NALU sequence around a stall or freeze",
+            "gop_nalu_window",
+            "{\"start_index\":<i>,\"count\":120}");
+    addHint("need diagnostic event excerpts beyond the summary (e.g. ERROR category)",
+            "diagnostic_event_window",
+            "{\"category\":\"transport\",\"severity\":\"error\"}");
+    addHint("need the full evidence dump for a specific time slice",
+            "raw_evidence_bundle",
+            "{\"start_ms\":<t0>,\"end_ms\":<t1>}");
+    root["available_tools_hint"] = hints;
     return root;
 }
 

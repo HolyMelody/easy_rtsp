@@ -284,19 +284,93 @@ QString AiAnalysisOrchestrator::buildToolSelectionPrompt(const QString& question
     return lines.join("\n");
 }
 
+namespace {
+
+// Drop low-priority optional fields from the context JSON until the compact serialized
+// form fits within the byte budget. Keeps the JSON syntactically valid (no mid-string cuts).
+QJsonObject pruneContextToBudget(QJsonObject root, int budgetBytes)
+{
+    static const QStringList kDroppableInOrder = {
+        QStringLiteral("raw_evidence_index"),
+        QStringLiteral("event_timeline"),
+        QStringLiteral("packet_protocol_layer_summary"),
+        QStringLiteral("deep_analysis_summary"),
+        QStringLiteral("anomaly_snapshots"),
+        QStringLiteral("gop_video_diagnostics"),
+        QStringLiteral("signaling_shadow_log"),
+        QStringLiteral("context_layers"),
+    };
+
+    auto sizeOf = [&]() {
+        return QJsonDocument(root).toJson(QJsonDocument::Compact).size();
+    };
+
+    QStringList dropped;
+    for (const QString& key : kDroppableInOrder) {
+        if (sizeOf() <= budgetBytes) break;
+        if (root.contains(key)) {
+            root.remove(key);
+            dropped << key;
+        }
+    }
+
+    if (!dropped.isEmpty()) {
+        QJsonObject pruneNote;
+        pruneNote["reason"] = "context exceeded byte budget";
+        pruneNote["budget_bytes"] = budgetBytes;
+        pruneNote["dropped_fields"] = QJsonArray::fromStringList(dropped);
+        pruneNote["hint"] = "call raw_evidence_bundle / packet_window / signaling_window / gop_nalu_window / diagnostic_event_window to fetch dropped detail";
+        root["pruned_for_budget"] = pruneNote;
+    }
+    return root;
+}
+
+} // namespace
+
+bool AiAnalysisOrchestrator::isReasoningModel(const QString& model)
+{
+    const QString m = model.toLower();
+    return m.contains("reasoner")
+        || m.contains("flash")
+        || m.contains("r1")
+        || m.contains("thinking")
+        || m.contains("o1")
+        || m.contains("o3")
+        || m.contains("o4");
+}
+
 QString AiAnalysisOrchestrator::buildUserContent(const QString& question,
                                                  const QJsonDocument& contextDoc,
                                                  const QJsonObject& toolCatalog,
-                                                 const QStringList& priorToolNotes)
+                                                 const QStringList& priorToolNotes,
+                                                 const BudgetConfig& budget)
 {
     QString userContent = question;
+
+    QJsonObject contextObj = contextDoc.object();
+    contextObj = pruneContextToBudget(contextObj, budget.contextBudget);
+    const QByteArray contextBytes = QJsonDocument(contextObj).toJson(QJsonDocument::Compact);
     userContent += "\n\nDiagnostic context JSON:\n";
-    userContent += QString::fromUtf8(contextDoc.toJson(QJsonDocument::Compact)).left(9000);
+    userContent += QString::fromUtf8(contextBytes);
+
+    const QByteArray catalogBytes = QJsonDocument(toolCatalog).toJson(QJsonDocument::Compact);
     userContent += "\n\nLocal tool catalog JSON:\n";
-    userContent += QString::fromUtf8(QJsonDocument(toolCatalog).toJson(QJsonDocument::Compact)).left(5000);
+    if (catalogBytes.size() <= budget.toolCatalogBudget) {
+        userContent += QString::fromUtf8(catalogBytes);
+    } else {
+        userContent += QString::fromUtf8(catalogBytes.left(budget.toolCatalogBudget));
+        userContent += "\n/* tool catalog truncated; full set still callable via tool_calls */";
+    }
+
     if (!priorToolNotes.isEmpty()) {
+        const QString joined = priorToolNotes.join("\n\n");
         userContent += "\n\nPrior local tool results:\n";
-        userContent += priorToolNotes.join("\n\n").left(8000);
+        if (joined.size() <= budget.priorNotesBudget) {
+            userContent += joined;
+        } else {
+            userContent += joined.right(budget.priorNotesBudget);
+            userContent += "\n/* older tool results trimmed; recent results preserved */";
+        }
     }
     return userContent;
 }
@@ -304,7 +378,8 @@ QString AiAnalysisOrchestrator::buildUserContent(const QString& question,
 QJsonObject AiAnalysisOrchestrator::buildMessageBody(const QString& model,
                                                      double temperature,
                                                      const QString& systemPrompt,
-                                                     const QString& userContent)
+                                                     const QString& userContent,
+                                                     int maxTokens)
 {
     QJsonArray messages;
     messages.append(QJsonObject{{"role", "system"}, {"content", systemPrompt}});
@@ -313,8 +388,15 @@ QJsonObject AiAnalysisOrchestrator::buildMessageBody(const QString& model,
     QJsonObject body;
     body["model"] = model;
     body["messages"] = messages;
-    body["temperature"] = temperature;
-    body["max_tokens"] = 1800;
+
+    const bool reasoning = isReasoningModel(model);
+    // Reasoning models burn the budget on hidden chain-of-thought; double the ceiling so
+    // the visible `content` field is not starved.
+    const int effectiveMax = reasoning ? qMax(maxTokens, 32768) : qMax(1024, maxTokens);
+    body["max_tokens"] = effectiveMax;
+    if (!reasoning) {
+        body["temperature"] = temperature;
+    }
     return body;
 }
 

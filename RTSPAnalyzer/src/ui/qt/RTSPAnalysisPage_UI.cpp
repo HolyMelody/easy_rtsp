@@ -18,7 +18,9 @@ void RTSPAnalysisPage::onToggleProbeLinkage(bool enabled)
     if (!enabled) {
         if (m_probeClient->isConnected()) {
             m_probeClient->sendStopCapture();
+            m_probeClient->sendResetCapture();
         }
+        resetProbeCaptureState();
         return;
     }
 
@@ -27,11 +29,7 @@ void RTSPAnalysisPage::onToggleProbeLinkage(bool enabled)
         return;
     }
 
-    m_probeClient->sendSubscribeDiagnosis();
-    if (m_isAnalyzing && m_urlInput && !m_urlInput->text().trimmed().isEmpty()) {
-        const QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString() : QString("AUTO");
-        m_probeClient->sendStartCapture(m_urlInput->text().trimmed(), iface == "AUTO" ? QString() : iface);
-    }
+    ensureProbeCaptureArmed("probe-linkage-toggle", true);
 }
 
 void RTSPAnalysisPage::onProbeLogMessage(const QString& msg, const QString& type)

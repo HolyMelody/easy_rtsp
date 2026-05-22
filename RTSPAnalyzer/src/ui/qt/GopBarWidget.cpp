@@ -160,6 +160,11 @@ void GopBarWidget::startAnimation()
     }
 }
 
+bool GopBarWidget::gopHorizontalPanLocked() const
+{
+    return m_useGroupView;
+}
+
 void GopBarWidget::updateData(const QVector<NALUInfo>& history, const QVector<GopSummaryItem>& gops)
 {
     const QString cacheKey = buildCacheKey(history, gops);
@@ -192,7 +197,7 @@ void GopBarWidget::updateGopData()
     const double effectiveStep = qMax(cardWidth * m_gopViewZoomFactor, kMinCardStep);
     const double totalStreamWidth = qMax(0.0, m_gops.size() * effectiveStep + qMax(0, m_gops.size() - 1) * cardGap - cardGap);
     const double targetPan = qMax(0.0, totalStreamWidth - drawAreaWidth);
-    if (m_followLiveEdge) {
+    if (m_followLiveEdge || m_useGroupView) {
         m_gopViewPanOffset = targetPan;
         startAnimation();
     } else {
@@ -449,6 +454,9 @@ void GopBarWidget::setGroupViewEnabled(bool enabled)
 
 void GopBarWidget::setFollowLiveEdge(bool enabled)
 {
+    if (m_useGroupView) {
+        enabled = true;
+    }
     if (m_followLiveEdge == enabled) {
         return;
     }
@@ -803,6 +811,10 @@ void GopBarWidget::wheelEvent(QWheelEvent* event)
     // Horizontal scroll or Shift+wheel = pan, not zoom.
     const bool isPanScroll = event->angleDelta().x() != 0 || (event->modifiers() & Qt::ShiftModifier);
     if (isPanScroll) {
+        if (m_useGroupView && gopHorizontalPanLocked()) {
+            event->accept();
+            return;
+        }
         const double deltaPx = (event->angleDelta().x() != 0)
             ? -event->angleDelta().x()
             : -event->angleDelta().y();
@@ -827,14 +839,19 @@ void GopBarWidget::wheelEvent(QWheelEvent* event)
         const double step = event->angleDelta().y() > 0 ? 1.12 : (1.0 / 1.12);
         m_gopViewZoomFactor = qBound(kMinZoom, oldZoom * step, kMaxZoom);
 
-        if (m_followLiveEdge) {
+        if (!gopHorizontalPanLocked() && m_followLiveEdge) {
             m_followLiveEdge = false;
             emit followLiveEdgeChanged(false);
         }
-        // Pin the stream point under the cursor while zooming.
-        const double streamPoint = (cursorContentX + m_gopViewPanOffset) / qMax(0.01, oldZoom);
-        m_gopViewPanOffset = streamPoint * m_gopViewZoomFactor - cursorContentX;
-        clampGopPan();
+        if (gopHorizontalPanLocked()) {
+            m_followLiveEdge = true;
+            updateGopData();
+        } else {
+            // Pin the stream point under the cursor while zooming.
+            const double streamPoint = (cursorContentX + m_gopViewPanOffset) / qMax(0.01, oldZoom);
+            m_gopViewPanOffset = streamPoint * m_gopViewZoomFactor - cursorContentX;
+            clampGopPan();
+        }
     } else {
         const double frameCursorX = cursorPos.x() - static_cast<double>(kFrameLeftMargin);
         const double oldZoom = m_frameViewZoomFactor;
@@ -883,6 +900,10 @@ int GopBarWidget::gopIndexAtPos(const QPoint& pos) const
 
 void GopBarWidget::mouseMoveEvent(QMouseEvent* event)
 {
+    if (m_useGroupView && gopHorizontalPanLocked()) {
+        return;
+    }
+
     if (event->buttons() & Qt::LeftButton) {
         const int deltaX = event->pos().x() - m_lastMousePos.x();
         if (!m_dragging && qAbs(deltaX) >= kDragThresholdPx) {
@@ -940,7 +961,7 @@ void GopBarWidget::advancePanAnimation()
 {
     // Frame-rate-independent critically damped step: alpha = 1 - exp(-omega * dt).
     // dt clamped to 1..100 ms to stay numerically sane after a stall (e.g. tab inactive).
-    const qint64 dtMs = qBound<qint64>(1, m_animationClock.restart(), 100);
+    const qint64 dtMs = qBound<qint64>(qint64(1), m_animationClock.restart(), qint64(100));
     const double dt = static_cast<double>(dtMs) / 1000.0;
     const double alpha = 1.0 - std::exp(-kAnimOmega * dt);
 

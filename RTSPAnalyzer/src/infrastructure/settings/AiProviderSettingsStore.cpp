@@ -20,6 +20,8 @@ QVariantMap normalizeOne(const QVariantMap& in)
     out["api_key"] = in.value("api_key").toString();
     out["timeout_ms"] = qMax(1000, in.value("timeout_ms").toInt());
     out["temperature"] = in.value("temperature").toString().trimmed();
+    const int mt = in.value("max_tokens").toInt();
+    out["max_tokens"] = mt > 0 ? mt : 16384;
     if (out.value("provider").toString().isEmpty()) {
         out["provider"] = "default";
     }

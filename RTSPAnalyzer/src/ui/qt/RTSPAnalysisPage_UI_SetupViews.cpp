@@ -603,12 +603,12 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     heroLayout->setContentsMargins(18, 16, 18, 16);
     heroLayout->setSpacing(16);
     auto* heroText = new QVBoxLayout();
-    heroText->setSpacing(4);
+    heroText->setSpacing(6);
     auto* kicker = new QLabel("AI ANALYSIS", heroCard);
     kicker->setObjectName("aiSectionKicker");
     auto* title = new QLabel("AI Analysis", heroCard);
     title->setObjectName("aiTitle");
-    auto* subtitle = new QLabel("A bounded analysis workspace for chat, context preview, and provider configuration.", heroCard);
+    auto* subtitle = new QLabel("A sharper diagnostic copilot for chat, bounded evidence review, and provider control in one focused workspace.", heroCard);
     subtitle->setObjectName("aiSubtitle");
     subtitle->setWordWrap(true);
     heroText->addWidget(kicker);
@@ -626,8 +626,8 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
 
     auto* sidebar = new QWidget(page);
     m_aiSidebarWidget = sidebar;
-    sidebar->setMaximumWidth(400);
-    sidebar->setMinimumWidth(330);
+    sidebar->setMaximumWidth(420);
+    sidebar->setMinimumWidth(344);
     auto* sidebarLayout = new QVBoxLayout(sidebar);
     sidebarLayout->setContentsMargins(0, 0, 0, 0);
     sidebarLayout->setSpacing(14);
@@ -694,8 +694,13 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiApiKeyInput->setPlaceholderText("API key");
     m_aiTimeoutInput = new QLineEdit(configCard);
     m_aiTimeoutInput->setPlaceholderText("15000");
+    m_aiTimeoutInput->setToolTip("HTTP request timeout in ms");
     m_aiTemperatureInput = new QLineEdit(configCard);
     m_aiTemperatureInput->setPlaceholderText("0.2");
+    m_aiTemperatureInput->setToolTip("Sampling temperature (ignored for reasoning models)");
+    m_aiMaxTokensInput = new QLineEdit(configCard);
+    m_aiMaxTokensInput->setPlaceholderText("16384");
+    m_aiMaxTokensInput->setToolTip("Max completion tokens. Reasoning models are auto-bumped to ≥32768.");
 
     auto* providerLabel = new QLabel("Provider", configCard);
     providerLabel->setObjectName("aiFieldLabel");
@@ -709,6 +714,8 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     timeoutLabel->setObjectName("aiFieldLabel");
     auto* tempLabel = new QLabel("Temp", configCard);
     tempLabel->setObjectName("aiFieldLabel");
+    auto* maxTokensLabel = new QLabel("Max Tokens", configCard);
+    maxTokensLabel->setObjectName("aiFieldLabel");
     configLayout->addWidget(providerLabel, 0, 0);
     configLayout->addWidget(m_aiProviderCombo, 0, 1, 1, 3);
     configLayout->addWidget(baseUrlLabel, 1, 0);
@@ -722,12 +729,17 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     configLayout->addWidget(m_aiTimeoutInput, 4, 1);
     configLayout->addWidget(tempLabel, 4, 2);
     configLayout->addWidget(m_aiTemperatureInput, 4, 3);
+    configLayout->addWidget(maxTokensLabel, 5, 0);
+    configLayout->addWidget(m_aiMaxTokensInput, 5, 1, 1, 3);
 
     auto* configActions = new QHBoxLayout();
+    configActions->setSpacing(8);
     m_aiSaveConfigBtn = new QPushButton("Save", configCard);
     m_aiDeleteConfigBtn = new QPushButton("Delete", configCard);
     m_aiTestConnectionBtn = new QPushButton("Test Connection", configCard);
     m_aiSaveConfigBtn->setObjectName("aiPrimaryButton");
+    m_aiDeleteConfigBtn->setObjectName("aiGhostButton");
+    m_aiTestConnectionBtn->setObjectName("aiGhostButton");
     connect(m_aiSaveConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiSaveConfig);
     connect(m_aiDeleteConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiDeleteConfig);
     connect(m_aiTestConnectionBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiTestConnection);
@@ -736,7 +748,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     configActions->addWidget(m_aiDeleteConfigBtn);
     configActions->addWidget(m_aiTestConnectionBtn);
     configActions->addStretch();
-    configLayout->addLayout(configActions, 5, 0, 1, 4);
+    configLayout->addLayout(configActions, 6, 0, 1, 4);
     sidebarLayout->addWidget(configCard, 0);
     contentLayout->addWidget(sidebar, 0);
 
@@ -753,7 +765,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     auto* resultHeader = new QHBoxLayout();
     auto* resultTitle = new QLabel("Chat History", resultPanel);
     resultTitle->setObjectName("aiCardTitle");
-    auto* resultHint = new QLabel("Responses stay in a compact conversation rail, optimized for review and export.", resultPanel);
+    auto* resultHint = new QLabel("Responses stay in a structured conversation rail, tuned for review, follow-up, and export.", resultPanel);
     resultHint->setObjectName("aiCardHint");
     resultHint->setWordWrap(true);
     m_aiExportChatBtn = new QPushButton("Export Chat History", resultPanel);

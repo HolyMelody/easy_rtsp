@@ -7,6 +7,19 @@
 
 namespace nccs {
 
+namespace {
+
+QString backendProbeSummaryText(const ProbeSummary& summary)
+{
+    return QString("PPS %1 | Bitrate %2 kbps | Loss %3% | Jitter %4 ms")
+        .arg(QString::number(summary.pps, 'f', 1))
+        .arg(QString::number(summary.bitrateKbps, 'f', 1))
+        .arg(QString::number(summary.packetLossRate, 'f', 2))
+        .arg(QString::number(summary.jitterMs, 'f', 1));
+}
+
+}
+
 void RTSPAnalysisPage::reconnectProbeSignals()
 {
     if (!m_probeClient) {
@@ -105,11 +118,14 @@ void RTSPAnalysisPage::onProbeSummaryReceived(const ProbeSummary& summary)
         m_jitterValLabel->setText(QString::number(summary.jitterMs, 'f', 1));
     }
     if (m_probeSummaryLabel) {
-        m_probeSummaryLabel->setText(QString("PPS %1 | Bitrate %2 kbps | Loss %3% | Jitter %4 ms")
-            .arg(QString::number(summary.pps, 'f', 1))
-            .arg(QString::number(summary.bitrateKbps, 'f', 1))
-            .arg(QString::number(summary.packetLossRate, 'f', 2))
-            .arg(QString::number(summary.jitterMs, 'f', 1)));
+        m_probeSummaryLabel->setText(backendProbeSummaryText(summary));
+    }
+    if (m_probeInlineSummaryLabel) {
+        m_probeInlineSummaryLabel->setText(backendProbeSummaryText(summary));
+        m_probeInlineSummaryLabel->setToolTip(QString("Backend probe transport summary\nBuffer %1 ms | Overflow %2 | Underflow %3")
+            .arg(QString::number(summary.bufferWatermark, 'f', 1))
+            .arg(summary.bufferOverflows)
+            .arg(summary.bufferUnderflows));
     }
 }
 

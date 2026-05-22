@@ -17,6 +17,7 @@ constexpr int kMaxNaluHistory = 1000;
 constexpr int kMaxQosSamples = 120;
 constexpr int kMaxDiagnosticEvents = 200;
 constexpr int kMaxAnomalySnapshots = 20;
+constexpr int kMaxFrameDiagnostics = 10000;
 constexpr int kProtocolBucketSize = 256;
 
 QString displayProtocolBucket(const PacketSummary& packet)
@@ -545,6 +546,10 @@ void AnalysisSessionStore::updateFrameDiagnostics(const PacketSummary& packet)
         diag.health = PacketSummary::CRITICAL;
     } else if (packet.healthStatus == PacketSummary::DAMAGED && diag.health == PacketSummary::HEALTHY) {
         diag.health = PacketSummary::DAMAGED;
+    }
+    // videoFrameNo is monotonically increasing; QMap is sorted by key, so begin() is oldest.
+    while (m_frameDiagnostics.size() > kMaxFrameDiagnostics) {
+        m_frameDiagnostics.erase(m_frameDiagnostics.begin());
     }
     m_gopSummaryRequiresFullRebuild = true;
 }

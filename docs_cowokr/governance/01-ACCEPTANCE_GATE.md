@@ -28,6 +28,7 @@ A task is considered "Done" only if all items below are true:
 5. Evidence completeness
 - UI changes: if screenshot evidence is needed, request the user to capture it and save it under `artifacts/ui/current/` or `artifacts/ui/baseline/`.
 - Network/perf/probe changes: logs/metrics/traces evidence under `artifacts/`.
+- Deep Diagnosis / probe / RTP Inventory / Forensic Timeline changes: verify one real session where capture is armed and packet ingestion evidence appears after startup; "probe connected" alone is not sufficient evidence.
 
 6. Commit/push discipline
 - One commit = one business theme.

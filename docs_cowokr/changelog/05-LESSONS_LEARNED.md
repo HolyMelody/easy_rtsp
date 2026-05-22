@@ -27,6 +27,36 @@
 - Related Commit(s): pending
 
 ---
+- Lesson ID: LL-20260522-003
+- Date: 2026-05-22
+- Task/Scope: live-follow GOP conveyor behavior and control/AI surface polish
+- Symptom: GOP group view stopped showing the newest cards once horizontal pan was locked, the control bar still felt like two separate live-summary strips, and AI Analysis visually lagged behind the refreshed dashboard surfaces.
+- Root Cause: the first pan-lock change also zeroed the auto-follow offset, the control bar kept the live badge on one row and KPI pills on another, and AI Analysis still used a softer default card treatment than the rest of the app shell.
+- Fix: separated manual GOP pan lock from live-edge auto-follow so the latest GOPs keep sliding into view, merged the control bar into one primary live-summary lane, and strengthened the control/AI card gradients, borders, spacing, and hero treatment for a more intentional workspace.
+- New Guardrail Added: if a live timeline is locked for comparison, disable only manual horizontal movement; preserve animated live-edge following, and avoid splitting one live-summary concept across multiple top-bar rows.
+- Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/GopBarWidget.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Connections.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupCore.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Events.cpp; RTSPAnalyzer/src/ui/qt/UiTheme.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupViews.cpp; docs_cowokr/Architecture/16-Device-Side-Encoding-Diagnostic-Data-Contract.md
+- Agent Tool-Call Notes: kept the AI polish QSS/layout-only and did not alter provider persistence, context generation, or chat message data flow.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if the top area starts feeling duplicated again, collapse status and KPI text into one lane before adding any new badge or summary row.
+- Related Commit(s): pending
+
+---
+- Lesson ID: LL-20260522-002
+- Date: 2026-05-22
+- Task/Scope: GOP group-view pan lock and duplicate QoS summary cleanup
+- Symptom: the GOP overview could still be dragged horizontally in group mode even when users wanted a fixed comparison baseline, and the dashboard probe header repeated the same loss / bitrate / jitter trio already shown in the top control metrics.
+- Root Cause: `GopBarWidget` treated group mode and frame mode as equally pannable, and the probe summary text reused transport KPI text instead of contributing a distinct linkage-state summary.
+- Fix: locked horizontal pan in GOP group mode while preserving wheel zoom, updated the GOP mode helper copy to describe zoom-only comparison, and changed the probe summary header to show probe state plus buffer overflow/underflow context instead of duplicating top-level QoS KPIs.
+- New Guardrail Added: if a GOP comparison view is intended to act like a fixed ruler, keep its horizontal pan disabled and reserve repeated KPI text for a single primary location.
+- Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/GopBarWidget.cpp; RTSPAnalyzer/src/ui/qt/GopBarWidget.h; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Connections.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Probe.cpp; docs_cowokr/Architecture/16-Device-Side-Encoding-Diagnostic-Data-Contract.md
+- Agent Tool-Call Notes: kept the probe-area change text-only and did not change probe ingest, packet truth selection, or QoS calculation paths.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: if the GOP comparison lane feels unstable again, inspect whether pan was re-enabled in group mode before changing paint geometry or follow-live behavior.
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260522-002
 - Date: 2026-05-22
 - Task/Scope: probe auto-interface detection and empty diagnostics recovery
@@ -665,6 +695,21 @@
 - Environment Judgment: DEV_LOCAL
 - Production Risk Decision: Low
 - Reuse Instruction for Next Agent: if a build log references a different root than the edited tree, reconcile the root mapping before chasing the compile error
+- Related Commit(s): pending
+
+---
+- Lesson ID: LL-20260522-002
+- Date: 2026-05-22
+- Task/Scope: Deep Diagnosis empty-data recurrence专题 and probe capture startup hardening
+- Symptom: Deep Diagnosis, RTP Inventory, and Forensic Timeline could still all show no data again after multiple earlier fixes, even while probe connection status looked healthy.
+- Root Cause: this class of failure kept recurring because the startup contract was fragmented across multiple layers: (1) probe capture could be armed from several callbacks (`play`, probe-connected, session-status, linkage toggle), creating duplicate `START_CAPTURE` / delayed `RESET_CAPTURE` races; (2) "probe connected" was repeatedly treated as evidence, even though packet ingestion (`packetSummaryReceived`) is the real acceptance boundary; (3) packet producers and tab refresh logic had historically regressed independently, so later UI or lifecycle edits could re-break ingestion without obviously touching Deep Diagnosis code.
+- Fix: centralized probe capture arming behind one idempotent helper with de-duplication signature and bounded watchdog, reset that state explicitly on stop/shutdown/session reset, kept packet-facing tabs on deterministic visible refresh, and updated architecture + acceptance docs so future probe/tab work must prove packet-ingestion evidence instead of connection-only status.
+- New Guardrail Added: Deep Diagnosis capture startup must have one owner, one ingestion path, one bounded watchdog, and one evidence rule: no packet summaries within the startup window means the run is failing, regardless of connection state.
+- Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage.h; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Data.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Session.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_UI.cpp; docs_cowokr/Architecture/16-Device-Side-Encoding-Diagnostic-Data-Contract.md; docs_cowokr/governance/01-ACCEPTANCE_GATE.md
+- Agent Tool-Call Notes: reviewed git history plus lessons first, identified repeated regression families, then constrained the startup contract in code and docs instead of applying another isolated UI refresh patch.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: High
+- Reuse Instruction for Next Agent: if Deep Diagnosis is empty again, first audit whether any new callback can still send `START_CAPTURE` or `RESET_CAPTURE` outside the shared helper; then verify packet-ingestion evidence before touching the table view.
 - Related Commit(s): pending
 
 ---

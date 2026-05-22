@@ -166,19 +166,26 @@ Forward path:
 - Frame-expand mode must stay frame-first: preserve the legacy `I/P/B/SPS/PPS/VPS/SEI` labels and health ribbon, and do not surface GOP titles in the fallback path.
 - GOP-expand mode should read as a continuous horizontal pipeline of consecutive GOP cards, with per-GOP stats and horizontal scrolling as the primary interaction.
 - GOP pipeline scrolling should be visually smoothed, so the stream feels continuous instead of snapping between card positions.
+- When the GOP overview is used as a visual comparison lane, horizontal drag and wheel-pan should stay locked in group mode, but the viewport should still auto-follow the newest GOP so the stream keeps sliding like a conveyor while allowing zoom-only comparison.
 - GOP cards should not expose raw `start -> end` frame notation in the label strip; use a stage label such as `LIVE` / `DONE` and a representative frame reference instead.
 - Pre-IDR lead-in frames should stay outside the GOP counter until the first IDR establishes the first real GOP segment.
 - Zooming a GOP stream should preserve the current view anchor and clamp to the content bounds so cards never disappear off the track.
 - GOP follow mode should be driven by the widget's actual interaction state; any manual pan, wheel pan, or zoom interaction must clear live-edge follow so historical GOP cards can remain parked.
 - Deep Diagnosis data should be fed by both live-batch and offline-complete TShark outputs so the packet table cannot stall on one signal path only.
 - Deep Diagnosis packet data must enter the packet manager through one shared ingestion path for both single-packet and batch packet signals, then refresh the expert model after ingestion.
+- Probe-driven Deep Diagnosis capture must arm through one idempotent page helper only. Do not send `START_CAPTURE` from multiple UI callbacks (`play`, `connected`, `status changed`, toggle handlers) without a shared de-duplication guard.
+- Probe capture lifecycle must be explicit: `RESET_CAPTURE` is allowed only at session start, stream switch, manual linkage re-arm, or stop/shutdown. Do not emit a later reset from secondary callbacks after capture is already armed.
+- Probe-connected state is not acceptance evidence. A valid Deep Diagnosis startup requires `packetSummaryReceived` or equivalent packet ingestion evidence within a bounded window after arming capture.
+- When probe capture is armed and no packet summaries arrive within the watchdog window, the page must surface a visible warning and record a diagnostic event instead of failing silently.
 - Deep Diagnosis filter rebuilds should reuse the same packet-matching predicate for full scans and incremental batch updates so the model does not duplicate filter logic in multiple paths.
 - Deep Diagnosis packet updates should avoid unconditional `layoutAboutToBeChanged` / `layoutChanged` churn; only fire layout refreshes when the visible packet set actually changes.
+- Dashboard and top control surfaces should not duplicate live status/KPI strips in multiple rows; keep one primary live summary lane for runtime and transport KPIs, and use secondary headers for source, history, connection, or buffer context only.
 - Deep Diagnosis performance probes should stay lightweight and local to the hot path: record batch size, scanned rows, visible refresh counts, and paint/cache elapsed time without introducing a profiling framework.
 - GOP overview rendering must consume store-owned GOP summaries and widget-owned frame caches; paint code should not rebuild GOP spans or query `PacketIndexManager` for each visible frame.
 - GOP summary aggregation should append/update the `AnalysisSessionStore` summary cache during NALU ingestion; full summary rebuild is reserved for store-managed history-window compaction, cache mismatch, or legacy records without explicit `gop_index`.
 - Deep Diagnosis tab-entry refresh is a low-frequency priming path only; live packet updates must not reintroduce `forceRefresh` / `doItemsLayout` / `viewport()->update` as a per-batch refresh chain.
 - Analysis tabs refresh through a dirty/visible boundary: packet or GOP data arrival marks affected tabs dirty, and only the current visible tab runs its registered refresh callback.
+- If Deep Diagnosis, RTP Inventory, and Forensic Timeline all look empty together, treat it as an ingestion/startup contract failure first, not a widget-render problem.
 - GOP summary, protocol distribution, packet window counts, and AI preview invalidation must stay behind store/provider data-query boundaries; tab widgets consume refreshed snapshots instead of owning data calculation.
 - Shutdown-safe async callbacks must stop feeding UI state once teardown begins; late deferred startup work should early-return during close.
 - Deep Diagnosis tab visibility must not change the packet ingestion cadence; hiding the tab should never reduce TShark flush frequency to zero.

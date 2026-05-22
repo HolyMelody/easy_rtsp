@@ -218,7 +218,7 @@ void RTSPAnalysisPage::setupConnections()
                 return;
             }
 
-            const int currentVisible = static_cast<int>(m_packetManager->count());
+            const int currentVisible = m_expertModel->rowCount();
             const uint64_t totalGlobal = m_packetManager->currentSequence();
             m_packetCountLabel->setText(QString("Window: %1").arg(currentVisible));
             if (m_totalGlobalCountLabel) {
@@ -460,13 +460,21 @@ void RTSPAnalysisPage::onGopViewModeChanged(bool groupView)
             m_gopViewToggleBtn->blockSignals(false);
         }
     }
+    if (m_gopFollowToggleBtn) {
+        m_gopFollowToggleBtn->setEnabled(!groupView);
+        if (groupView && !m_gopFollowToggleBtn->isChecked()) {
+            m_gopFollowToggleBtn->blockSignals(true);
+            m_gopFollowToggleBtn->setChecked(true);
+            m_gopFollowToggleBtn->blockSignals(false);
+        }
+    }
     if (m_gopBarWidget) {
         m_gopBarWidget->setMinimumHeight(180);
         m_gopBarWidget->updateGeometry();
     }
     if (m_gopSummaryLabel) {
         m_gopSummaryLabel->setText(groupView
-            ? "Mode: By GOP. Click a GOP card for detail. Drag or wheel horizontally to inspect history."
+            ? "Mode: By GOP. Latest GOPs stay visible and slide like a conveyor. Horizontal pan is locked; use wheel to zoom for comparison."
             : "Mode: Expand by Frame. Wheel to zoom, drag to pan frame timeline.");
     }
 }
@@ -543,6 +551,31 @@ void RTSPAnalysisPage::updateRefreshCountdown()
 
     if (m_analysisTabs && m_analysisTabs->currentWidget() == m_aiAnalysisWidget) {
         refreshAiContextPreview(false);
+    }
+
+    if (m_probeCaptureArmed && !m_probeEmptyWatchdogRaised && m_isAnalyzing && m_probeClient && m_probeClient->isConnected()) {
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (m_probeCaptureArmTimeMs > 0
+            && nowMs - m_probeCaptureArmTimeMs >= 5000
+            && m_lastBackendDataTime < m_probeCaptureArmTimeMs) {
+            m_probeEmptyWatchdogRaised = true;
+            const QString iface = currentProbeInterfaceSelection();
+            const QString summary = QString("Probe capture armed for 5s but no backend packet summaries arrived. url=%1 iface=%2")
+                .arg(redactRtspUrl(m_activeSessionUrl.isEmpty() ? (m_urlInput ? m_urlInput->text().trimmed() : QString()) : m_activeSessionUrl),
+                     iface.isEmpty() ? QString("AUTO") : iface);
+            if (m_probeLogView) {
+                m_probeLogView->append(QString("[WARN] %1").arg(summary));
+            }
+            if (m_statusLabel) {
+                m_statusLabel->setText("Probe capture armed but no packets arrived");
+            }
+            recordDiagnosticEvent("PROBE",
+                                  "warning",
+                                  "Probe capture produced no packets",
+                                  summary,
+                                  "probe",
+                                  "Watchdog fired after 5000ms without packetSummaryReceived");
+        }
     }
 
     if (!m_batchCountdownLabel) {

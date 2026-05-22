@@ -159,6 +159,24 @@ void RTSPAnalysisPage::beginShutdown()
         m_refreshCountdownTimer->stop();
     }
 
+    if (m_probeClient && m_probeClient->isConnected()) {
+        m_probeClient->sendStopCapture();
+        m_probeClient->sendResetCapture();
+    }
+    resetProbeCaptureState();
+    if (m_tshark) {
+        m_tshark->stopCapture();
+    }
+    if (m_videoWidget) {
+        m_videoWidget->stop();
+    }
+    if (m_analyzer) {
+        m_analyzer->stopAnalysis();
+        if (!m_analyzer->wait(5000)) {
+            qWarning() << "[RTSPAnalysisPage] Analyzer thread wait timeout during shutdown.";
+        }
+    }
+
     if (m_analyzer) {
         disconnect(m_analyzer, nullptr, this, nullptr);
     }
@@ -178,24 +196,8 @@ void RTSPAnalysisPage::beginShutdown()
         disconnect(m_tshark, nullptr, this, nullptr);
     }
 
-    if (m_analyzer) {
-        m_analyzer->stopAnalysis();
-        if (!m_analyzer->wait(5000)) {
-            qWarning() << "[RTSPAnalysisPage] Analyzer thread wait timeout during shutdown.";
-        }
-    }
-
-    if (m_tshark) {
-        m_tshark->stopCapture();
-    }
-    if (m_probeClient && m_probeClient->isConnected()) {
-        m_probeClient->sendStopCapture();
-    }
     if (m_probeClient) {
         m_probeClient->disconnectFromProbe();
-    }
-    if (m_videoWidget) {
-        m_videoWidget->stop();
     }
 }
 

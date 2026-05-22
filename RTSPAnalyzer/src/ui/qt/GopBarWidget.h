@@ -35,6 +35,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
 
 private:
+    bool gopHorizontalPanLocked() const;
     void paintGopView(QPainter& painter);
     void paintFrameView(QPainter& painter);
     void paintControlHud(QPainter& painter);

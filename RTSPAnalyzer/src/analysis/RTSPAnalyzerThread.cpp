@@ -647,6 +647,10 @@ void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message, qint6
     {
         QMutexLocker locker(&m_mutex);
         m_signalingRecords.append(record);
+        constexpr int kMaxSignalingRecords = 500;
+        if (m_signalingRecords.size() > kMaxSignalingRecords) {
+            m_signalingRecords.remove(0, m_signalingRecords.size() - kMaxSignalingRecords);
+        }
         if (record.headers.contains("Content-Type") && record.headers["Content-Type"].contains("application/sdp")) {
             SDPParser sdpParser;
             m_sdpInfo = sdpParser.parse(record.rawBody);
@@ -694,6 +698,10 @@ void RTSPAnalyzerThread::setupFFmpegLogCallback() {
                                  line.contains("Transport:");
             if (isRtspRelated) {
                 QMutexLocker locker(&thread->m_ffmpegLogMutex);
+                constexpr int kMaxFfmpegLogQueue = 5000;
+                if (thread->m_ffmpegLogQueue.size() >= kMaxFfmpegLogQueue) {
+                    thread->m_ffmpegLogQueue.removeFirst();
+                }
                 thread->m_ffmpegLogQueue.append({QDateTime::currentMSecsSinceEpoch(), QByteArray(buf)});
             }
         }

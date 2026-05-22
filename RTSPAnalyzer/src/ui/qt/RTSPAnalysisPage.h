@@ -195,6 +195,9 @@ private:
     void updateLossLabels(const RTPStats& stats);
     void updateSequenceDiagram();
     void updateScores();
+    void ensureProbeCaptureArmed(const QString& reason, bool forceReset);
+    QString currentProbeInterfaceSelection() const;
+    void resetProbeCaptureState();
     void setDeductions(const QMap<QString, QString>& activeDeductions);
     void copyDeductionsToClipboard();
     void exportDashboardMarkdown();
@@ -263,7 +266,8 @@ private:
     QJsonObject buildAiAnalysisMessageBody(const QString& model,
                                            double temperature,
                                            const QString& systemPrompt,
-                                           const QString& userContent) const;
+                                           const QString& userContent,
+                                           int maxTokens = 16384) const;
     QString extractAiCompletionText(const QByteArray& payload) const;
     bool extractAiToolRequestFromPayload(const QByteArray& payload,
                                          QJsonArray* toolCalls,
@@ -394,6 +398,7 @@ private:
     QLabel* m_gopSummaryLabel = nullptr;
     QLabel* m_probeConnectionStatus = nullptr;
     QLabel* m_probeSummaryLabel = nullptr;
+    QLabel* m_probeInlineSummaryLabel = nullptr;
     QLabel* m_overallScoreLabel = nullptr;
     QLabel* m_scoreCategoryLabel = nullptr;
     QLabel* m_complianceScoreLabel = nullptr;
@@ -434,6 +439,7 @@ private:
     QLineEdit* m_aiApiKeyInput = nullptr;
     QLineEdit* m_aiTimeoutInput = nullptr;
     QLineEdit* m_aiTemperatureInput = nullptr;
+    QLineEdit* m_aiMaxTokensInput = nullptr;
 
     // Charts
     QCustomPlot* m_lossChart = nullptr;
@@ -510,6 +516,10 @@ private:
     QSet<QWidget*> m_dirtyTabs;
     QString m_protocolPieCacheKey;
     QMap<QString, double> m_protocolPieCacheValue;
+    bool m_probeCaptureArmed = false;
+    bool m_probeEmptyWatchdogRaised = false;
+    QString m_probeCaptureSignature;
+    qint64 m_probeCaptureArmTimeMs = 0;
 
     struct TabDescriptor {
         QString id;

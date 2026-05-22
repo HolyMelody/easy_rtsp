@@ -51,6 +51,9 @@ void RTSPAnalysisPage::updateEnvironmentStatus()
             ? "Admin privileges detected"
             : "Admin privileges are required for local capture");
     }
+    if (m_probeInlineSummaryLabel && !status.isAdmin) {
+        m_probeInlineSummaryLabel->setText("Admin privileges required for backend capture");
+    }
 }
 
 void RTSPAnalysisPage::setDeductions(const QMap<QString, QString>& activeDeductions)

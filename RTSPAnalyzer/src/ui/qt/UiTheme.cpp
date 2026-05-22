@@ -533,64 +533,138 @@ QString aiAnalysisPageStyle()
 {
     return QStringLiteral(R"(
         QWidget#aiAnalysisRoot {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 %surfaceSubtle, stop:1 %surfaceBase);
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                                        stop:0 #F3F6FA, stop:0.4 #E8EDF4, stop:1 #DDE6EF);
         }
-        QFrame#aiHeroCard,
+        QFrame#aiHeroCard {
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                                        stop:0 #FFFFFF, stop:0.52 #F5F8FC, stop:1 #E6EDF5);
+            border: 1px solid #C8D3E0;
+            border-radius: %radLgpx;
+        }
         QFrame#aiSidebarCard,
         QFrame#aiResultPanel,
         QFrame#aiInputBar {
             background: %surfaceCard;
-            border: 1px solid %strokeDefault;
+            border: 1px solid #CCD7E4;
             border-radius: %radLgpx;
         }
+        QFrame#aiResultPanel {
+            border-color: #BCCADA;
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                        stop:0 #FFFFFF, stop:1 #F7FAFD);
+        }
+        QFrame#aiInputBar {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                        stop:0 #FFFFFF, stop:1 #EEF3F9);
+            border-color: #BCCADA;
+            padding: 2px;
+        }
         QLabel#aiTitle {
-            color: %txtPrimary;
+            color: #0B1624;
             font-size: %heropx;
             font-weight: 800;
-            letter-spacing: 0.2px;
+            letter-spacing: 0.4px;
         }
-        QLabel#aiSubtitle { color: %txtTertiary; font-size: %bodypx; }
+        QLabel#aiSubtitle { color: #334155; font-size: %bodypx; line-height: 1.5; }
         QLabel#AiStatus {
-            background: %accentGhost;
-            color: %accentHover;
-            border: 1px solid %accentGhostBorder;
+            background: #E3ECF7;
+            color: #1E3A5F;
+            border: 1px solid #BFD0E3;
             border-radius: %radPillpx;
-            padding: 5px 12px;
+            padding: 6px 14px;
             font-size: 12px;
             font-weight: 700;
+            letter-spacing: 0.2px;
         }
         QLabel#aiCardTitle { color: %txtPrimary; font-size: %subtitlepx; font-weight: 800; }
-        QLabel#aiCardHint  { color: %txtTertiary; font-size: 12px; }
+        QLabel#aiCardHint  { color: #526274; font-size: 12px; line-height: 1.45; }
         QLabel#aiSectionKicker {
-            color: %accent; font-size: 11px; font-weight: 800;
-            letter-spacing: 1px; text-transform: uppercase;
+            color: #365B85; font-size: 11px; font-weight: 800;
+            letter-spacing: 1.2px; text-transform: uppercase;
         }
-        QLabel#aiFieldLabel { color: %txtSecondary; font-size: 12px; font-weight: 700; }
-        QTextEdit#ChatInput, QTextBrowser#AiChatHistory, QTextEdit#AiEvidence {
-            background: %surfaceCard; color: %txtPrimary; border: none;
-        }
-        QTextEdit#AiEvidence {
+        QLabel#aiFieldLabel { color: #415368; font-size: 12px; font-weight: 700; }
+
+        /* Inputs */
+        QFrame#aiSidebarCard QLineEdit,
+        QFrame#aiSidebarCard QComboBox {
             background: %surfaceSubtle;
             border: 1px solid %strokeDefault;
+            border-radius: %radSmpx;
+            padding: 6px 10px;
+            color: %txtPrimary;
+            selection-background-color: %accentGhost;
+        }
+        QFrame#aiSidebarCard QLineEdit:focus,
+        QFrame#aiSidebarCard QComboBox:focus,
+        QFrame#aiSidebarCard QLineEdit:hover,
+        QFrame#aiSidebarCard QComboBox:hover {
+            border-color: %accent;
+            background: %surfaceCard;
+        }
+
+        /* Chat surfaces */
+        QTextEdit#ChatInput {
+            background: %surfaceCard;
+            color: %txtPrimary;
+            border: 1px solid %strokeDefault;
             border-radius: %radMdpx;
-            color: %txtSecondary;
+            padding: 8px 10px;
+            selection-background-color: %accentGhost;
+        }
+        QTextEdit#ChatInput:focus { border-color: %accent; }
+        QTextBrowser#AiChatHistory {
+            background: #F7FAFC;
+            color: %txtPrimary;
+            border: 1px solid #CCD7E4;
+            border-radius: %radMdpx;
+            padding: 6px 4px;
+        }
+        QTextEdit#AiEvidence {
+            background: #F6F9FC;
+            border: 1px solid #CCD7E4;
+            border-radius: %radMdpx;
+            color: #243447;
             font-family: %monoFont;
             font-size: 12px;
+            padding: 6px 8px;
         }
-        QFrame#aiInputBar { border-color: %strokeHover; padding: 2px; }
+
+        /* Buttons */
         QPushButton#aiPrimaryButton, QPushButton#aiSendButton {
-            background: %accent; color: #FFFFFF; border: 1px solid %accent;
-            border-radius: %radSmpx; padding: 7px 14px; font-weight: 700;
+            background: %accent;
+            color: #FFFFFF;
+            border: 1px solid %accent;
+            border-radius: %radSmpx;
+            padding: 8px 18px;
+            font-weight: 800;
+            letter-spacing: 0.2px;
         }
         QPushButton#aiPrimaryButton:hover, QPushButton#aiSendButton:hover {
             background: %accentHover; border-color: %accentHover;
         }
-        QPushButton#aiGhostButton {
-            background: %surfaceSubtle; border: 1px solid %strokeDefault;
-            border-radius: %radSmpx; padding: 7px 14px; color: %txtSecondary;
+        QPushButton#aiPrimaryButton:pressed, QPushButton#aiSendButton:pressed {
+            background: %accentPressed; border-color: %accentPressed;
         }
-        QPushButton#aiGhostButton:hover { background: %surfaceMuted; color: %txtPrimary; }
+        QPushButton#aiPrimaryButton:disabled, QPushButton#aiSendButton:disabled {
+            background: %surfaceMuted; color: %txtMuted; border-color: %strokeDefault;
+        }
+        QPushButton#aiGhostButton {
+            background: %surfaceSubtle;
+            border: 1px solid %strokeDefault;
+            border-radius: %radSmpx;
+            padding: 7px 14px;
+            color: %txtSecondary;
+            font-weight: 600;
+        }
+        QPushButton#aiGhostButton:hover {
+            background: #FFFFFF;
+            color: %txtPrimary;
+            border-color: %accent;
+        }
+        QPushButton#aiGhostButton:pressed {
+            background: %surfaceMuted;
+        }
     )")
         .replace("%surfaceBase",   t::color::surfaceBase)
         .replace("%surfaceCard",   t::color::surfaceCard)
@@ -600,11 +674,13 @@ QString aiAnalysisPageStyle()
         .replace("%strokeHover",   t::color::strokeHover)
         .replace("%accentGhostBorder", t::color::accentGhostBorder)
         .replace("%accentGhost",   t::color::accentGhost)
+        .replace("%accentPressed", t::color::accentPressed)
         .replace("%accentHover",   t::color::accentHover)
         .replace("%accent",        t::color::accent)
         .replace("%txtPrimary",   t::color::textPrimary)
         .replace("%txtSecondary", t::color::textSecondary)
         .replace("%txtTertiary",  t::color::textTertiary)
+        .replace("%txtMuted",     t::color::textMuted)
         .replace("%monoFont", t::font::monoFamily)
         .replace("%heropx",     QString::number(t::font::hero) + "px")
         .replace("%subtitlepx", QString::number(t::font::subtitle) + "px")
