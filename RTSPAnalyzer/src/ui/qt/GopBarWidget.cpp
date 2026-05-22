@@ -11,6 +11,7 @@
 #include <QPainter>
 #include <QCryptographicHash>
 #include <QWheelEvent>
+#include <cmath>
 
 namespace nccs {
 
@@ -27,6 +28,15 @@ constexpr double kFrameLabelZoomThreshold = 2.2;
 constexpr double kFrameIEmphasisZoomThreshold = 1.7;
 constexpr double kFrameUnitPx = 14.0;
 constexpr int kFrameLeftMargin = 100;
+// Critically damped spring: x' = x + (target - x) * (1 - exp(-omega * dt)).
+// Higher omega = faster convergence. 18 rad/s lands inside ~150 ms — snappy without overshoot.
+constexpr double kAnimOmega = 18.0;
+// Below this delta the animation step short-circuits to the target to avoid 1-pixel ringing.
+constexpr double kAnimEpsilonPx = 0.25;
+constexpr double kAnimEpsilonZoom = 0.0015;
+constexpr int kHudFadeInMs = 200;
+constexpr int kHudHintVisibleMs = 4500;
+constexpr int kHudHintFadeMs = 700;
 
 bool shouldLogHotPath(quint64 count)
 {
@@ -139,6 +149,15 @@ GopBarWidget::GopBarWidget(QWidget* parent)
     setFocusPolicy(Qt::StrongFocus);
     m_panAnimationTimer.setInterval(16);
     connect(&m_panAnimationTimer, &QTimer::timeout, this, &GopBarWidget::advancePanAnimation);
+    m_animationClock.start();
+}
+
+void GopBarWidget::startAnimation()
+{
+    if (!m_panAnimationTimer.isActive()) {
+        m_animationClock.restart();
+        m_panAnimationTimer.start();
+    }
 }
 
 void GopBarWidget::updateData(const QVector<NALUInfo>& history, const QVector<GopSummaryItem>& gops)
@@ -170,19 +189,14 @@ void GopBarWidget::updateGopData()
     const int cardGap = 16;
     const double drawAreaWidth = qMax(1.0, static_cast<double>(contentRect.width() - leftMargin - 12));
     const double cardWidth = qBound(kMinCardWidth, drawAreaWidth * 0.44, kMaxCardWidth);
-    const double totalStreamWidth = qMax(0.0, m_gops.size() * cardWidth + qMax(0, m_gops.size() - 1) * cardGap - cardGap);
+    const double effectiveStep = qMax(cardWidth * m_gopViewZoomFactor, kMinCardStep);
+    const double totalStreamWidth = qMax(0.0, m_gops.size() * effectiveStep + qMax(0, m_gops.size() - 1) * cardGap - cardGap);
     const double targetPan = qMax(0.0, totalStreamWidth - drawAreaWidth);
     if (m_followLiveEdge) {
         m_gopViewPanOffset = targetPan;
-        m_gopViewDisplayPan = targetPan;
-        m_panOffsetPx = m_gopViewPanOffset;
-        m_displayPanOffsetPx = m_gopViewDisplayPan;
-        m_panAnimationTimer.start();
+        startAnimation();
     } else {
         clampGopPan();
-        if (!m_dragging) {
-            m_panAnimationTimer.stop();
-        }
     }
 }
 
@@ -194,12 +208,9 @@ void GopBarWidget::updateFrameData()
         const double contentWidth = m_history.size() * kFrameUnitPx * m_frameViewZoomFactor;
         const double targetPan = qMax(0.0, contentWidth - drawAreaWidth);
         m_frameViewPanOffset = targetPan;
-        m_frameViewDisplayPan = targetPan;
-        m_panOffsetPx = m_frameViewPanOffset;
-        m_displayPanOffsetPx = m_frameViewDisplayPan;
-        m_panAnimationTimer.start();
-    } else if (!m_followLiveEdge) {
-        m_panAnimationTimer.stop();
+        startAnimation();
+    } else {
+        clampFramePan();
     }
 }
 
@@ -420,23 +431,20 @@ void GopBarWidget::setGroupViewEnabled(bool enabled)
     }
     m_useGroupView = enabled;
     m_dragging = false;
+    // Resume follow-live on every view switch — the user probably wants the latest content.
+    // Each view keeps its own pan/zoom target, so the next paint animates smoothly from where it left off.
+    m_followLiveEdge = true;
     if (m_useGroupView) {
         clampGopPan();
-        m_zoomFactor = m_gopViewZoomFactor;
-        m_panOffsetPx = m_gopViewPanOffset;
-        m_displayPanOffsetPx = m_gopViewDisplayPan;
-        m_followLiveEdge = true;
-        m_panAnimationTimer.start();
+        updateGopData();
     } else {
         clampFramePan();
-        m_zoomFactor = m_frameViewZoomFactor;
-        m_panOffsetPx = m_frameViewPanOffset;
-        m_displayPanOffsetPx = m_frameViewDisplayPan;
-        m_followLiveEdge = true;
-        m_panAnimationTimer.stop();
+        updateFrameData();
     }
+    startAnimation();
     update();
     emit viewModeChanged(m_useGroupView);
+    emit followLiveEdgeChanged(m_followLiveEdge);
 }
 
 void GopBarWidget::setFollowLiveEdge(bool enabled)
@@ -445,14 +453,13 @@ void GopBarWidget::setFollowLiveEdge(bool enabled)
         return;
     }
     m_followLiveEdge = enabled;
-    if (!m_followLiveEdge) {
-        m_panAnimationTimer.stop();
-    }
-    if (m_followLiveEdge && m_useGroupView) {
-        clampGopPan();
-        m_panOffsetPx = m_gopViewPanOffset;
-        m_displayPanOffsetPx = m_gopViewDisplayPan;
-        m_panAnimationTimer.start();
+    if (m_followLiveEdge) {
+        if (m_useGroupView) {
+            updateGopData();
+        } else {
+            updateFrameData();
+        }
+        startAnimation();
     }
     emit followLiveEdgeChanged(m_followLiveEdge);
     update();
@@ -499,7 +506,7 @@ void GopBarWidget::paintGopView(QPainter& painter)
 
     const double drawAreaWidth = contentRect.width() - leftMargin - 12;
     const double cardWidth = qBound(kMinCardWidth, drawAreaWidth * 0.40, kMaxCardWidth);
-    const double effectiveStep = qMax(cardWidth * m_gopViewZoomFactor, kMinCardStep);
+    const double effectiveStep = qMax(cardWidth * m_gopViewZoomDisplay, kMinCardStep);
     const double animatedPan = m_gopViewDisplayPan;
     const double minVisibleX = contentRect.left() + leftMargin;
     double currentX = minVisibleX - animatedPan;
@@ -609,8 +616,8 @@ void GopBarWidget::paintFrameView(QPainter& painter)
         return;
     }
 
-    const double blockWidth = kFrameUnitPx * m_frameViewZoomFactor;
-    double currentX = leftMargin - m_frameViewPanOffset;
+    const double blockWidth = kFrameUnitPx * m_frameViewZoomDisplay;
+    double currentX = leftMargin - m_frameViewDisplayPan;
 
     RTSPAnalysisPage* page = resolvePage(this);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -673,14 +680,14 @@ void GopBarWidget::paintFrameView(QPainter& painter)
 
         if (drawWidth > 20) {
             painter.setPen(Qt::white);
-            const int labelWeight = (nalu.type == NALUType::IDR && m_frameViewZoomFactor >= kFrameIEmphasisZoomThreshold)
+            const int labelWeight = (nalu.type == NALUType::IDR && m_frameViewZoomDisplay >= kFrameIEmphasisZoomThreshold)
                 ? QFont::Black
                 : QFont::Bold;
             painter.setFont(QFont("Segoe UI", nalu.type == NALUType::IDR ? 9 : 8, labelWeight));
             painter.drawText(barRect, Qt::AlignCenter, frameLabel(nalu));
         }
 
-        if (drawWidth > 42 || (nalu.type == NALUType::IDR && m_frameViewZoomFactor >= kFrameLabelZoomThreshold)) {
+        if (drawWidth > 42 || (nalu.type == NALUType::IDR && m_frameViewZoomDisplay >= kFrameLabelZoomThreshold)) {
             painter.setPen(nalu.type == NALUType::IDR ? QColor(c::criticalDark) : QColor(c::labelOnBand));
             painter.setFont(QFont("Segoe UI", nalu.type == NALUType::IDR ? 8 : 7, QFont::Bold));
             painter.drawText(barRect.adjusted(6, 2, -6, -4), Qt::AlignTop | Qt::AlignRight,
@@ -706,14 +713,22 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.fillRect(rect(), QColor(c::canvasBg));
 
+    if (m_hintStartMs == 0) {
+        m_hintStartMs = QDateTime::currentMSecsSinceEpoch();
+        // Re-trigger one repaint after the hint fade-out completes so the HUD redraws clean.
+        QTimer::singleShot(kHudHintVisibleMs + kHudHintFadeMs + 50, this, qOverload<>(&QWidget::update));
+    }
+
     if (m_history.isEmpty()) {
         painter.setPen(QColor(c::placeholder));
         painter.drawText(rect(), Qt::AlignCenter, "Waiting for GOP data...");
+        paintControlHud(painter);
         return;
     }
 
     if (kUseGopGroupView && m_useGroupView) {
         paintGopView(painter);
+        paintControlHud(painter);
         return;
     }
 
@@ -773,6 +788,8 @@ void GopBarWidget::paintEvent(QPaintEvent* event)
     drawDotItem(cursor, QColor(c::healthy),  "OK");
     drawDotItem(cursor, QColor(c::damaged),  "Damaged");
     drawDotItem(cursor, QColor(c::critical), "Loss");
+
+    paintControlHud(painter);
 }
 
 void GopBarWidget::wheelEvent(QWheelEvent* event)
@@ -782,61 +799,55 @@ void GopBarWidget::wheelEvent(QWheelEvent* event)
     const int leftMargin = 88;
     const double contentLeft = contentRect.left() + leftMargin;
     const double cursorContentX = cursorPos.x() - contentLeft;
-    if (m_useGroupView && (event->angleDelta().x() != 0 || (event->modifiers() & Qt::ShiftModifier))) {
-        m_followLiveEdge = false;
-        m_panAnimationTimer.stop();
-        emit followLiveEdgeChanged(false);
+
+    // Horizontal scroll or Shift+wheel = pan, not zoom.
+    const bool isPanScroll = event->angleDelta().x() != 0 || (event->modifiers() & Qt::ShiftModifier);
+    if (isPanScroll) {
         const double deltaPx = (event->angleDelta().x() != 0)
             ? -event->angleDelta().x()
             : -event->angleDelta().y();
-        m_gopViewPanOffset += deltaPx * 0.8;
-        m_gopViewDisplayPan = m_gopViewPanOffset;
-        clampGopPan();
-        m_panOffsetPx = m_gopViewPanOffset;
-        m_displayPanOffsetPx = m_gopViewDisplayPan;
-        update();
+        if (m_followLiveEdge) {
+            m_followLiveEdge = false;
+            emit followLiveEdgeChanged(false);
+        }
+        if (m_useGroupView) {
+            m_gopViewPanOffset += deltaPx * 0.8;
+            clampGopPan();
+        } else {
+            m_frameViewPanOffset += deltaPx * 0.8;
+            clampFramePan();
+        }
+        startAnimation();
         event->accept();
         return;
     }
 
     if (m_useGroupView) {
         const double oldZoom = m_gopViewZoomFactor;
-        if (event->angleDelta().y() > 0) {
-            m_gopViewZoomFactor *= 1.12;
-        } else {
-            m_gopViewZoomFactor /= 1.12;
-        }
-        m_gopViewZoomFactor = qBound(kMinZoom, m_gopViewZoomFactor, kMaxZoom);
+        const double step = event->angleDelta().y() > 0 ? 1.12 : (1.0 / 1.12);
+        m_gopViewZoomFactor = qBound(kMinZoom, oldZoom * step, kMaxZoom);
 
-        m_followLiveEdge = false;
-        m_panAnimationTimer.stop();
-        emit followLiveEdgeChanged(false);
+        if (m_followLiveEdge) {
+            m_followLiveEdge = false;
+            emit followLiveEdgeChanged(false);
+        }
+        // Pin the stream point under the cursor while zooming.
         const double streamPoint = (cursorContentX + m_gopViewPanOffset) / qMax(0.01, oldZoom);
         m_gopViewPanOffset = streamPoint * m_gopViewZoomFactor - cursorContentX;
-        m_gopViewDisplayPan = m_gopViewPanOffset;
         clampGopPan();
-        m_zoomFactor = m_gopViewZoomFactor;
-        m_panOffsetPx = m_gopViewPanOffset;
-        m_displayPanOffsetPx = m_gopViewDisplayPan;
     } else {
         const double frameCursorX = cursorPos.x() - static_cast<double>(kFrameLeftMargin);
         const double oldZoom = m_frameViewZoomFactor;
-        if (event->angleDelta().y() > 0) {
-            m_frameViewZoomFactor *= 1.12;
-        } else {
-            m_frameViewZoomFactor /= 1.12;
-        }
-        m_frameViewZoomFactor = qBound(kMinZoom, m_frameViewZoomFactor, kMaxZoom);
+        const double step = event->angleDelta().y() > 0 ? 1.12 : (1.0 / 1.12);
+        m_frameViewZoomFactor = qBound(kMinZoom, oldZoom * step, kMaxZoom);
 
+        // Zoom while keeping the frame under the cursor pinned.
         const double framePoint = (frameCursorX + m_frameViewPanOffset) / qMax(0.01, oldZoom);
         m_frameViewPanOffset = framePoint * m_frameViewZoomFactor - frameCursorX;
-        m_frameViewDisplayPan = m_frameViewPanOffset;
         clampFramePan();
-        m_zoomFactor = m_frameViewZoomFactor;
-        m_panOffsetPx = m_frameViewPanOffset;
-        m_displayPanOffsetPx = m_frameViewDisplayPan;
     }
-    update();
+    startAnimation();
+    event->accept();
 }
 
 void GopBarWidget::mousePressEvent(QMouseEvent* event)
@@ -878,9 +889,12 @@ void GopBarWidget::mouseMoveEvent(QMouseEvent* event)
             m_dragging = true;
             m_pressOnGopCard = false;
             m_pressedGopIndex = -1;
-            m_followLiveEdge = false;
-            m_panAnimationTimer.stop();
-            emit followLiveEdgeChanged(false);
+            if (m_followLiveEdge) {
+                m_followLiveEdge = false;
+                emit followLiveEdgeChanged(false);
+            }
+            // Don't stop the timer — an in-flight zoom animation should still converge.
+            // advancePanAnimation() will reach steady state and stop itself.
         }
     }
 
@@ -889,18 +903,15 @@ void GopBarWidget::mouseMoveEvent(QMouseEvent* event)
     }
 
     const int deltaX = event->pos().x() - m_lastMousePos.x();
+    // Direct manipulation — write display = target so the drag tracks the cursor 1:1 with no spring lag.
     if (m_useGroupView) {
         m_gopViewPanOffset += deltaX;
-        m_gopViewDisplayPan = m_gopViewPanOffset;
         clampGopPan();
-        m_panOffsetPx = m_gopViewPanOffset;
-        m_displayPanOffsetPx = m_gopViewDisplayPan;
+        m_gopViewDisplayPan = m_gopViewPanOffset;
     } else {
         m_frameViewPanOffset += deltaX;
-        m_frameViewDisplayPan = m_frameViewPanOffset;
         clampFramePan();
-        m_panOffsetPx = m_frameViewPanOffset;
-        m_displayPanOffsetPx = m_frameViewDisplayPan;
+        m_frameViewDisplayPan = m_frameViewPanOffset;
     }
     m_lastMousePos = event->pos();
 
@@ -927,30 +938,205 @@ void GopBarWidget::mouseReleaseEvent(QMouseEvent* event)
 
 void GopBarWidget::advancePanAnimation()
 {
-    const double delta = m_panOffsetPx - m_displayPanOffsetPx;
-    if (qAbs(delta) < 0.25) {
-        m_displayPanOffsetPx = m_panOffsetPx;
-        // Save display pan for current view
-        if (m_useGroupView) {
-            m_gopViewDisplayPan = m_displayPanOffsetPx;
-        } else {
-            m_frameViewDisplayPan = m_displayPanOffsetPx;
-        }
-        if (!m_dragging) {
-            m_panAnimationTimer.stop();
-        }
-        update();
-        return;
-    }
+    // Frame-rate-independent critically damped step: alpha = 1 - exp(-omega * dt).
+    // dt clamped to 1..100 ms to stay numerically sane after a stall (e.g. tab inactive).
+    const qint64 dtMs = qBound<qint64>(1, m_animationClock.restart(), 100);
+    const double dt = static_cast<double>(dtMs) / 1000.0;
+    const double alpha = 1.0 - std::exp(-kAnimOmega * dt);
 
-    m_displayPanOffsetPx += delta * 0.14;
-    // Save display pan for current view
-    if (m_useGroupView) {
-        m_gopViewDisplayPan = m_displayPanOffsetPx;
-    } else {
-        m_frameViewDisplayPan = m_displayPanOffsetPx;
+    bool stillAnimating = false;
+    auto stepLinear = [&](double target, double& display, double eps) {
+        const double delta = target - display;
+        if (std::fabs(delta) < eps) {
+            display = target;
+            return;
+        }
+        display += delta * alpha;
+        stillAnimating = true;
+    };
+
+    stepLinear(m_gopViewPanOffset, m_gopViewDisplayPan, kAnimEpsilonPx);
+    stepLinear(m_gopViewZoomFactor, m_gopViewZoomDisplay, kAnimEpsilonZoom);
+    stepLinear(m_frameViewPanOffset, m_frameViewDisplayPan, kAnimEpsilonPx);
+    stepLinear(m_frameViewZoomFactor, m_frameViewZoomDisplay, kAnimEpsilonZoom);
+
+    // Keep running while dragging (incoming deltas) or visibly animating. Follow-live alone
+    // doesn't justify spinning — updateGopData/updateFrameData re-arm the timer when new data
+    // shifts the target, and the HUD pulse arms its own one-shot repaint while LIVE.
+    if (!stillAnimating && !m_dragging) {
+        m_panAnimationTimer.stop();
     }
     update();
+}
+
+void GopBarWidget::paintControlHud(QPainter& painter)
+{
+    painter.save();
+
+    // ---- Top-right status pill: MODE | ZOOM | LIVE/PAUSED | COUNT --------------------------
+    const QString modeText = m_useGroupView ? QStringLiteral("GOP") : QStringLiteral("FRAME");
+    const double displayZoom = m_useGroupView ? m_gopViewZoomDisplay : m_frameViewZoomDisplay;
+    const QString zoomText = QString::number(displayZoom, 'f', 2) + QStringLiteral("×");
+    const QString liveText = m_followLiveEdge ? QStringLiteral("LIVE") : QStringLiteral("PAUSED");
+    const int itemCount = m_useGroupView ? m_gops.size() : m_history.size();
+    const QString countText = m_useGroupView
+        ? QString::number(itemCount) + QStringLiteral(" GOPs")
+        : QString::number(itemCount) + QStringLiteral(" frames");
+
+    const QFont chipFont("Segoe UI", 8, QFont::DemiBold);
+    const QFont chipFontBold("Segoe UI", 8, QFont::Bold);
+    painter.setFont(chipFont);
+    const QFontMetrics chipFm(chipFont);
+    const int chipPadH = 8;
+    const int chipPadV = 4;
+    const int chipGap = 6;
+    const int pillPadX = 10;
+    const int pillPadY = 6;
+    const int dotRadius = 4;
+
+    // Build chip list: each entry is (text, accentColor, leadingDot)
+    struct Chip { QString text; QColor accent; bool dot; };
+    const QVector<Chip> chips = {
+        { modeText,  QColor(c::pFrame),   false },
+        { zoomText,  QColor(c::labelOnBand), false },
+        { liveText,  m_followLiveEdge ? QColor(c::healthy) : QColor(c::placeholder), true },
+        { countText, QColor(c::labelOnBand), false },
+    };
+
+    int chipsWidth = 0;
+    for (const Chip& chip : chips) {
+        chipsWidth += chipFm.horizontalAdvance(chip.text) + chipPadH * 2;
+        if (chip.dot) chipsWidth += dotRadius * 2 + 4;
+    }
+    chipsWidth += chipGap * (chips.size() - 1);
+
+    const int chipHeight = chipFm.height() + chipPadV * 2;
+    const int pillHeight = chipHeight + pillPadY * 2;
+    const int pillWidth = chipsWidth + pillPadX * 2;
+    const int pillX = width() - pillWidth - 10;
+    const int pillY = 6;
+
+    // Pill backdrop — light, theme-consistent
+    painter.setPen(QPen(QColor(c::dividerMuted), 1.0));
+    painter.setBrush(QColor(255, 255, 255, 235));
+    painter.drawRoundedRect(QRect(pillX, pillY, pillWidth, pillHeight), 10, 10);
+
+    int cx = pillX + pillPadX;
+    const int chipY = pillY + pillPadY;
+    for (int i = 0; i < chips.size(); ++i) {
+        const Chip& chip = chips.at(i);
+        int chipW = chipFm.horizontalAdvance(chip.text) + chipPadH * 2;
+        if (chip.dot) chipW += dotRadius * 2 + 4;
+        const QRect chipRect(cx, chipY, chipW, chipHeight);
+        // Chip background — subtle tint of the accent
+        QColor bg = chip.accent;
+        bg.setAlpha(28);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(bg);
+        painter.drawRoundedRect(chipRect, 6, 6);
+
+        int textX = chipRect.left() + chipPadH;
+        if (chip.dot) {
+            const int dotCenterY = chipRect.center().y();
+            painter.setBrush(chip.accent);
+            painter.drawEllipse(QPoint(textX + dotRadius, dotCenterY), dotRadius, dotRadius);
+            // Pulse ring when LIVE to telegraph "actively following"
+            if (m_followLiveEdge && i == 2) {
+                const qint64 phase = QDateTime::currentMSecsSinceEpoch() % 1400;
+                const double t = phase / 1400.0;
+                QColor ring = chip.accent;
+                ring.setAlphaF(qMax(0.0, 0.55 - t * 0.55));
+                painter.setPen(QPen(ring, 1.2));
+                painter.setBrush(Qt::NoBrush);
+                const double r = dotRadius + 2.0 + t * 4.0;
+                painter.drawEllipse(QPointF(textX + dotRadius, dotCenterY), r, r);
+            }
+            textX += dotRadius * 2 + 4;
+        }
+        painter.setPen(chip.accent.darker(150));
+        painter.setFont(chipFontBold);
+        painter.drawText(QRect(textX, chipRect.top(), chipRect.right() - textX - chipPadH, chipRect.height()),
+                         Qt::AlignVCenter | Qt::AlignLeft, chip.text);
+
+        cx += chipW + chipGap;
+    }
+
+    // Repaint while LIVE so the dot pulse keeps animating.
+    if (m_followLiveEdge) {
+        QTimer::singleShot(48, this, qOverload<>(&QWidget::update));
+    }
+
+    // ---- Bottom scrollbar (mini-map) — shows visible window relative to total content ------
+    const int sbHeight = 3;
+    const int sbY = m_useGroupView ? height() - sbHeight - 2 : height() - 25 - sbHeight - 1;
+    const int sbX = m_useGroupView ? 12 : kFrameLeftMargin;
+    const int sbW = width() - sbX - 12;
+
+    double contentWidth = 0.0;
+    double viewportWidth = 0.0;
+    double pan = 0.0;
+    if (m_useGroupView && !m_gops.isEmpty()) {
+        const QRect contentRect = rect().adjusted(10, 12, -10, -10);
+        const int leftMargin = 88;
+        const int cardGap = 16;
+        const double drawAreaWidth = qMax(1.0, static_cast<double>(contentRect.width() - leftMargin - 12));
+        const double cardWidth = qBound(kMinCardWidth, drawAreaWidth * 0.44, kMaxCardWidth);
+        const double effectiveStep = qMax(cardWidth * m_gopViewZoomDisplay, kMinCardStep);
+        contentWidth = m_gops.size() * effectiveStep + qMax(0, m_gops.size() - 1) * cardGap;
+        viewportWidth = drawAreaWidth;
+        pan = m_gopViewDisplayPan;
+    } else if (!m_useGroupView && !m_history.isEmpty()) {
+        const double widthPx = width();
+        contentWidth = m_history.size() * kFrameUnitPx * m_frameViewZoomDisplay;
+        viewportWidth = qMax(1.0, widthPx - kFrameLeftMargin);
+        pan = m_frameViewDisplayPan;
+    }
+
+    if (contentWidth > viewportWidth && sbW > 20) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(c::dividerMuted));
+        painter.drawRoundedRect(QRect(sbX, sbY, sbW, sbHeight), sbHeight / 2.0, sbHeight / 2.0);
+
+        const double thumbRatio = qBound(0.04, viewportWidth / contentWidth, 1.0);
+        const double thumbW = sbW * thumbRatio;
+        const double maxPan = qMax(1.0, contentWidth - viewportWidth);
+        const double thumbX = sbX + (pan / maxPan) * (sbW - thumbW);
+        painter.setBrush(QColor(c::pFrame));
+        painter.drawRoundedRect(QRectF(thumbX, sbY, thumbW, sbHeight), sbHeight / 2.0, sbHeight / 2.0);
+    }
+
+    // ---- First-paint hint toast — fades out after kHudHintVisibleMs ------------------------
+    const qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - m_hintStartMs;
+    if (elapsed < kHudHintVisibleMs + kHudHintFadeMs) {
+        double opacity = 1.0;
+        if (elapsed < kHudFadeInMs) {
+            opacity = static_cast<double>(elapsed) / kHudFadeInMs;
+        } else if (elapsed > kHudHintVisibleMs) {
+            opacity = 1.0 - static_cast<double>(elapsed - kHudHintVisibleMs) / kHudHintFadeMs;
+        }
+        opacity = qBound(0.0, opacity, 1.0);
+
+        const QString hint = QStringLiteral("Scroll = Zoom  ·  Shift+Scroll = Pan  ·  Drag = Pan  ·  Click GOP = Inspect");
+        const QFont hintFont("Segoe UI", 9, QFont::DemiBold);
+        painter.setFont(hintFont);
+        const QFontMetrics hintFm(hintFont);
+        const int toastPadX = 14;
+        const int toastPadY = 6;
+        const int toastW = hintFm.horizontalAdvance(hint) + toastPadX * 2;
+        const int toastH = hintFm.height() + toastPadY * 2;
+        const int toastX = (width() - toastW) / 2;
+        const int toastY = height() - toastH - (m_useGroupView ? 14 : 38);
+
+        painter.setOpacity(opacity);
+        painter.setPen(QPen(QColor(c::dividerStrong), 1.0));
+        painter.setBrush(QColor(255, 255, 255, 245));
+        painter.drawRoundedRect(QRect(toastX, toastY, toastW, toastH), 8, 8);
+        painter.setPen(QColor(c::labelOnBand));
+        painter.drawText(QRect(toastX, toastY, toastW, toastH), Qt::AlignCenter, hint);
+        painter.setOpacity(1.0);
+    }
+
+    painter.restore();
 }
 
 void GopBarWidget::clampGopPan()

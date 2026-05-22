@@ -6,6 +6,7 @@
 #include <QVector>
 #include <QRectF>
 #include <QTimer>
+#include <QElapsedTimer>
 #include "analysis/RTSPDataModels.h"
 
 namespace nccs {
@@ -36,6 +37,7 @@ protected:
 private:
     void paintGopView(QPainter& painter);
     void paintFrameView(QPainter& painter);
+    void paintControlHud(QPainter& painter);
     int gopIndexAtPos(const QPoint& pos) const;
     void rebuildFrameCache();
     void rebuildGopCache();
@@ -44,6 +46,7 @@ private:
     void clampGopPan();
     void clampFramePan();
     void advancePanAnimation();
+    void startAnimation();
     QString buildCacheKey(const QVector<NALUInfo>& history, const QVector<GopSummaryItem>& gops) const;
     QVector<NALUInfo> m_history;
     QVector<GopSummaryItem> m_gops;
@@ -54,17 +57,18 @@ private:
     qint64 m_frameTotalBytes = 0;
     QString m_lastCacheKey;
     int m_lastCachedFrameCount = 0;  // 上次缓存的帧数，用于增量更新
-    double m_zoomFactor = 1.0;
-    double m_panOffsetPx = 0.0;
-    double m_displayPanOffsetPx = 0.0;
-    // Separate pan/zoom state for each view mode to avoid cross-contamination
+    // Per-view target + animated display values. paint*() reads display, all inputs write target.
     double m_gopViewZoomFactor = 1.0;
+    double m_gopViewZoomDisplay = 1.0;
     double m_gopViewPanOffset = 0.0;
     double m_gopViewDisplayPan = 0.0;
     double m_frameViewZoomFactor = 1.0;
+    double m_frameViewZoomDisplay = 1.0;
     double m_frameViewPanOffset = 0.0;
     double m_frameViewDisplayPan = 0.0;
     QTimer m_panAnimationTimer;
+    QElapsedTimer m_animationClock;
+    qint64 m_hintStartMs = 0;  // ms since widget first painted; drives hint fade-out
     bool m_dragging = false;
     bool m_useGroupView = false;
     bool m_followLiveEdge = true;
