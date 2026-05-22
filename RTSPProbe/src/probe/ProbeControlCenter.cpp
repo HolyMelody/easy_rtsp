@@ -1,6 +1,8 @@
 ﻿#include "ProbeControlCenter.h"
 #include <QDebug>
 #include <QDataStream>
+#include <QHostAddress>
+#include <QHostInfo>
 #include <QTimer>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -422,23 +424,37 @@ void ProbeControlCenter::handleMessage(QTcpSocket* client, protocol::MessageType
                     hostIp = qurl.host();
                 }
 
+                if (QHostAddress(hostIp).isNull()) {
+                    const QHostInfo hostInfo = QHostInfo::fromName(hostIp);
+                    for (const QHostAddress& address : hostInfo.addresses()) {
+                        if (address.protocol() == QAbstractSocket::IPv4Protocol) {
+                            hostIp = address.toString();
+                            break;
+                        }
+                    }
+                }
+
                 targetInterface = ctx->tshark()->detectInterfaceForHost(hostIp);
                 if (targetInterface.isEmpty()) {
-                    targetInterface = "1";
-                    qWarning() << "[PROBE] Interface detection failed for" << hostIp << ", falling back to index 1";
+                    qWarning() << "[PROBE] Interface detection failed for" << hostIp << ", capture aborted";
                     sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
-                              QString("Interface detection failed for %1, falling back to index 1").arg(hostIp).toUtf8());
-                } else {
-                    qInfo() << "[PROBE] Auto-detected interface" << targetInterface << "for host" << hostIp;
-                    sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
-                              QString("Auto-detected interface %1 for host %2").arg(targetInterface).arg(hostIp).toUtf8());
+                              QString("ERROR: Interface detection failed for %1. Capture not started; choose a concrete interface instead of AUTO.").arg(hostIp).toUtf8());
+                    ctx->deleteLater();
+                    m_clientContexts.remove(client);
+                    break;
                 }
+
+                qInfo() << "[PROBE] Auto-detected interface" << targetInterface << "for host" << hostIp;
+                sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
+                          QString("Auto-detected interface %1 for host %2").arg(targetInterface).arg(hostIp).toUtf8());
             }
 
             const bool ok = ctx->start(targetInterface);
             if (!ok) {
                 sendFrame(client, protocol::MessageType::HEARTBEAT_ACK,
                           QString("ERROR: Failed to start capture. Check tshark installation/permissions/interface=%1").arg(targetInterface).toUtf8());
+                ctx->deleteLater();
+                m_clientContexts.remove(client);
             }
             break;
         }

@@ -11,7 +11,47 @@
 #include <QVariant>
 #include <QStandardPaths>
 
+#ifdef Q_OS_WIN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <iphlpapi.h>
+#pragma comment(lib, "iphlpapi.lib")
+#endif
+
 namespace nccs {
+
+namespace {
+
+#ifdef Q_OS_WIN
+QString interfaceGuidForIndex(ULONG ifIndex)
+{
+    ULONG outBufLen = 15000;
+    QByteArray buffer(static_cast<int>(outBufLen), 0);
+    IP_ADAPTER_ADDRESSES* addresses = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
+    ULONG result = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX, nullptr, addresses, &outBufLen);
+    if (result == ERROR_BUFFER_OVERFLOW) {
+        buffer.resize(static_cast<int>(outBufLen));
+        addresses = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
+        result = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_INCLUDE_PREFIX, nullptr, addresses, &outBufLen);
+    }
+    if (result != NO_ERROR) {
+        return QString();
+    }
+
+    for (IP_ADAPTER_ADDRESSES* current = addresses; current; current = current->Next) {
+        if (current->IfIndex == ifIndex || current->Ipv6IfIndex == ifIndex) {
+            const QString adapterName = QString::fromLatin1(current->AdapterName).trimmed();
+            if (!adapterName.isEmpty()) {
+                return adapterName.toLower();
+            }
+        }
+    }
+    return QString();
+}
+#endif
+
+} // namespace
 
 TSharkProcess::TSharkProcess(QObject* parent)
     : QObject(parent)
@@ -189,33 +229,23 @@ QString TSharkProcess::detectInterfaceForHost(const QString& hostIp)
             quint32 mask   = entry.netmask().toIPv4Address();
 
             if ((local & mask) == (target & mask)) {
-                // Same subnet 鈫?try to match by MAC address against cached tshark -D list
-                QString mac = iface.hardwareAddress().toLower().remove(':').remove('-');
-                // Also try the raw name as GUID
-                QString rawName = iface.name().toLower();
+                QString windowsGuid;
+#ifdef Q_OS_WIN
+                windowsGuid = interfaceGuidForIndex(static_cast<ULONG>(iface.index()));
+#endif
 
-                // Try MAC match first
-                for (auto it = m_ifaceMacToIndex.constBegin(); it != m_ifaceMacToIndex.constEnd(); ++it) {
-                    // The GUID in tshark -D output doesn't directly match MAC or name
-                    // So we need a different approach: match by description
-                    Q_UNUSED(it);
-                }
-
-                // Fallback: match by human-readable name in tshark -D output
-                // Since we have the cached list with GUIDs, and QNetworkInterface doesn't expose GUID,
-                // let's just iterate tshark -D output and match by description
                 qDebug() << "[TShark] Subnet match:" << hostIp << "<->" << entry.ip().toString()
-                         << "on" << iface.humanReadableName() << "mac:" << mac << "rawName:" << rawName;
+                         << "on" << iface.humanReadableName()
+                         << "guid:" << windowsGuid
+                         << "name:" << iface.name();
 
-                // Try matching by rawName in GUID map
-                if (m_ifaceMacToIndex.contains(rawName)) {
-                    QString idx = m_ifaceMacToIndex[rawName];
-                    qDebug() << "[TShark] Matched by rawName -> index" << idx;
+                if (!windowsGuid.isEmpty() && m_ifaceMacToIndex.contains(windowsGuid)) {
+                    QString idx = m_ifaceMacToIndex[windowsGuid];
+                    qDebug() << "[TShark] Matched by interface GUID -> index" << idx;
                     return idx;
                 }
 
-                // Last resort: match by human-readable name
-                // Re-run tshark -D inline to find description match
+                // Fallback: localized adapter names still vary, so keep a soft description match.
                 QProcess listProc;
                 listProc.start(m_tsharkPath, QStringList{"-D"});
                 if (listProc.waitForStarted() && listProc.waitForFinished(5000)) {

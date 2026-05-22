@@ -29,6 +29,21 @@
 ---
 - Lesson ID: LL-20260522-002
 - Date: 2026-05-22
+- Task/Scope: probe auto-interface detection and empty diagnostics recovery
+- Symptom: Deep Diagnosis, RTP Inventory, and AI context could all stay empty even though `RTSPProbe` was connected and heartbeat traffic looked normal.
+- Root Cause: when probe-side AUTO interface detection failed, the backend silently fell back to `tshark -i 1`, which often captured the wrong adapter; the failure detail was then returned inside `HEARTBEAT_ACK` but downgraded to frontend `DEBUG`, so operators could not see the real capture-start failure.
+- Fix: removed the silent fallback-to-interface-1 path, resolved hostnames to IPv4 before interface detection, aborted capture startup when no concrete interface can be resolved, and promoted probe ACK text with `ERROR:` / `WARN:` prefixes into matching frontend log severities.
+- New Guardrail Added: probe capture startup must fail loudly when AUTO interface detection cannot bind to a real adapter; do not substitute a guessed tshark index.
+- Verification Evidence (paths): RTSPProbe/src/probe/ProbeControlCenter.cpp; RTSPAnalyzer/src/infrastructure/network/ProbeClient.cpp
+- Agent Tool-Call Notes: kept the fix on the probe startup / frontend log boundary and did not rework packet model, RTP inventory aggregation, or AI prompt logic.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if diagnostics are still empty with probe connected, inspect the selected capture interface and the probe log severity first; a healthy heartbeat is not evidence that capture started on the correct adapter.
+- Related Commit(s): pending
+
+---
+- Lesson ID: LL-20260522-002
+- Date: 2026-05-22
 - Task/Scope: AI natural-answer completion after local tool calls
 - Symptom: some analysis turns returned tool-call protocol JSON without a natural user-facing answer.
 - Root Cause: orchestration allowed tool-driven continuation, but the fallback path could still terminate without forcing a final natural-language response.
