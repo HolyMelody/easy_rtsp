@@ -532,58 +532,74 @@ QString metricPillStyle()        { return statusPillStyle("info"); }
 QString aiAnalysisPageStyle()
 {
     return QStringLiteral(R"(
-        QWidget#aiAnalysisRoot {
-            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                                        stop:0 #F3F6FA, stop:0.4 #E8EDF4, stop:1 #DDE6EF);
+        QWidget#aiAnalysisRoot { background: #F8FAFC; }
+
+        QWidget#aiHeaderStrip {
+            background: #FFFFFF;
+            border-bottom: 1px solid #CBD5E1;
         }
         QFrame#aiHeroCard {
-            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                                        stop:0 #FFFFFF, stop:0.52 #F5F8FC, stop:1 #E6EDF5);
-            border: 1px solid #C8D3E0;
+            background: #FFFFFF;
+            border: 1px solid #CBD5E1;
             border-radius: %radLgpx;
         }
         QFrame#aiSidebarCard,
         QFrame#aiResultPanel,
+        QFrame#aiEvidencePanel,
         QFrame#aiInputBar {
             background: %surfaceCard;
-            border: 1px solid #CCD7E4;
+            border: 1px solid #CBD5E1;
             border-radius: %radLgpx;
         }
         QFrame#aiResultPanel {
-            border-color: #BCCADA;
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #FFFFFF, stop:1 #F7FAFD);
+            border-color: #94A3B8;
+        }
+        QFrame#aiEvidencePanel {
+            background: #FCFCFD;
         }
         QFrame#aiInputBar {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #FFFFFF, stop:1 #EEF3F9);
-            border-color: #BCCADA;
+            border-color: #94A3B8;
             padding: 2px;
         }
         QLabel#aiTitle {
-            color: #0B1624;
-            font-size: %heropx;
+            color: #0F172A;
+            font-size: 16px;
             font-weight: 800;
-            letter-spacing: 0.4px;
+            letter-spacing: 0.3px;
         }
-        QLabel#aiSubtitle { color: #334155; font-size: %bodypx; line-height: 1.5; }
+        QLabel#aiSubtitle { color: #475569; font-size: %bodypx; }
         QLabel#AiStatus {
-            background: #E3ECF7;
-            color: #1E3A5F;
-            border: 1px solid #BFD0E3;
+            background: #F1F5F9;
+            color: #334155;
+            border: 1px solid #CBD5E1;
             border-radius: %radPillpx;
-            padding: 6px 14px;
+            padding: 5px 12px;
             font-size: 12px;
             font-weight: 700;
             letter-spacing: 0.2px;
         }
-        QLabel#aiCardTitle { color: %txtPrimary; font-size: %subtitlepx; font-weight: 800; }
-        QLabel#aiCardHint  { color: #526274; font-size: 12px; line-height: 1.45; }
-        QLabel#aiSectionKicker {
-            color: #365B85; font-size: 11px; font-weight: 800;
-            letter-spacing: 1.2px; text-transform: uppercase;
+        QLabel#AiStatus[state="streaming"] {
+            background: #DBEAFE;
+            color: #1E3A8A;
+            border-color: #93C5FD;
         }
-        QLabel#aiFieldLabel { color: #415368; font-size: 12px; font-weight: 700; }
+        QLabel#AiStatus[state="error"] {
+            background: #FEF2F2;
+            color: #991B1B;
+            border-color: #FCA5A5;
+        }
+        QLabel#AiStatus[state="ok"] {
+            background: #ECFDF5;
+            color: #065F46;
+            border-color: #86EFAC;
+        }
+        QLabel#aiCardTitle { color: #0F172A; font-size: %subtitlepx; font-weight: 800; }
+        QLabel#aiCardHint  { color: #475569; font-size: 12px; }
+        QLabel#aiSectionKicker {
+            color: #1D4ED8; font-size: 11px; font-weight: 800;
+            letter-spacing: 1.0px; text-transform: uppercase;
+        }
+        QLabel#aiFieldLabel { color: #334155; font-size: 12px; font-weight: 700; }
 
         /* Inputs */
         QFrame#aiSidebarCard QLineEdit,
@@ -607,27 +623,112 @@ QString aiAnalysisPageStyle()
         QTextEdit#ChatInput {
             background: %surfaceCard;
             color: %txtPrimary;
-            border: 1px solid %strokeDefault;
+            border: 1px solid #CBD5E1;
             border-radius: %radMdpx;
             padding: 8px 10px;
             selection-background-color: %accentGhost;
         }
         QTextEdit#ChatInput:focus { border-color: %accent; }
-        QTextBrowser#AiChatHistory {
-            background: #F7FAFC;
+        QListView#AiChatList {
+            background: #FFFFFF;
             color: %txtPrimary;
-            border: 1px solid #CCD7E4;
+            border: 1px solid #CBD5E1;
+            border-radius: %radMdpx;
+            padding: 4px;
+        }
+        QListView#AiChatList::item { border: none; padding: 0px; }
+        QListView#AiChatList::item:selected { background: transparent; }
+        QTextBrowser#AiChatHistory {
+            background: #FFFFFF;
+            color: %txtPrimary;
+            border: 1px solid #CBD5E1;
             border-radius: %radMdpx;
             padding: 6px 4px;
         }
         QTextEdit#AiEvidence {
-            background: #F6F9FC;
-            border: 1px solid #CCD7E4;
+            background: #F8FAFC;
+            border: 1px solid #CBD5E1;
             border-radius: %radMdpx;
-            color: #243447;
+            color: #1F2937;
             font-family: %monoFont;
             font-size: 12px;
             padding: 6px 8px;
+        }
+
+        /* Theme toggle (sun/moon) */
+        QPushButton#aiThemeToggle {
+            background: transparent;
+            border: 1px solid #CBD5E1;
+            border-radius: %radPillpx;
+            padding: 4px 12px;
+            color: #334155;
+            font-size: 12px;
+            font-weight: 600;
+            min-width: 64px;
+        }
+        QPushButton#aiThemeToggle:hover {
+            background: #F1F5F9;
+            border-color: #94A3B8;
+            color: #0F172A;
+        }
+        QPushButton#aiThemeToggle:pressed {
+            background: #E2E8F0;
+        }
+
+        /* Right rail tab widget */
+        QTabWidget#aiRightRail::pane {
+            border: 1px solid #CBD5E1;
+            border-radius: %radLgpx;
+            background: %surfaceCard;
+            top: -1px;
+        }
+        QTabWidget#aiRightRail QTabBar::tab {
+            background: transparent;
+            color: #475569;
+            padding: 8px 18px;
+            margin-right: 4px;
+            border: 1px solid transparent;
+            border-top-left-radius: %radSmpx;
+            border-top-right-radius: %radSmpx;
+            font-size: 12px;
+            font-weight: 600;
+            min-width: 72px;
+        }
+        QTabWidget#aiRightRail QTabBar::tab:hover {
+            background: #F1F5F9;
+            color: #0F172A;
+        }
+        QTabWidget#aiRightRail QTabBar::tab:selected {
+            background: %surfaceCard;
+            color: %accent;
+            border: 1px solid #CBD5E1;
+            border-bottom-color: %surfaceCard;
+        }
+
+        /* Evidence + tool call panel items */
+        QFrame#aiEvidenceItem {
+            background: #FFFFFF;
+            border: 1px solid #E2E8F0;
+            border-left: 3px solid %accent;
+            border-radius: %radSmpx;
+            padding: 8px 10px;
+        }
+        QFrame#aiToolCallItem {
+            background: #F8FAFC;
+            border: 1px solid #E2E8F0;
+            border-left: 3px solid #6366F1;
+            border-radius: %radSmpx;
+            padding: 8px 10px;
+        }
+        QLabel#aiToolCallName {
+            font-family: %monoFont;
+            font-size: 12px;
+            font-weight: 700;
+            color: #0F172A;
+        }
+        QLabel#aiToolCallMeta {
+            font-size: 11px;
+            color: #64748B;
         }
 
         /* Buttons */
@@ -650,20 +751,20 @@ QString aiAnalysisPageStyle()
             background: %surfaceMuted; color: %txtMuted; border-color: %strokeDefault;
         }
         QPushButton#aiGhostButton {
-            background: %surfaceSubtle;
-            border: 1px solid %strokeDefault;
+            background: %surfaceCard;
+            border: 1px solid #CBD5E1;
             border-radius: %radSmpx;
             padding: 7px 14px;
-            color: %txtSecondary;
+            color: #334155;
             font-weight: 600;
         }
         QPushButton#aiGhostButton:hover {
-            background: #FFFFFF;
-            color: %txtPrimary;
+            background: #F1F5F9;
+            color: #0F172A;
             border-color: %accent;
         }
         QPushButton#aiGhostButton:pressed {
-            background: %surfaceMuted;
+            background: #E2E8F0;
         }
     )")
         .replace("%surfaceBase",   t::color::surfaceBase)

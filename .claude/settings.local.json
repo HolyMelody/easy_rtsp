@@ -21,7 +21,9 @@
       "Bash(git commit -m ' *)",
       "Bash(cmake --build . --config Release --target RTSPAnalyzer)",
       "Bash(cmake --build build --config Release --target RTSPAnalyzer -- /m)",
-      "Bash(cmake --build build --config Release --target RTSPAnalyzer)"
+      "Bash(cmake --build build --config Release --target RTSPAnalyzer)",
+      "Bash(cmake --build . --target RTSPAnalyzer --config Debug)",
+      "Bash(tasklist //FI \"IMAGENAME eq RTSPAnalyzer.exe\")"
     ]
   }
 }

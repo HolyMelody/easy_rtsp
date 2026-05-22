@@ -13,19 +13,27 @@
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QListView>
+#include <QListWidget>
 #include <QMenu>
 #include <QPalette>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QSplitter>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTextEdit>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QSignalBlocker>
 
 #include "qcustomplot.h"
+#include "ui/qt/AiChatDelegate.h"
+#include "ui/qt/AiChatModel.h"
 #include "ui/qt/ColorHintDelegate.h"
+#include "ui/qt/ThemeManager.h"
 #include "ui/qt/UiTheme.h"
 
 namespace nccs {
@@ -594,91 +602,78 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     page->setObjectName("aiAnalysisRoot");
     page->setStyleSheet(nccs::theme::aiAnalysisPageStyle());
     auto* mainLayout = new QVBoxLayout(page);
-    mainLayout->setContentsMargins(22, 20, 22, 22);
-    mainLayout->setSpacing(18);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+    mainLayout->setSpacing(0);
 
-    auto* heroCard = new QFrame(page);
-    heroCard->setObjectName("aiHeroCard");
-    auto* heroLayout = new QHBoxLayout(heroCard);
-    heroLayout->setContentsMargins(18, 16, 18, 16);
-    heroLayout->setSpacing(16);
-    auto* heroText = new QVBoxLayout();
-    heroText->setSpacing(6);
-    auto* kicker = new QLabel("AI ANALYSIS", heroCard);
-    kicker->setObjectName("aiSectionKicker");
-    auto* title = new QLabel("AI Analysis", heroCard);
+    // Header strip (slim) — title · status pill · theme toggle
+    auto* header = new QWidget(page);
+    header->setObjectName("aiHeaderStrip");
+    auto* headerLayout = new QHBoxLayout(header);
+    headerLayout->setContentsMargins(18, 10, 18, 10);
+    headerLayout->setSpacing(12);
+    auto* title = new QLabel("AI Analysis", header);
     title->setObjectName("aiTitle");
-    auto* subtitle = new QLabel("A sharper diagnostic copilot for chat, bounded evidence review, and provider control in one focused workspace.", heroCard);
-    subtitle->setObjectName("aiSubtitle");
-    subtitle->setWordWrap(true);
-    heroText->addWidget(kicker);
-    heroText->addWidget(title);
-    heroText->addWidget(subtitle);
-    m_aiStatusLabel = new QLabel("AI service not configured", heroCard);
+    title->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
+    m_aiStatusLabel = new QLabel("Idle", header);
     m_aiStatusLabel->setObjectName("AiStatus");
-    heroLayout->addLayout(heroText, 1);
-    heroLayout->addWidget(m_aiStatusLabel, 0, Qt::AlignTop);
-    mainLayout->addWidget(heroCard);
+    m_aiStatusLabel->setProperty("state", "idle");
+    m_aiStatusLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    m_aiStatusLabel->setMaximumWidth(280);
+    m_aiStatusLabel->setMinimumWidth(0);
+    m_aiThemeToggleBtn = new QPushButton(header);
+    m_aiThemeToggleBtn->setObjectName("aiThemeToggle");
+    m_aiThemeToggleBtn->setCursor(Qt::PointingHandCursor);
+    m_aiThemeToggleBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    m_aiThemeToggleBtn->setText(ThemeManager::instance().mode() == ThemeManager::Mode::Dark
+                                    ? QStringLiteral("☾ Dark")
+                                    : QStringLiteral("☀ Light"));
+    headerLayout->addWidget(title);
+    headerLayout->addStretch(1);
+    headerLayout->addWidget(m_aiStatusLabel);
+    headerLayout->addWidget(m_aiThemeToggleBtn);
+    mainLayout->addWidget(header);
 
-    auto* contentLayout = new QHBoxLayout();
-    contentLayout->setContentsMargins(0, 0, 0, 0);
-    contentLayout->setSpacing(18);
+    // Body: 2-pane splitter — chat (left, grows) | right rail tabs.
+    // Drops the old narrow sidebar so Model combo + form fields get full rail width.
+    auto* body = new QWidget(page);
+    auto* bodyLayout = new QHBoxLayout(body);
+    bodyLayout->setContentsMargins(18, 14, 18, 14);
+    bodyLayout->setSpacing(0);
+    auto* splitter = new QSplitter(Qt::Horizontal, body);
+    splitter->setChildrenCollapsible(false);
+    splitter->setHandleWidth(6);
+    bodyLayout->addWidget(splitter);
+    m_aiSidebarWidget = nullptr; // legacy reference, no longer rendered
 
-    auto* sidebar = new QWidget(page);
-    m_aiSidebarWidget = sidebar;
-    sidebar->setMaximumWidth(420);
-    sidebar->setMinimumWidth(344);
-    auto* sidebarLayout = new QVBoxLayout(sidebar);
-    sidebarLayout->setContentsMargins(0, 0, 0, 0);
-    sidebarLayout->setSpacing(14);
-
-    auto* contextCard = new QFrame(sidebar);
-    contextCard->setObjectName("aiSidebarCard");
-    auto* contextLayout = new QVBoxLayout(contextCard);
-    contextLayout->setContentsMargins(16, 16, 16, 16);
-    contextLayout->setSpacing(10);
-    auto* contextKicker = new QLabel("LIVE PREVIEW", contextCard);
-    contextKicker->setObjectName("aiSectionKicker");
-    auto* contextTitle = new QLabel("AI Context", contextCard);
-    contextTitle->setObjectName("aiCardTitle");
-    auto* contextHint = new QLabel("Condensed, bounded session state used for Send, Copy Context, and Export Context.", contextCard);
-    contextHint->setObjectName("aiCardHint");
-    contextHint->setWordWrap(true);
-    m_aiContextPreview = new QTextEdit(contextCard);
+    // Context preview kept hidden (data path still updates it; full preview opens via dialog in PR-2)
+    m_aiContextPreview = new QTextEdit(page);
     m_aiContextPreview->setObjectName("AiEvidence");
     m_aiContextPreview->setReadOnly(true);
-    m_aiContextPreview->setPlaceholderText("AI Context preview is generated on demand.");
-    contextLayout->addWidget(contextKicker);
-    contextLayout->addWidget(contextTitle);
-    contextLayout->addWidget(contextHint);
-    contextLayout->addWidget(m_aiContextPreview, 1);
-    sidebarLayout->addWidget(contextCard, 2);
+    m_aiContextPreview->hide();
 
-    auto* configCard = new QFrame(sidebar);
+    // Provider configuration card — reparented into the Config tab below.
+    auto* configCard = new QFrame();
     configCard->setObjectName("aiSidebarCard");
     auto* configRoot = new QVBoxLayout(configCard);
     configRoot->setContentsMargins(16, 16, 16, 16);
     configRoot->setSpacing(10);
     auto* configKicker = new QLabel("PROVIDER", configCard);
     configKicker->setObjectName("aiSectionKicker");
-    auto* configTitle = new QLabel("Provider Configuration", configCard);
+    auto* configTitle = new QLabel("Configuration", configCard);
     configTitle->setObjectName("aiCardTitle");
-    auto* configHint = new QLabel("Provider, model, key, timeout, and temperature settings stay in one place.", configCard);
-    configHint->setObjectName("aiCardHint");
-    configHint->setWordWrap(true);
     auto* configLayout = new QGridLayout();
     configLayout->setHorizontalSpacing(10);
     configLayout->setVerticalSpacing(10);
     configLayout->setContentsMargins(0, 4, 0, 0);
     configRoot->addWidget(configKicker);
     configRoot->addWidget(configTitle);
-    configRoot->addWidget(configHint);
     configRoot->addLayout(configLayout);
 
     m_aiProviderCombo = new QComboBox(configCard);
     m_aiProviderCombo->setEditable(true);
     m_aiProviderCombo->setInsertPolicy(QComboBox::NoInsert);
     m_aiProviderCombo->setPlaceholderText("Provider name");
+    if (m_aiProviderCombo->view()) m_aiProviderCombo->view()->setMinimumWidth(360);
     connect(m_aiProviderCombo, &QComboBox::currentIndexChanged, this, &RTSPAnalysisPage::onAiProviderSelectionChanged);
 
     m_aiBaseUrlInput = new QLineEdit(configCard);
@@ -687,6 +682,8 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiModelCombo->setEditable(true);
     m_aiModelCombo->setInsertPolicy(QComboBox::NoInsert);
     m_aiModelCombo->setPlaceholderText("model");
+    if (m_aiModelCombo->view()) m_aiModelCombo->view()->setMinimumWidth(360);
+    m_aiModelCombo->setToolTip("Hover or click to see full model id");
     m_aiRefreshModelsBtn = new QPushButton("Refresh", configCard);
     m_aiRefreshModelsBtn->setToolTip("Fetch models from the provider /v1/models endpoint.");
     m_aiApiKeyInput = new QLineEdit(configCard);
@@ -716,27 +713,47 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     tempLabel->setObjectName("aiFieldLabel");
     auto* maxTokensLabel = new QLabel("Max Tokens", configCard);
     maxTokensLabel->setObjectName("aiFieldLabel");
+    // 2-column layout: label (fixed) + input (stretch). Special rows that
+    // pack two compact fields (Timeout / Temp) split column 1 internally.
+    configLayout->setColumnStretch(0, 0);
+    configLayout->setColumnStretch(1, 1);
     configLayout->addWidget(providerLabel, 0, 0);
-    configLayout->addWidget(m_aiProviderCombo, 0, 1, 1, 3);
+    configLayout->addWidget(m_aiProviderCombo, 0, 1);
     configLayout->addWidget(baseUrlLabel, 1, 0);
-    configLayout->addWidget(m_aiBaseUrlInput, 1, 1, 1, 3);
+    configLayout->addWidget(m_aiBaseUrlInput, 1, 1);
+
+    // Model row: combo + small refresh button on the right
+    auto* modelRow = new QHBoxLayout();
+    modelRow->setSpacing(6);
+    modelRow->setContentsMargins(0, 0, 0, 0);
+    modelRow->addWidget(m_aiModelCombo, 1);
+    modelRow->addWidget(m_aiRefreshModelsBtn, 0);
+    m_aiRefreshModelsBtn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     configLayout->addWidget(modelLabel, 2, 0);
-    configLayout->addWidget(m_aiModelCombo, 2, 1, 1, 2);
-    configLayout->addWidget(m_aiRefreshModelsBtn, 2, 3);
+    configLayout->addLayout(modelRow, 2, 1);
+
     configLayout->addWidget(apiKeyLabel, 3, 0);
-    configLayout->addWidget(m_aiApiKeyInput, 3, 1, 1, 3);
+    configLayout->addWidget(m_aiApiKeyInput, 3, 1);
+
+    // Timeout / Temp packed on one row to save vertical space
+    auto* sampleRow = new QHBoxLayout();
+    sampleRow->setSpacing(6);
+    sampleRow->setContentsMargins(0, 0, 0, 0);
+    sampleRow->addWidget(m_aiTimeoutInput, 1);
+    sampleRow->addWidget(tempLabel, 0);
+    sampleRow->addWidget(m_aiTemperatureInput, 1);
     configLayout->addWidget(timeoutLabel, 4, 0);
-    configLayout->addWidget(m_aiTimeoutInput, 4, 1);
-    configLayout->addWidget(tempLabel, 4, 2);
-    configLayout->addWidget(m_aiTemperatureInput, 4, 3);
+    configLayout->addLayout(sampleRow, 4, 1);
+
     configLayout->addWidget(maxTokensLabel, 5, 0);
-    configLayout->addWidget(m_aiMaxTokensInput, 5, 1, 1, 3);
+    configLayout->addWidget(m_aiMaxTokensInput, 5, 1);
 
     auto* configActions = new QHBoxLayout();
-    configActions->setSpacing(8);
+    configActions->setSpacing(6);
     m_aiSaveConfigBtn = new QPushButton("Save", configCard);
     m_aiDeleteConfigBtn = new QPushButton("Delete", configCard);
-    m_aiTestConnectionBtn = new QPushButton("Test Connection", configCard);
+    m_aiTestConnectionBtn = new QPushButton("Test", configCard);
+    m_aiTestConnectionBtn->setToolTip("Test Connection");
     m_aiSaveConfigBtn->setObjectName("aiPrimaryButton");
     m_aiDeleteConfigBtn->setObjectName("aiGhostButton");
     m_aiTestConnectionBtn->setObjectName("aiGhostButton");
@@ -744,55 +761,76 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     connect(m_aiDeleteConfigBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiDeleteConfig);
     connect(m_aiTestConnectionBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiTestConnection);
     connect(m_aiRefreshModelsBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiRefreshModels);
-    configActions->addWidget(m_aiSaveConfigBtn);
-    configActions->addWidget(m_aiDeleteConfigBtn);
-    configActions->addWidget(m_aiTestConnectionBtn);
-    configActions->addStretch();
-    configLayout->addLayout(configActions, 6, 0, 1, 4);
-    sidebarLayout->addWidget(configCard, 0);
-    contentLayout->addWidget(sidebar, 0);
+    configActions->addWidget(m_aiSaveConfigBtn, 1);
+    configActions->addWidget(m_aiTestConnectionBtn, 1);
+    configActions->addWidget(m_aiDeleteConfigBtn, 0);
+    configLayout->addLayout(configActions, 6, 0, 1, 2);
+    configRoot->addStretch(1);  // push the form to the top of the tab body
 
-    auto* mainArea = new QWidget(page);
-    auto* mainAreaLayout = new QVBoxLayout(mainArea);
-    mainAreaLayout->setContentsMargins(0, 0, 0, 0);
-    mainAreaLayout->setSpacing(14);
+    // Center column — chat list + input bar
+    auto* centerCol = new QWidget(page);
+    auto* centerLayout = new QVBoxLayout(centerCol);
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+    centerLayout->setSpacing(12);
 
-    auto* resultPanel = new QFrame(mainArea);
+    auto* resultPanel = new QFrame(centerCol);
     resultPanel->setObjectName("aiResultPanel");
     auto* resultLayout = new QVBoxLayout(resultPanel);
-    resultLayout->setContentsMargins(18, 16, 18, 18);
-    resultLayout->setSpacing(10);
+    resultLayout->setContentsMargins(14, 12, 14, 14);
+    resultLayout->setSpacing(8);
     auto* resultHeader = new QHBoxLayout();
-    auto* resultTitle = new QLabel("Chat History", resultPanel);
+    auto* resultTitle = new QLabel("Conversation", resultPanel);
     resultTitle->setObjectName("aiCardTitle");
-    auto* resultHint = new QLabel("Responses stay in a structured conversation rail, tuned for review, follow-up, and export.", resultPanel);
-    resultHint->setObjectName("aiCardHint");
-    resultHint->setWordWrap(true);
-    m_aiExportChatBtn = new QPushButton("Export Chat History", resultPanel);
-    m_aiNewChatBtn = new QPushButton("New Chat", resultPanel);
+    m_aiExportChatBtn = new QPushButton("Export", resultPanel);
+    m_aiNewChatBtn = new QPushButton("New", resultPanel);
     m_aiClearChatBtn = new QPushButton("Clear", resultPanel);
     m_aiExportChatBtn->setObjectName("aiGhostButton");
+    m_aiNewChatBtn->setObjectName("aiGhostButton");
+    m_aiClearChatBtn->setObjectName("aiGhostButton");
+    m_aiExportChatBtn->setToolTip("Export chat history");
+    m_aiNewChatBtn->setToolTip("Start a new chat");
+    m_aiClearChatBtn->setToolTip("Clear current chat");
+    for (auto* b : {m_aiNewChatBtn, m_aiExportChatBtn, m_aiClearChatBtn}) {
+        b->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    }
     connect(m_aiExportChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportChatHistory);
     connect(m_aiNewChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiNewChat);
     connect(m_aiClearChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiClearChatHistory);
-    auto* resultHeading = new QVBoxLayout();
-    resultHeading->setSpacing(2);
-    resultHeading->addWidget(resultTitle);
-    resultHeading->addWidget(resultHint);
-    resultHeader->addLayout(resultHeading, 1);
-    resultHeader->addWidget(m_aiExportChatBtn);
+    resultHeader->addWidget(resultTitle, 1);
     resultHeader->addWidget(m_aiNewChatBtn);
+    resultHeader->addWidget(m_aiExportChatBtn);
     resultHeader->addWidget(m_aiClearChatBtn);
     resultLayout->addLayout(resultHeader);
-    m_aiResultView = new QTextBrowser(resultPanel);
-    m_aiResultView->setObjectName("AiChatHistory");
-    m_aiResultView->setReadOnly(true);
-    m_aiResultView->setOpenExternalLinks(true);
-    m_aiResultView->setFrameShape(QFrame::NoFrame);
-    resultLayout->addWidget(m_aiResultView, 1);
-    mainAreaLayout->addWidget(resultPanel, 1);
 
-    auto* inputBar = new QFrame(mainArea);
+    m_aiChatModel = new AiChatModel(this);
+    m_aiChatDelegate = new AiChatDelegate(this);
+    m_aiChatListView = new QListView(resultPanel);
+    m_aiChatListView->setObjectName("AiChatList");
+    m_aiChatListView->setModel(m_aiChatModel);
+    m_aiChatListView->setItemDelegate(m_aiChatDelegate);
+    m_aiChatListView->setSelectionMode(QAbstractItemView::NoSelection);
+    m_aiChatListView->setFocusPolicy(Qt::NoFocus);
+    m_aiChatListView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_aiChatListView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_aiChatListView->setUniformItemSizes(false);
+    m_aiChatListView->setWordWrap(true);
+    m_aiChatListView->setFrameShape(QFrame::NoFrame);
+    // Smooth wheel scrolling: small step so a single notch moves a few lines,
+    // not a full chat bubble (which can be 300+ px tall).
+    if (auto* bar = m_aiChatListView->verticalScrollBar()) {
+        bar->setSingleStep(24);
+    }
+    // Invalidate per-row layout cache when viewport width changes so wrapped
+    // markdown re-measures at the new width.
+    m_aiChatListView->viewport()->installEventFilter(this);
+    resultLayout->addWidget(m_aiChatListView, 1);
+
+    // Hidden legacy QTextBrowser (kept null — old refs preserved compile-safe)
+    m_aiResultView = nullptr;
+
+    centerLayout->addWidget(resultPanel, 1);
+
+    auto* inputBar = new QFrame(centerCol);
     inputBar->setObjectName("aiInputBar");
     auto* inputLayout = new QVBoxLayout(inputBar);
     inputLayout->setContentsMargins(14, 12, 14, 12);
@@ -800,29 +838,84 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiQuestionInput = new QTextEdit(inputBar);
     m_aiQuestionInput->setObjectName("ChatInput");
     m_aiQuestionInput->setPlaceholderText("Ask about the current diagnostic session.");
-    m_aiQuestionInput->setMaximumHeight(96);
+    m_aiQuestionInput->setMaximumHeight(110);
     m_aiQuestionInput->installEventFilter(this);
     inputLayout->addWidget(m_aiQuestionInput);
 
     auto* taskActions = new QHBoxLayout();
     m_aiRunBtn = new QPushButton("Send", inputBar);
     m_aiRunBtn->setObjectName("aiSendButton");
-    m_aiCopyContextBtn = new QPushButton("Copy Context", inputBar);
+    m_aiCopyContextBtn = new QPushButton("Copy", inputBar);
     m_aiCopyContextBtn->setObjectName("aiGhostButton");
-    m_aiExportContextBtn = new QPushButton("Export Context", inputBar);
+    m_aiCopyContextBtn->setToolTip("Copy AI context JSON");
+    m_aiExportContextBtn = new QPushButton("Save", inputBar);
     m_aiExportContextBtn->setObjectName("aiGhostButton");
+    m_aiExportContextBtn->setToolTip("Export AI context JSON to file");
+    for (auto* b : {m_aiCopyContextBtn, m_aiExportContextBtn, m_aiRunBtn}) {
+        b->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    }
     connect(m_aiRunBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiRunAnalysis);
     connect(m_aiCopyContextBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiCopyContext);
     connect(m_aiExportContextBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportContext);
-    taskActions->addStretch();
+    taskActions->addStretch(1);
     taskActions->addWidget(m_aiCopyContextBtn);
     taskActions->addWidget(m_aiExportContextBtn);
     taskActions->addWidget(m_aiRunBtn);
     inputLayout->addLayout(taskActions);
-    mainAreaLayout->addWidget(inputBar, 0);
+    centerLayout->addWidget(inputBar, 0);
 
-    contentLayout->addWidget(mainArea, 1);
-    mainLayout->addLayout(contentLayout, 1);
+    splitter->addWidget(centerCol);
+
+    // Right rail: tabbed Config / Evidence / Tools — each tab gets full vertical height
+    auto* rightRail = new QTabWidget();
+    rightRail->setObjectName("aiRightRail");
+    rightRail->setDocumentMode(true);
+    rightRail->setMinimumWidth(280);
+
+    // --- Config tab ---
+    auto* configTabContainer = new QWidget();
+    auto* configTabLayout = new QVBoxLayout(configTabContainer);
+    configTabLayout->setContentsMargins(0, 0, 0, 0);
+    configTabLayout->setSpacing(0);
+    configTabLayout->addWidget(configCard);
+    rightRail->addTab(configTabContainer, "Config");
+
+    // --- Evidence tab ---
+    auto* evidenceTab = new QFrame();
+    evidenceTab->setObjectName("aiEvidencePanel");
+    auto* evidenceLayout = new QVBoxLayout(evidenceTab);
+    evidenceLayout->setContentsMargins(14, 14, 14, 14);
+    evidenceLayout->setSpacing(8);
+    m_aiEvidenceList = new QListWidget(evidenceTab);
+    m_aiEvidenceList->setFrameShape(QFrame::NoFrame);
+    m_aiEvidenceList->setSelectionMode(QAbstractItemView::NoSelection);
+    m_aiEvidenceList->setFocusPolicy(Qt::NoFocus);
+    m_aiEvidenceList->setStyleSheet("QListWidget{background:transparent;border:none;} QListWidget::item{margin:4px 0;}");
+    m_aiEvidenceList->setWordWrap(true);
+    evidenceLayout->addWidget(m_aiEvidenceList, 1);
+    rightRail->addTab(evidenceTab, "Evidence");
+
+    // --- Tools tab ---
+    auto* toolsTab = new QFrame();
+    toolsTab->setObjectName("aiEvidencePanel");
+    auto* toolsLayout = new QVBoxLayout(toolsTab);
+    toolsLayout->setContentsMargins(14, 14, 14, 14);
+    toolsLayout->setSpacing(8);
+    m_aiToolCallList = new QListWidget(toolsTab);
+    m_aiToolCallList->setFrameShape(QFrame::NoFrame);
+    m_aiToolCallList->setSelectionMode(QAbstractItemView::NoSelection);
+    m_aiToolCallList->setFocusPolicy(Qt::NoFocus);
+    m_aiToolCallList->setStyleSheet("QListWidget{background:transparent;border:none;} QListWidget::item{margin:4px 0;}");
+    m_aiToolCallList->setWordWrap(true);
+    toolsLayout->addWidget(m_aiToolCallList, 1);
+    rightRail->addTab(toolsTab, "Tools");
+
+    splitter->addWidget(rightRail);
+    splitter->setStretchFactor(0, 1);   // chat grows
+    splitter->setStretchFactor(1, 0);   // rail stays at preferred width
+    splitter->setSizes({900, 380});
+
+    mainLayout->addWidget(body, 1);
 
     scrollArea->setWidget(page);
     m_aiAnalysisWidget = scrollArea;

@@ -4,7 +4,9 @@
 #include <QFile>
 #include <QHeaderView>
 #include <QItemSelectionModel>
+#include <QPushButton>
 #include <QRegularExpression>
+#include <QStyle>
 #include <QTextCursor>
 #include <QTextStream>
 #include <QSignalBlocker>
@@ -13,6 +15,7 @@
 #include "ModernMessageDialog.h"
 #include "analysis/TabVisibilityUpdater.h"
 #include "ui/qt/PacketDetailPresenter.h"
+#include "ui/qt/ThemeManager.h"
 #include "ui/qt/UiTheme.h"
 
 namespace nccs {
@@ -120,6 +123,31 @@ void RTSPAnalysisPage::setupConnections()
         return;
     }
     m_connectionsInitialized = true;
+
+    // Theme toggle (PR-1: only light is wired; dark click shows a toast via status pill)
+    if (m_aiThemeToggleBtn) {
+        connect(m_aiThemeToggleBtn, &QPushButton::clicked, this, [this]() {
+            ThemeManager::instance().toggle();
+        });
+        connect(&ThemeManager::instance(), &ThemeManager::unsupportedModeRequested, this,
+                [this](ThemeManager::Mode requested) {
+                    Q_UNUSED(requested);
+                    if (m_aiStatusLabel) {
+                        m_aiStatusLabel->setText("Dark theme: coming in PR-2");
+                        m_aiStatusLabel->setProperty("state", "error");
+                        m_aiStatusLabel->style()->unpolish(m_aiStatusLabel);
+                        m_aiStatusLabel->style()->polish(m_aiStatusLabel);
+                    }
+                });
+        connect(&ThemeManager::instance(), &ThemeManager::modeChanged, this,
+                [this](ThemeManager::Mode mode) {
+                    if (m_aiThemeToggleBtn) {
+                        m_aiThemeToggleBtn->setText(mode == ThemeManager::Mode::Dark
+                                                        ? QStringLiteral("☾ Dark")
+                                                        : QStringLiteral("☀ Light"));
+                    }
+                });
+    }
 
     if (m_videoWidget && m_analyzer) {
         connect(m_videoWidget, &VideoRenderWidget::frameReceived, this,

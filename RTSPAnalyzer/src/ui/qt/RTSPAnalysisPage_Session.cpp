@@ -28,8 +28,15 @@
 #include "infrastructure/EnvironmentChecker.h"
 #include "infrastructure/settings/AiProviderSettingsStore.h"
 #include "ui/qt/AiAnalysisOrchestrator.h"
+#include "ui/qt/AiChatDelegate.h"
+#include "ui/qt/AiChatModel.h"
 #include "ui/qt/AiEvidenceProvider.h"
 #include "ui/qt/PacketDetailPresenter.h"
+
+#include <QAbstractItemView>
+#include <QListView>
+#include <QListWidget>
+#include <QListWidgetItem>
 
 namespace nccs {
 
@@ -737,6 +744,55 @@ void RTSPAnalysisPage::saveAiChatHistory() const
     settings.setValue("ai/chat_history_json", QJsonDocument(messages).toJson(QJsonDocument::Compact));
 }
 
+namespace {
+
+// Populate the evidence + tool-call side panels from current chat state.
+// Pulled out so appendAiChatMessage can refresh them without forcing a full
+// chat-rail rebuild (which would reset scroll position).
+void populateAiSidePanels(const QVariantList& chatMessages,
+                          const QVariantList& contextEvents,
+                          QListWidget* evidenceList,
+                          QListWidget* toolCallList)
+{
+    if (evidenceList) {
+        evidenceList->clear();
+        for (int i = chatMessages.size() - 1; i >= 0; --i) {
+            const QVariantMap msg = chatMessages.at(i).toMap();
+            if (msg.value("role").toString() != "assistant") continue;
+            const QVariantMap meta = msg.value("metadata").toMap();
+            if (meta.value("card_type").toString() != "diagnosis_result") continue;
+            const QVariantList sources = meta.value("sources").toList();
+            const int cap = qMin(8, sources.size());
+            for (int s = 0; s < cap; ++s) {
+                const QVariantMap src = sources.at(s).toMap();
+                const QString title = src.value("title").toString();
+                const QString sub = QString("%1 · %2 %3 · %4")
+                    .arg(src.value("source_type").toString())
+                    .arg(src.value("count").toString())
+                    .arg(src.value("unit").toString())
+                    .arg(src.value("confidence").toString());
+                auto* item = new QListWidgetItem(title + "\n" + sub, evidenceList);
+                item->setData(Qt::UserRole, src);
+            }
+            break;
+        }
+    }
+    if (toolCallList) {
+        toolCallList->clear();
+        int shown = 0;
+        for (int i = contextEvents.size() - 1; i >= 0 && shown < 12; --i) {
+            const QVariantMap ev = contextEvents.at(i).toMap();
+            if (ev.value("type").toString() != "ai_tool_call") continue;
+            const QString label = ev.value("summary").toString();
+            auto* item = new QListWidgetItem(label, toolCallList);
+            item->setData(Qt::UserRole, ev);
+            ++shown;
+        }
+    }
+}
+
+} // namespace
+
 void RTSPAnalysisPage::appendAiChatMessage(const QString& role,
                                            const QString& content,
                                            bool persist,
@@ -745,8 +801,31 @@ void RTSPAnalysisPage::appendAiChatMessage(const QString& role,
     if (content.trimmed().isEmpty()) {
         return;
     }
-    m_aiState.chatMessages.push_back(chatMessage(role, content, metadata));
-    renderAiChatHistory();
+    const QVariantMap msg = chatMessage(role, content, metadata);
+    m_aiState.chatMessages.push_back(msg);
+
+    // Fast path: append-only model update preserves user's scroll position.
+    if (m_aiChatModel) {
+        bool wasAtBottom = true;
+        if (m_aiChatListView) {
+            if (auto* bar = m_aiChatListView->verticalScrollBar()) {
+                wasAtBottom = bar->value() >= bar->maximum() - 8;
+            }
+        }
+        m_aiChatModel->appendMessage(msg);
+        if (wasAtBottom && m_aiChatListView) {
+            const int last = m_aiChatModel->rowCount() - 1;
+            if (last >= 0) {
+                m_aiChatListView->scrollTo(m_aiChatModel->index(last),
+                                           QAbstractItemView::PositionAtBottom);
+            }
+        }
+        populateAiSidePanels(m_aiState.chatMessages, m_aiState.contextEvents,
+                             m_aiEvidenceList, m_aiToolCallList);
+    } else {
+        renderAiChatHistory();
+    }
+
     if (persist) {
         saveAiChatHistory();
     }
@@ -754,6 +833,24 @@ void RTSPAnalysisPage::appendAiChatMessage(const QString& role,
 
 void RTSPAnalysisPage::renderAiChatHistory()
 {
+    populateAiSidePanels(m_aiState.chatMessages, m_aiState.contextEvents,
+                         m_aiEvidenceList, m_aiToolCallList);
+
+    if (m_aiChatModel) {
+        m_aiChatModel->setMessages(m_aiState.chatMessages);
+        if (m_aiChatDelegate) {
+            m_aiChatDelegate->invalidateCache();
+        }
+        if (m_aiChatListView) {
+            const int last = m_aiChatModel->rowCount() - 1;
+            if (last >= 0) {
+                m_aiChatListView->scrollTo(m_aiChatModel->index(last),
+                                           QAbstractItemView::PositionAtBottom);
+            }
+        }
+        return;
+    }
+
     if (!m_aiResultView) {
         return;
     }

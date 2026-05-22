@@ -59,6 +59,8 @@ class QCPGraph;
 class QTreeView;
 class QStandardItemModel;
 class QTextEdit;
+class QListView;
+class QListWidget;
 
 namespace nccs {
 
@@ -78,6 +80,8 @@ class ExpertTableModel;
 class PacketIndexManager;
 class RTSPAnalyzerThread;
 class TSharkProcess;
+class AiChatModel;
+class AiChatDelegate;
 
 class RTSPAnalysisPage : public QWidget
 {
@@ -375,6 +379,7 @@ private:
     QPushButton* m_aiClearChatBtn = nullptr;
     QPushButton* m_aiImmersiveChatBtn = nullptr;
     QPushButton* m_aiRunBtn = nullptr;
+    QPushButton* m_aiThemeToggleBtn = nullptr;
 
     // Labels
     QLabel* m_statusLabel = nullptr;
@@ -429,6 +434,11 @@ private:
     QTextEdit* m_aiQuestionInput = nullptr;
     QTextEdit* m_aiContextPreview = nullptr;
     QTextBrowser* m_aiResultView = nullptr;
+    QListView* m_aiChatListView = nullptr;
+    AiChatModel* m_aiChatModel = nullptr;
+    AiChatDelegate* m_aiChatDelegate = nullptr;
+    QListWidget* m_aiEvidenceList = nullptr;
+    QListWidget* m_aiToolCallList = nullptr;
     QLabel* m_aiStatusLabel = nullptr;
     QWidget* m_aiAnalysisWidget = nullptr;
     QWidget* m_aiSidebarWidget = nullptr;

@@ -1,16 +1,28 @@
 // RTSPAnalysisPage_Events.cpp - Event handling and styling
 // Part of RTSPAnalysisPage decomposition (800-line rule compliance)
 #include "RTSPAnalysisPage.h"
+#include "ui/qt/AiChatDelegate.h"
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QLayout>
+#include <QListView>
+#include <QResizeEvent>
 #include <QTimer>
 
 namespace nccs {
 
 bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)
 {
+    // Chat viewport resize → invalidate delegate's per-row layout cache so
+    // wrapped markdown re-measures at the new width.
+    if (m_aiChatListView && m_aiChatDelegate
+        && watched == m_aiChatListView->viewport()
+        && event->type() == QEvent::Resize) {
+        m_aiChatDelegate->invalidateCache();
+        // Notify the view that sizeHints are stale.
+        m_aiChatListView->doItemsLayout();
+    }
     if (event->type() == QEvent::KeyPress) {
         QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
         if (watched == m_aiQuestionInput
