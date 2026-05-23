@@ -2,6 +2,8 @@
 #include "DesignTokens.h"
 
 #include <QPainter>
+#include <QPainterPath>
+#include <QBrush>
 #include <QPaintEvent>
 #include <QResizeEvent>
 #include <QPushButton>
@@ -289,7 +291,7 @@ void AudioWaveformWidget::renderWaveform() {
     // Extract display time worth of samples
     int displaySamples = m_sampleRate * WAVEFORM_DISPLAY_TIME_S;
     int totalSamples = m_pcmData.size() / sizeof(qint16) / m_channels;
-    int startSample = std::max(0, totalSamples - displaySamples);
+    int startSample = qMax(0, totalSamples - displaySamples);
 
     QVector<qint16> leftChannel;
     QVector<qint16> rightChannel;
@@ -336,7 +338,7 @@ void AudioWaveformWidget::renderWaveform() {
     // Draw time axis labels
     painter.setPen(m_colorText);
     painter.setFont(QFont("Arial", 9));
-    int timeStep = std::max(1, leftChannel.size() / (4 * m_sampleRate)); // 4 labels
+    int timeStep = qMax(1, static_cast<int>(leftChannel.size() / (4 * m_sampleRate))); // 4 labels
     for (int i = 0; i <= 4 && timeStep > 0; ++i) {
         int x = (i * canvasRect.width()) / 4;
         double time = (startSample + i * timeStep * m_sampleRate) / static_cast<double>(m_sampleRate);
@@ -410,7 +412,7 @@ void AudioWaveformWidget::computeSpectrum(const QVector<qint16>& channelData,
     output.resize(bins);
 
     // Limit to a reasonable window size
-    int windowSize = std::min(4096, channelData.size());
+    int windowSize = qMin(4096, static_cast<int>(channelData.size()));
     QVector<float> window(windowSize);
 
     for (int i = 0; i < windowSize; ++i) {
@@ -450,7 +452,7 @@ int AudioWaveformWidget::calculateDownsampleFactor(int dataSize, int maxPixels) 
     if (dataSize <= 0 || maxPixels <= 0) {
         return 1;
     }
-    return std::max(1, dataSize / maxPixels);
+    return qMax(1, dataSize / maxPixels);
 }
 
 QColor AudioWaveformWidget::getThemeColor(const QString& key) const {

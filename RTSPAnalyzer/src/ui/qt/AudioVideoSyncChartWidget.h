@@ -2,8 +2,9 @@
 
 #include <QWidget>
 #include <QVector>
-#include <QCustomPlot/qcustomplot.h>
+#include <qcustomplot.h>
 #include "analysis/AudioVideoSyncModels.h"
+#include "ThemeManager.h"
 
 namespace nccs {
 

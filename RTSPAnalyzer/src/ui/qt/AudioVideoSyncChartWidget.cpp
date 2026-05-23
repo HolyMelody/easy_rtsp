@@ -278,7 +278,7 @@ void AudioVideoSyncChartWidget::updateSyncHistory(const QVector<AudioVideoSyncSa
     m_delayValues.clear();
 
     if (m_samples.isEmpty()) {
-        m_delayGraph->clearData();
+        m_delayGraph->data()->clear();
         m_plot->replot();
         return;
     }
@@ -330,7 +330,7 @@ void AudioVideoSyncChartWidget::clear()
     m_samples.clear();
     m_timeAxis.clear();
     m_delayValues.clear();
-    m_delayGraph->clearData();
+    m_delayGraph->data()->clear();
     m_currentMarker->setVisible(false);
     m_currentLabel->setVisible(false);
     m_plot->replot();
