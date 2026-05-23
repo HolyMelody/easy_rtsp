@@ -167,6 +167,19 @@ void RTSPAnalysisPage::setupConnections()
                     if (m_aiChatListView) {
                         m_aiChatListView->viewport()->update();
                     }
+                    // Set QTextBrowser document backgrounds for dark mode.
+                    // QSS doesn't always cover the text document's default white background.
+                    if (m_aiResultView) {
+                        QPalette p = m_aiResultView->palette();
+                        if (mode == ThemeManager::Mode::Dark) {
+                            p.setColor(QPalette::Base, QColor("#252526"));
+                            p.setColor(QPalette::Text, QColor("#cccccc"));
+                        } else {
+                            p.setColor(QPalette::Base, QColor("#FFFFFF"));
+                            p.setColor(QPalette::Text, QColor("#0F172A"));
+                        }
+                        m_aiResultView->setPalette(p);
+                    }
                     // Repaint every tool card widget in the side panel.
                     if (m_aiToolCallList) {
                         for (int i = 0; i < m_aiToolCallList->count(); ++i) {
@@ -215,6 +228,8 @@ void RTSPAnalysisPage::setupConnections()
                 this, &RTSPAnalysisPage::onErrorOccurred);
         connect(m_analyzer, &RTSPAnalyzerThread::metadataReady,
                 this, &RTSPAnalysisPage::onMetadataReady);
+        connect(m_analyzer, &RTSPAnalyzerThread::audioVideoSyncUpdated,
+                this, &RTSPAnalysisPage::onAudioVideoSyncUpdated);
         connect(m_analyzer, &RTSPAnalyzerThread::anomalyDetected, this,
                 [this](const Anomaly& anomaly) {
                     onAnomalyDetected(anomaly.category, anomaly.description);
@@ -657,6 +672,13 @@ void RTSPAnalysisPage::updateRefreshCountdown()
         m_batchCountdownLabel->setStyleSheet(theme::refreshLabelWarningStyle());
     } else {
         m_batchCountdownLabel->setStyleSheet(theme::refreshLabelActiveStyle());
+    }
+}
+
+void RTSPAnalysisPage::onAudioVideoSyncUpdated(const AudioVideoSyncMetrics& metrics)
+{
+    if (m_audioAnalysisWidget) {
+        m_audioAnalysisWidget->setSyncMetrics(metrics);
     }
 }
 

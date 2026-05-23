@@ -112,6 +112,7 @@ void RTSPAnalysisPage::setupAnalysisArea()
     m_rtpInventoryWidget = new RtpStreamInventoryWidget(m_analysisTabs);
     m_rtpInventoryWidget->hide();
     setupDeepDiagnosisArea();
+    setupAudioAnalysisArea();
     setupAiAnalysisArea();
 
     m_tabRegistry.clear();
@@ -123,6 +124,7 @@ void RTSPAnalysisPage::setupAnalysisArea()
                         &RTSPAnalysisPage::refreshDiagnosticTimelineTab);
     registerAnalysisTab("rtp-inventory", "RTP Inventory", m_rtpInventoryWidget, 4, m_enableRtpInventoryCheck, false,
                         &RTSPAnalysisPage::refreshRtpInventoryTab);
+    registerAnalysisTab("audio-analysis", "Audio Analysis", m_audioAnalysisWidget, 4, m_enableAudioCheck, false);
     registerAnalysisTab("deep-diagnosis", "Deep Diagnosis", m_deepDiagnosisWidget, 4, m_enableExpertCheck, false,
                         &RTSPAnalysisPage::refreshDeepDiagnosisTab);
     registerAnalysisTab("ai-analysis", "AI Analysis", m_aiAnalysisWidget, 5, m_enableAiCheck, false,
@@ -158,6 +160,12 @@ void RTSPAnalysisPage::setupDiagnosticTimelineArea()
 {
     m_diagnosticTimelineWidget = new DiagnosticTimelineWidget(m_analysisTabs);
     m_diagnosticTimelineWidget->hide();
+}
+
+void RTSPAnalysisPage::setupAudioAnalysisArea()
+{
+    m_audioAnalysisWidget = new AudioAnalysisWidget(m_analysisTabs);
+    m_audioAnalysisWidget->hide();
 }
 
 void RTSPAnalysisPage::setupControlBar()

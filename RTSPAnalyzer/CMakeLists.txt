@@ -33,6 +33,7 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/ReportExporterMd.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/NALUParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/PacketIndexManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/AudioVideoSyncAnalyzer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/logging/Logger.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/logging/FileLogger.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/infrastructure/network/HttpClient.cpp
@@ -62,6 +63,7 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/SequenceDiagramWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/GopBarWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/JitterWaterLevelWidget.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AudioAnalysisWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/qcustomplot/qcustomplot.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/GopUpdater.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/QoSUpdater.cpp

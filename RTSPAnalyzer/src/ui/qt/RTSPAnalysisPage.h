@@ -53,6 +53,7 @@
 #include "ui/qt/RtpStreamInventoryWidget.h"
 #include "ui/qt/SequenceDiagramWidget.h"
 #include "ui/qt/VideoRenderWidget.h"
+#include "ui/qt/AudioAnalysisWidget.h"
 
 class QCustomPlot;
 class QCPGraph;
@@ -137,6 +138,7 @@ private slots:
     void onMetadataReady(int channelId, const nccs::StreamMetadata& metadata);
     void onConnectionStatusChanged(const QString& status);
     void onErrorOccurred(const QString& error);
+    void onAudioVideoSyncUpdated(const nccs::AudioVideoSyncMetrics& metrics);
 
     // Internal Updates
     void onNaluBatchTimeout();
@@ -173,6 +175,7 @@ private:
     void setupNaluTimelineArea();
     void setupDiagnosticTimelineArea();
     void setupDeepDiagnosisArea();
+    void setupAudioAnalysisArea();
     void setupAiAnalysisArea();
     void setupDeductionContextMenu();
     void setupConnections();
@@ -355,6 +358,7 @@ private:
     GopBarWidget* m_gopBarWidget = nullptr;
     JitterWaterLevelWidget* m_jitterWaterLevel = nullptr;
     ProtocolPieWidget* m_protocolPieWidget = nullptr;
+    AudioAnalysisWidget* m_audioAnalysisWidget = nullptr;
 
     // Controls
     QLineEdit* m_urlInput = nullptr;
@@ -473,6 +477,7 @@ private:
     QCheckBox* m_enableQosCheck = nullptr;
     QCheckBox* m_enableSdpCheck = nullptr;
     QCheckBox* m_enableAiCheck = nullptr;
+    QCheckBox* m_enableAudioCheck = nullptr;
 
     // Filter Components
     QLineEdit* m_filterSource = nullptr;
