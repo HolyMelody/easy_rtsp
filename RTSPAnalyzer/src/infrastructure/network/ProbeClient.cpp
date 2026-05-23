@@ -235,13 +235,27 @@ void ProbeClient::disconnectFromProbe()
     m_shuttingDown = true;
     m_nextBlockSize = 0;
 
+    // Drain any pending STOP_CAPTURE / RESET_CAPTURE we just wrote, then ask
+    // for a graceful FIN. abort() used to be called here, which discards the
+    // write buffer AND sends RST — the probe saw an abrupt reset before our
+    // STOP/RESET messages reached it, then got killed mid-cleanup below.
+    if (m_socket->state() == QAbstractSocket::ConnectedState) {
+        m_socket->flush();
+        m_socket->disconnectFromHost();
+        if (m_socket->state() != QAbstractSocket::UnconnectedState) {
+            m_socket->waitForDisconnected(500);
+        }
+    }
     if (m_socket->state() != QAbstractSocket::UnconnectedState) {
         m_socket->abort();
     }
 
     if (m_probeProcess->state() != QProcess::NotRunning) {
         m_probeProcess->terminate();
-        if (!m_probeProcess->waitForFinished(1500)) {
+        // The probe needs ~1s to tear down its tshark live capture cleanly.
+        // The old 1.5s budget often expired mid-cleanup and forced a kill,
+        // which tripped MSVC CRT debug asserts on the probe side.
+        if (!m_probeProcess->waitForFinished(3000)) {
             m_probeProcess->kill();
             m_probeProcess->waitForFinished(1500);
         }

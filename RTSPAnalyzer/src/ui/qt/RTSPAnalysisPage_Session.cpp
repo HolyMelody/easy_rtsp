@@ -1276,6 +1276,50 @@ void RTSPAnalysisPage::onAiTestConnection()
     });
 }
 
+void RTSPAnalysisPage::onAiTestToolCall()
+{
+    // Create a fake tool call event for testing the Tools side panel
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    QVariantMap toolEvent;
+    toolEvent["time"] = QDateTime::fromMSecsSinceEpoch(nowMs).toString(Qt::ISODate);
+    toolEvent["elapsed_ms"] = m_sessionStartTimeMs > 0 ? nowMs - m_sessionStartTimeMs : 0;
+    toolEvent["event_type"] = QStringLiteral("ai_tool_call_executed");
+    toolEvent["source"] = QStringLiteral("ai");
+    toolEvent["summary"] = QStringLiteral("Tool get_stats ok");
+    toolEvent["severity"] = QStringLiteral("info");
+
+    QVariantMap evidenceMap;
+    evidenceMap["tool_name"] = QStringLiteral("get_stats");
+    evidenceMap["arguments"] = QVariantMap{
+        {"stream_id", "rtsp-main-probe"},
+        {"interval_s", 5}
+    };
+    evidenceMap["status"] = QStringLiteral("ok");
+    evidenceMap["latency_ms"] = 42;
+    evidenceMap["result_preview"] = QStringLiteral(
+        R"({"packets":15234,"errors":2,"loss_rate":0.013,"jitter_ms":8.5})"
+    );
+    toolEvent["evidence"] = evidenceMap;
+    m_aiState.contextEvents.append(toolEvent);
+    while (m_aiState.contextEvents.size() > 200) {
+        m_aiState.contextEvents.removeFirst();
+    }
+
+    // Refresh tools side panel to show the new tool card immediately.
+    populateAiSidePanels(m_aiState.chatMessages, m_aiState.contextEvents,
+                         m_aiEvidenceList, m_aiToolCallList);
+
+    appendAiChatMessage("assistant",
+                        "**Tool call test**: Retrieved stream statistics via `get_stats` tool. Check the Tools panel on the right →",
+                        false);
+    appendAiContextEvent("ai_test_tool_call", "ai",
+                        "Test tool call injected for UI verification",
+                        "info");
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText("Test tool call completed");
+    }
+}
+
 void RTSPAnalysisPage::onAiRunAnalysis()
 {
     const QString baseUrlText = m_aiBaseUrlInput ? m_aiBaseUrlInput->text().trimmed() : QString();

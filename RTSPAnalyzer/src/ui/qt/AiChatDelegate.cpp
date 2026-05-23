@@ -1,4 +1,5 @@
 #include "AiChatDelegate.h"
+#include "AiAnalysisPalette.h"
 #include "AiChatModel.h"
 
 #include <QPainter>
@@ -12,64 +13,53 @@
 #include <QModelIndex>
 #include <QPalette>
 #include <QVariantList>
+#include <QElapsedTimer>
+#include <QDebug>
+#include <atomic>
 #include <algorithm>
 #include <cmath>
 #include <memory>
 
+// ---- TEMP PROFILING (PR-perf-1) -------------------------------------------
+// Set to 0 to remove all profiling cost. Reports go to stderr / Qt log.
+// Logs:
+//   * paint rows whose total time exceeds kPaintThresholdUs microseconds
+//   * sizeHint calls whose total time exceeds kHintThresholdUs microseconds
+//   * bodyDoc cache hit/miss counters every kSampleEvery calls
+//   * width mismatches between sizeHint/paint requests for the same row
+#define AI_CHAT_PROFILE 1
+static constexpr qint64 kPaintThresholdUs = 2000;   // 2 ms
+static constexpr qint64 kHintThresholdUs  = 500;    // 0.5 ms
+static constexpr int    kSampleEvery      = 200;    // print every N bodyDoc lookups
+// ---------------------------------------------------------------------------
+
 namespace nccs {
+
+#if AI_CHAT_PROFILE
+namespace {
+std::atomic<int> g_bodyDocHits{0};
+std::atomic<int> g_bodyDocMisses{0};
+std::atomic<int> g_bodyDocCalls{0};
+} // namespace
+#endif
 
 namespace {
 
-// ----- Colour palette (PR-1 hard-coded; PR-2 to migrate to UiTheme) ---------
-constexpr const char* kColUserFill      = "#DBEAFE";
-constexpr const char* kColUserBorder    = "#93C5FD";
-constexpr const char* kColAiFill        = "#FFFFFF";
-constexpr const char* kColAiBorder      = "#CBD5E1";
-constexpr const char* kColSysFill       = "#FFFBEB";
-constexpr const char* kColSysBorder     = "#FCD34D";
-
-constexpr const char* kColUserBadge     = "#1D4ED8";
-constexpr const char* kColAiBadge       = "#334155";
-constexpr const char* kColSysBadge      = "#9A3412";
-constexpr const char* kColTimestamp     = "#94A3B8";
-
-constexpr const char* kColBodyDefault   = "#0F172A";
-constexpr const char* kColBodySystem    = "#78350F";
-constexpr const char* kColDivider       = "#E2E8F0";
-constexpr const char* kColMuted         = "#64748B";
-
-// Diagnosis card
-constexpr const char* kColKickerBlue    = "#2563EB";
-constexpr const char* kColConfFill      = "#F8FBFF";
-constexpr const char* kColConfBorder    = "#BFDBFE";
-constexpr const char* kColConfTitle     = "#1D4ED8";
-constexpr const char* kColConfBody      = "#475569";
-constexpr const char* kColSourceFill    = "#FFFFFF";
-constexpr const char* kColSourceBorder  = "#E2E8F0";
-constexpr const char* kColSourceTitle   = "#0F172A";
-constexpr const char* kColSourceSub     = "#64748B";
-
-// Tool call card
-constexpr const char* kColToolCardFill  = "#F8FAFC";
-constexpr const char* kColToolCardBord  = "#E2E8F0";
-constexpr const char* kColToolAccent    = "#2563EB";
-constexpr const char* kColToolName      = "#0F172A";
-constexpr const char* kColJsonFill      = "#F1F5F9";
-constexpr const char* kColJsonText      = "#243447";
+// All colours come from AiAnalysisPalette so a single ThemeManager mode
+// switch flips the whole tab. Don't reintroduce hex literals here.
 
 struct StatusStyle { QColor fg; QColor bg; };
-StatusStyle toolStatusStyle(const QString& s)
+StatusStyle toolStatusStyle(const QString& s, const AiAnalysisPalette& pal)
 {
     if (s.compare("ok", Qt::CaseInsensitive) == 0
         || s.compare("success", Qt::CaseInsensitive) == 0) {
-        return { QColor("#10B981"), QColor("#ECFDF5") };
+        return { pal.statusOkFg, pal.statusOkBg };
     }
     if (s.compare("error", Qt::CaseInsensitive) == 0
         || s.compare("failed", Qt::CaseInsensitive) == 0) {
-        return { QColor("#EF4444"), QColor("#FEF2F2") };
+        return { pal.statusErrFg, pal.statusErrBg };
     }
-    // Default: pending
-    return { QColor("#F59E0B"), QColor("#FFFBEB") };
+    return { pal.statusPendFg, pal.statusPendBg };
 }
 
 QFont badgeFont()
@@ -111,16 +101,15 @@ std::unique_ptr<QTextDocument> makeBodyDoc(const QString& role,
                                            const QString& content,
                                            int innerWidth)
 {
+    const auto& pal = aiAnalysisPalette();
     auto doc = std::make_unique<QTextDocument>();
     doc->setDocumentMargin(0);
     doc->setDefaultFont(bodyFont());
 
-    const QString bodyColor = (role == "system")
-        ? QString::fromLatin1(kColBodySystem)
-        : QString::fromLatin1(kColBodyDefault);
+    const QColor bodyColor = pal.defaultTextColor(role == "system");
     doc->setDefaultStyleSheet(
         QStringLiteral("body{color:%1; font-size:13px; line-height:1.5;}")
-            .arg(bodyColor));
+            .arg(bodyColor.name()));
 
     if (role == "assistant") {
         doc->setMarkdown(content);
@@ -166,7 +155,7 @@ AiChatDelegate::AiChatDelegate(QObject* parent)
 
 void AiChatDelegate::invalidateCache()
 {
-    m_heightCache.clear();
+    m_layoutCache.clear();
     m_docCache.clear();
 }
 
@@ -177,15 +166,41 @@ std::shared_ptr<QTextDocument> AiChatDelegate::bodyDoc(
     const QModelIndex& idx, const QString& role, const QString& content,
     int innerWidth) const
 {
-    const CacheKey key(QPersistentModelIndex(idx), innerWidth);
+    const QPersistentModelIndex key(idx);
     auto it = m_docCache.find(key);
+#if AI_CHAT_PROFILE
+    const int calls = ++g_bodyDocCalls;
     if (it != m_docCache.end()) {
-        return it.value();
+        ++g_bodyDocHits;
+    } else {
+        ++g_bodyDocMisses;
+    }
+    if ((calls % kSampleEvery) == 0) {
+        const int h = g_bodyDocHits.load();
+        const int m = g_bodyDocMisses.load();
+        const int total = h + m;
+        const double rate = total > 0 ? (100.0 * h / total) : 0.0;
+        qDebug().nospace()
+            << "[AiChat profile] bodyDoc hits=" << h
+            << " misses=" << m
+            << " hitrate=" << QString::number(rate, 'f', 1) << "%"
+            << " cacheSize=" << m_docCache.size();
+    }
+#endif
+    if (it != m_docCache.end()) {
+        auto& doc = it.value();
+        // Cheap relayout if width changed; markdown parse is already done.
+        if (int(doc->textWidth()) != innerWidth) {
+            doc->setTextWidth(innerWidth);
+        }
+        return doc;
     }
     auto doc = makeBodyDoc(role, content, innerWidth);
     std::shared_ptr<QTextDocument> shared(doc.release());
     // Soft cap to avoid unbounded memory growth on long sessions.
-    if (m_docCache.size() > 64) {
+    // LRU would be nicer; for now a generous cap suffices since we hold
+    // one doc per row, not per (row,width).
+    if (m_docCache.size() > 128) {
         m_docCache.clear();
     }
     m_docCache.insert(key, shared);
@@ -220,12 +235,29 @@ AiChatDelegate::RowLayout AiChatDelegate::computeLayout(
 
     if (L.isThinking) {
         L.bodyHeight = QFontMetrics(bodyFont()).height() + 4;
+        L.metaHeight = 0;
+        L.paintedBubbleWidth = L.bubbleMaxWidth;
+        L.paintedInnerWidth = L.bubbleInnerWidth;
     } else {
+        // First pass: lay out at the max width to discover idealWidth and
+        // measure metadata. This is the only QTextDocument layout we pay
+        // for the row's lifetime (subsequent setTextWidth calls below are
+        // cheap when the value doesn't change).
         auto doc = bodyDoc(idx, L.role, L.content, L.bubbleInnerWidth);
+        L.metaHeight = measureMetadataHeight(L.metadata, L.bubbleInnerWidth);
+        if (L.metaHeight > 0) {
+            L.paintedBubbleWidth = L.bubbleMaxWidth;
+        } else {
+            const int ideal = int(std::ceil(doc->idealWidth())) + 2 * kBubblePadding;
+            L.paintedBubbleWidth = std::min(L.bubbleMaxWidth, std::max(60, ideal));
+        }
+        L.paintedInnerWidth = std::max(0, L.paintedBubbleWidth - 2 * kBubblePadding);
+        // Relayout once at the painted width so paint() never has to.
+        if (L.paintedInnerWidth != L.bubbleInnerWidth) {
+            doc->setTextWidth(L.paintedInnerWidth);
+        }
         L.bodyHeight = int(doc->size().height());
     }
-
-    L.metaHeight = measureMetadataHeight(L.metadata, L.bubbleInnerWidth);
 
     L.bubbleHeight = L.bodyHeight
                    + (L.metaHeight > 0
@@ -236,6 +268,20 @@ AiChatDelegate::RowLayout AiChatDelegate::computeLayout(
     L.totalHeight = kOuterMarginV + L.badgeHeight + kBadgeGap
                   + L.bubbleHeight + kOuterMarginV;
     return L;
+}
+
+const AiChatDelegate::RowLayout& AiChatDelegate::layoutFor(
+    const QStyleOptionViewItem& opt, const QModelIndex& idx) const
+{
+    const CacheKey key(QPersistentModelIndex(idx), opt.rect.width());
+    auto it = m_layoutCache.find(key);
+    if (it != m_layoutCache.end()) {
+        return it.value();
+    }
+    if (m_layoutCache.size() > 128) {
+        m_layoutCache.clear();
+    }
+    return *m_layoutCache.insert(key, computeLayout(opt, idx));
 }
 
 int AiChatDelegate::measureMetadataHeight(const QVariantMap& metadata,
@@ -359,14 +405,21 @@ int AiChatDelegate::measureToolCallCard(const QVariantMap& metadata,
 QSize AiChatDelegate::sizeHint(const QStyleOptionViewItem& opt,
                                const QModelIndex& idx) const
 {
+#if AI_CHAT_PROFILE
+    QElapsedTimer t; t.start();
+    const int wasCached = m_layoutCache.contains(
+        CacheKey(QPersistentModelIndex(idx), opt.rect.width())) ? 1 : 0;
+#endif
+    const RowLayout& L = layoutFor(opt, idx);
     const int w = opt.rect.width();
-    const CacheKey key(QPersistentModelIndex(idx), w);
-    auto it = m_heightCache.find(key);
-    if (it != m_heightCache.end()) {
-        return QSize(w, it.value());
+#if AI_CHAT_PROFILE
+    const qint64 us = t.nsecsElapsed() / 1000;
+    if (us > kHintThresholdUs) {
+        qDebug().nospace() << "[AiChat profile] sizeHint "
+            << (wasCached ? "HIT" : "MISS")
+            << " row=" << idx.row() << " w=" << w << " " << us << "us";
     }
-    const RowLayout L = computeLayout(opt, idx);
-    m_heightCache.insert(key, L.totalHeight);
+#endif
     return QSize(w, L.totalHeight);
 }
 
@@ -377,25 +430,20 @@ void AiChatDelegate::paint(QPainter* p,
                            const QStyleOptionViewItem& opt,
                            const QModelIndex& idx) const
 {
+#if AI_CHAT_PROFILE
+    QElapsedTimer t; t.start();
+    const int hitsBefore = g_bodyDocHits.load();
+    const int missesBefore = g_bodyDocMisses.load();
+#endif
     p->save();
     p->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
-    const RowLayout L = computeLayout(opt, idx);
+    const RowLayout& L = layoutFor(opt, idx);
+    const auto& pal = aiAnalysisPalette();
 
-    // Resolve the actual rendered bubble width: cap to bubbleMaxWidth but
-    // shrink to fit content where possible. For markdown/plaintext we use
-    // the document's idealWidth.
-    int contentWidth = L.bubbleMaxWidth;
-    if (!L.isThinking) {
-        auto doc = bodyDoc(idx, L.role, L.content, L.bubbleInnerWidth);
-        const int ideal = int(std::ceil(doc->idealWidth())) + 2 * kBubblePadding;
-        contentWidth = std::min(L.bubbleMaxWidth, std::max(60, ideal));
-        // If metadata cards exist we want the full width for readability.
-        if (L.metaHeight > 0) {
-            contentWidth = L.bubbleMaxWidth;
-        }
-    }
-    const int bubbleWidth = contentWidth;
+    // Painted widths are pre-computed by computeLayout so we don't have
+    // to touch the QTextDocument again on every frame.
+    const int bubbleWidth = L.paintedBubbleWidth;
 
     int bubbleX = opt.rect.left() + kOuterMarginH;
     if (L.role == QLatin1String("user")) {
@@ -412,13 +460,13 @@ void AiChatDelegate::paint(QPainter* p,
         QColor badgeColor;
         if (L.role == QLatin1String("user")) {
             badgeWord = QStringLiteral("YOU");
-            badgeColor = QColor(kColUserBadge);
+            badgeColor = pal.userBadge;
         } else if (L.role == QLatin1String("system")) {
             badgeWord = QStringLiteral("SYSTEM");
-            badgeColor = QColor(kColSysBadge);
+            badgeColor = pal.sysBadge;
         } else {
             badgeWord = QStringLiteral("AI");
-            badgeColor = QColor(kColAiBadge);
+            badgeColor = pal.aiBadge;
         }
         const QString ts = L.timestamp;
         const QString sep = ts.isEmpty()
@@ -445,7 +493,7 @@ void AiChatDelegate::paint(QPainter* p,
         p->drawText(badgeX, badgeBaseY, badgeWord);
         // Separator + timestamp in muted colour
         if (!ts.isEmpty()) {
-            p->setPen(QColor(kColTimestamp));
+            p->setPen(pal.timestamp);
             p->drawText(badgeX + wordW, badgeBaseY, sep + ts);
         }
     }
@@ -455,11 +503,11 @@ void AiChatDelegate::paint(QPainter* p,
     {
         QColor fill, border;
         if (L.role == QLatin1String("user")) {
-            fill = QColor(kColUserFill); border = QColor(kColUserBorder);
+            fill = pal.userFill; border = pal.userBorder;
         } else if (L.role == QLatin1String("system")) {
-            fill = QColor(kColSysFill);  border = QColor(kColSysBorder);
+            fill = pal.sysFill;  border = pal.sysBorder;
         } else {
-            fill = QColor(kColAiFill);   border = QColor(kColAiBorder);
+            fill = pal.aiFill;   border = pal.aiBorder;
         }
         p->setPen(QPen(border, 1));
         p->setBrush(fill);
@@ -503,7 +551,7 @@ void AiChatDelegate::paint(QPainter* p,
     int yCursor = contentTop;
 
     if (L.isThinking) {
-        p->setPen(QColor(kColTimestamp));
+        p->setPen(pal.timestamp);
         QFont tf = bodyFont(); tf.setPixelSize(14);
         p->setFont(tf);
         const QFontMetrics tfm(tf);
@@ -515,11 +563,10 @@ void AiChatDelegate::paint(QPainter* p,
         p->save();
         p->translate(contentLeft, yCursor);
         QAbstractTextDocumentLayout::PaintContext ctx;
-        QPalette pal;
-        const QColor textColor = (L.role == QLatin1String("system"))
-            ? QColor(kColBodySystem) : QColor(kColBodyDefault);
-        pal.setColor(QPalette::Text, textColor);
-        ctx.palette = pal;
+        QPalette qpal;
+        const QColor textColor = pal.defaultTextColor(L.role == QLatin1String("system"));
+        qpal.setColor(QPalette::Text, textColor);
+        ctx.palette = qpal;
         doc->documentLayout()->draw(p, ctx);
         p->restore();
         yCursor += int(doc->size().height());
@@ -529,7 +576,7 @@ void AiChatDelegate::paint(QPainter* p,
     if (L.metaHeight > 0) {
         yCursor += kMetaGap;
         // Divider line
-        p->setPen(QPen(QColor(kColDivider), 1));
+        p->setPen(QPen(pal.divider, 1));
         p->drawLine(contentLeft, yCursor, contentLeft + innerW, yCursor);
         yCursor += kDividerHeight + 2;
 
@@ -545,6 +592,22 @@ void AiChatDelegate::paint(QPainter* p,
     }
 
     p->restore();
+#if AI_CHAT_PROFILE
+    const qint64 us = t.nsecsElapsed() / 1000;
+    if (us > kPaintThresholdUs) {
+        const int dMiss = g_bodyDocMisses.load() - missesBefore;
+        const int dHit = g_bodyDocHits.load() - hitsBefore;
+        qDebug().nospace() << "[AiChat profile] paint row="
+            << idx.row()
+            << " role=" << L.role
+            << " w=" << opt.rect.width()
+            << " bubbleW=" << L.bubbleMaxWidth
+            << " bodyH=" << L.bodyHeight
+            << " metaH=" << L.metaHeight
+            << " docCalls(h/m)=" << dHit << "/" << dMiss
+            << " " << us << "us";
+    }
+#endif
 }
 
 // ============================================================================
@@ -555,6 +618,7 @@ void AiChatDelegate::paintDiagnosisCard(QPainter* p,
                                         const QVariantMap& metadata,
                                         int& yOut) const
 {
+    const auto& pal = aiAnalysisPalette();
     const int x = contentRect.left();
     const int w = contentRect.width();
     int y = contentRect.top();
@@ -563,7 +627,7 @@ void AiChatDelegate::paintDiagnosisCard(QPainter* p,
     {
         QFont kf = kickerFont();
         p->setFont(kf);
-        p->setPen(QColor(kColKickerBlue));
+        p->setPen(pal.kickerBlue);
         QFontMetrics kfm(kf);
         p->drawText(x, y + kfm.ascent(), QStringLiteral("CONFIDENCE"));
         y += kfm.height() + 4;
@@ -581,19 +645,19 @@ void AiChatDelegate::paintDiagnosisCard(QPainter* p,
         const int cardH = 10 + labelH + 4 + noteH + 10;
         const QRect cardR(x, y, w, cardH);
 
-        p->setPen(QPen(QColor(kColConfBorder), 1));
-        p->setBrush(QColor(kColConfFill));
+        p->setPen(QPen(pal.confBorder, 1));
+        p->setBrush(pal.confFill);
         p->drawRoundedRect(cardR, 12, 12);
 
         // label
         p->setFont(lf);
-        p->setPen(QColor(kColConfTitle));
+        p->setPen(pal.confTitle);
         QFontMetrics lfm(lf);
         p->drawText(x + 12, y + 10 + lfm.ascent(), label);
 
         // note
         p->setFont(nf);
-        p->setPen(QColor(kColConfBody));
+        p->setPen(pal.confBody);
         const QRect noteR(x + 12, y + 10 + labelH + 4, noteW, noteH);
         p->drawText(noteR, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, note);
 
@@ -606,7 +670,7 @@ void AiChatDelegate::paintDiagnosisCard(QPainter* p,
         y += 8;
         QFont sf = bodyFont(); sf.setPixelSize(12);
         p->setFont(sf);
-        p->setPen(QColor(kColMuted));
+        p->setPen(pal.muted);
         const int sH = wrappedTextHeight(status, sf, w);
         p->drawText(QRect(x, y, w, sH),
                     Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, status);
@@ -618,7 +682,7 @@ void AiChatDelegate::paintDiagnosisCard(QPainter* p,
     {
         QFont kf = kickerFont();
         p->setFont(kf);
-        p->setPen(QColor(kColKickerBlue));
+        p->setPen(pal.kickerBlue);
         QFontMetrics kfm(kf);
         p->drawText(x, y + kfm.ascent(), QStringLiteral("SOURCES"));
         y += kfm.height() + 4;
@@ -629,7 +693,7 @@ void AiChatDelegate::paintDiagnosisCard(QPainter* p,
     if (sources.isEmpty()) {
         QFont nf = bodyFont();
         p->setFont(nf);
-        p->setPen(QColor(kColMuted));
+        p->setPen(pal.muted);
         p->drawText(x, y + QFontMetrics(nf).ascent(),
                     QStringLiteral("No bounded evidence source was attached."));
         y += QFontMetrics(nf).height();
@@ -654,17 +718,17 @@ void AiChatDelegate::paintDiagnosisCard(QPainter* p,
             const int cardH = 8 + titleH + 2 + subH + 8;
 
             const QRect cardR(x, y, w, cardH);
-            p->setPen(QPen(QColor(kColSourceBorder), 1));
-            p->setBrush(QColor(kColSourceFill));
+            p->setPen(QPen(pal.sourceBorder, 1));
+            p->setBrush(pal.sourceFill);
             p->drawRoundedRect(cardR, 10, 10);
 
             p->setFont(titleF);
-            p->setPen(QColor(kColSourceTitle));
+            p->setPen(pal.sourceTitle);
             p->drawText(QRect(x + 10, y + 8, srcInner, titleH),
                         Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, title);
 
             p->setFont(subF);
-            p->setPen(QColor(kColSourceSub));
+            p->setPen(pal.sourceSub);
             p->drawText(QRect(x + 10, y + 8 + titleH + 2, srcInner, subH),
                         Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, sub);
 
@@ -673,7 +737,7 @@ void AiChatDelegate::paintDiagnosisCard(QPainter* p,
         if (sources.size() > maxSources) {
             QFont nf = bodyFont(); nf.setPixelSize(11);
             p->setFont(nf);
-            p->setPen(QColor(kColMuted));
+            p->setPen(pal.muted);
             const QString more = QStringLiteral(
                 "Showing %1 of %2 sources here — the AI received the full list.")
                 .arg(maxSources).arg(sources.size());
@@ -694,6 +758,7 @@ void AiChatDelegate::paintToolCallCard(QPainter* p,
                                        const QVariantMap& metadata,
                                        int& yOut) const
 {
+    const auto& pal = aiAnalysisPalette();
     // TODO: PR-2 collapsible state
     const int x = contentRect.left();
     const int w = contentRect.width();
@@ -707,8 +772,8 @@ void AiChatDelegate::paintToolCallCard(QPainter* p,
     const QRect cardR(x, y, w, totalH);
 
     // Card background + border
-    p->setPen(QPen(QColor(kColToolCardBord), 1));
-    p->setBrush(QColor(kColToolCardFill));
+    p->setPen(QPen(pal.toolCardBorder, 1));
+    p->setBrush(pal.toolCardFill);
     p->drawRoundedRect(cardR, 10, 10);
 
     // Accent strip on the left (no border, fill colour). Drawn after the
@@ -720,7 +785,7 @@ void AiChatDelegate::paintToolCallCard(QPainter* p,
         p->save();
         p->setClipPath(clip);
         p->setPen(Qt::NoPen);
-        p->setBrush(QColor(kColToolAccent));
+        p->setBrush(pal.toolAccent);
         p->drawRect(QRect(x, y, kAccentW, totalH));
         p->restore();
     }
@@ -742,7 +807,7 @@ void AiChatDelegate::paintToolCallCard(QPainter* p,
         // Icon
         QFont iconF = monoFont(12, true);
         p->setFont(iconF);
-        p->setPen(QColor(kColToolName));
+        p->setPen(pal.toolName);
         QFontMetrics ifm(iconF);
         const QString icon = QStringLiteral("[tool]");
         const int iconW = ifm.horizontalAdvance(icon);
@@ -757,7 +822,7 @@ void AiChatDelegate::paintToolCallCard(QPainter* p,
             toolName.isEmpty() ? QStringLiteral("(unnamed)") : toolName);
 
         // Status pill (right-aligned)
-        const StatusStyle ss = toolStatusStyle(status);
+        const StatusStyle ss = toolStatusStyle(status, pal);
         const QString statusText = status.isEmpty()
             ? QStringLiteral("pending") : status;
         QFont pillF = bodyFont(); pillF.setPixelSize(11); pillF.setBold(true);
@@ -778,7 +843,7 @@ void AiChatDelegate::paintToolCallCard(QPainter* p,
         if (latencyMs > 0.0) {
             QFont lf = bodyFont(); lf.setPixelSize(11);
             p->setFont(lf);
-            p->setPen(QColor(kColTimestamp));
+            p->setPen(pal.timestamp);
             const QString lat = QStringLiteral(" · %1s")
                 .arg(latencyMs / 1000.0, 0, 'f', 1);
             QFontMetrics lfm(lf);
@@ -799,7 +864,7 @@ void AiChatDelegate::paintToolCallCard(QPainter* p,
         QFont labelF = bodyFont(); labelF.setPixelSize(11); labelF.setBold(true);
         QFontMetrics lfm(labelF);
         p->setFont(labelF);
-        p->setPen(QColor(kColMuted));
+        p->setPen(pal.muted);
         p->drawText(innerLeft, cy + lfm.ascent(), QStringLiteral("Arguments:"));
         cy += lfm.height() + 4;
 
@@ -810,10 +875,10 @@ void AiChatDelegate::paintToolCallCard(QPainter* p,
         const int argsH = wrappedTextHeight(argsJson, monoF, jsonInner);
         const QRect jsonR(innerLeft, cy, innerW, argsH + 12);
         p->setPen(Qt::NoPen);
-        p->setBrush(QColor(kColJsonFill));
+        p->setBrush(pal.jsonFill);
         p->drawRoundedRect(jsonR, 8, 8);
         p->setFont(monoF);
-        p->setPen(QColor(kColJsonText));
+        p->setPen(pal.jsonText);
         p->drawText(QRect(innerLeft + 6, cy + 6, jsonInner, argsH),
                     Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, argsJson);
         cy += argsH + 12;
@@ -827,7 +892,7 @@ void AiChatDelegate::paintToolCallCard(QPainter* p,
         QFont labelF = bodyFont(); labelF.setPixelSize(11); labelF.setBold(true);
         QFontMetrics lfm(labelF);
         p->setFont(labelF);
-        p->setPen(QColor(kColMuted));
+        p->setPen(pal.muted);
         p->drawText(innerLeft, cy + lfm.ascent(), QStringLiteral("Result:"));
         cy += lfm.height() + 4;
 
@@ -837,10 +902,10 @@ void AiChatDelegate::paintToolCallCard(QPainter* p,
         const int resH = wrappedTextHeight(shown, monoF, jsonInner);
         const QRect resR(innerLeft, cy, innerW, resH + 12);
         p->setPen(Qt::NoPen);
-        p->setBrush(QColor(kColJsonFill));
+        p->setBrush(pal.jsonFill);
         p->drawRoundedRect(resR, 8, 8);
         p->setFont(monoF);
-        p->setPen(QColor(kColJsonText));
+        p->setPen(pal.jsonText);
         p->drawText(QRect(innerLeft + 6, cy + 6, jsonInner, resH),
                     Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, shown);
         cy += resH + 12;

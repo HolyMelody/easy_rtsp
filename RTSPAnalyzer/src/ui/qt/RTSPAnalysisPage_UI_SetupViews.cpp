@@ -765,6 +765,17 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     configActions->addWidget(m_aiTestConnectionBtn, 1);
     configActions->addWidget(m_aiDeleteConfigBtn, 0);
     configLayout->addLayout(configActions, 6, 0, 1, 2);
+
+    // Test tool call button for debugging
+    auto* testToolActions = new QHBoxLayout();
+    testToolActions->setSpacing(6);
+    m_aiTestToolCallBtn = new QPushButton("Test Tool Call", configCard);
+    m_aiTestToolCallBtn->setObjectName("aiTestToolButton");
+    m_aiTestToolCallBtn->setToolTip("Trigger a sample AI tool call to verify Tools side panel");
+    connect(m_aiTestToolCallBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiTestToolCall);
+    testToolActions->addWidget(m_aiTestToolCallBtn, 1);
+    configLayout->addLayout(testToolActions, 7, 0, 1, 2);
+
     configRoot->addStretch(1);  // push the form to the top of the tab body
 
     // Center column — chat list + input bar

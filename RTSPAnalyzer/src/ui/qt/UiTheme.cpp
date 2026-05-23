@@ -723,6 +723,8 @@ QString aiAnalysisPageStyle()
         }
         QListView#AiChatList::item { border: none; padding: 0px; }
         QListView#AiChatList::item:selected { background: transparent; }
+        QAbstractItemView#AiChatList { background: %surfaceCard; }
+        QAbstractItemView#AiChatList::viewport { background: %surfaceCard; }
         QTextBrowser#AiChatHistory {
             background: %surfaceCard;
             color: %txtPrimary;
@@ -730,6 +732,7 @@ QString aiAnalysisPageStyle()
             border-radius: %radMdpx;
             padding: 6px 4px;
         }
+        QTextBrowser#AiChatHistory::viewport { background: %surfaceCard; }
         QTextEdit#AiEvidence {
             background: %surfaceSubtle;
             border: 1px solid %strokeDefault;
@@ -742,7 +745,7 @@ QString aiAnalysisPageStyle()
 
         /* Theme toggle (sun/moon) */
         QPushButton#aiThemeToggle {
-            background: transparent;
+            background: %surfaceSubtle;
             border: 1px solid %strokeDefault;
             border-radius: %radPillpx;
             padding: 4px 12px;
@@ -817,7 +820,9 @@ QString aiAnalysisPageStyle()
         }
 
         /* Buttons */
-        QPushButton#aiPrimaryButton, QPushButton#aiSendButton {
+        QPushButton#aiPrimaryButton,
+        QPushButton#aiSendButton,
+        QPushButton#aiTestToolButton {
             background: %accent;
             color: %txtOnAccent;
             border: 1px solid %accent;
@@ -826,13 +831,19 @@ QString aiAnalysisPageStyle()
             font-weight: 800;
             letter-spacing: 0.2px;
         }
-        QPushButton#aiPrimaryButton:hover, QPushButton#aiSendButton:hover {
+        QPushButton#aiPrimaryButton:hover,
+        QPushButton#aiSendButton:hover,
+        QPushButton#aiTestToolButton:hover {
             background: %accentHover; border-color: %accentHover;
         }
-        QPushButton#aiPrimaryButton:pressed, QPushButton#aiSendButton:pressed {
+        QPushButton#aiPrimaryButton:pressed,
+        QPushButton#aiSendButton:pressed,
+        QPushButton#aiTestToolButton:pressed {
             background: %accentPressed; border-color: %accentPressed;
         }
-        QPushButton#aiPrimaryButton:disabled, QPushButton#aiSendButton:disabled {
+        QPushButton#aiPrimaryButton:disabled,
+        QPushButton#aiSendButton:disabled,
+        QPushButton#aiTestToolButton:disabled {
             background: %surfaceMuted; color: %txtMuted; border-color: %strokeDefault;
         }
         QPushButton#aiGhostButton {
@@ -851,6 +862,10 @@ QString aiAnalysisPageStyle()
         QPushButton#aiGhostButton:pressed {
             background: %surfaceMuted;
         }
+
+        /* List widgets viewports */
+        QListWidget { background: %surfaceCard; }
+        QListWidget::viewport { background: %surfaceCard; }
     )")
         .replace("%pageBg",        c.pageBg)
         .replace("%surfaceBase",   c.surfaceBase)

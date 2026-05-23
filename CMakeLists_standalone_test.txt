@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.23)
+project(AudioVideoSyncAnalyzerCompileTest CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(CMAKE_PREFIX_PATH "E:/QT/6.11.0/msvc2022_64")
+find_package(Qt6 REQUIRED COMPONENTS Core)
+
+# Library with the analyzer implementation
+add_library(audio_video_sync STATIC
+    RTSPProbe/src/analysis/AudioVideoSyncAnalyzer.cpp
+)
+
+target_include_directories(audio_video_sync PUBLIC 
+    ${CMAKE_CURRENT_SOURCE_DIR}/RTSPProbe/src
+)
+
+target_link_libraries(audio_video_sync PUBLIC Qt6::Core)
+
+# Test executable
+add_executable(test_audio_video_sync_exe test_sync_analyzer.cpp)
+target_link_libraries(test_audio_video_sync_exe PRIVATE audio_video_sync)
+target_include_directories(test_audio_video_sync_exe PRIVATE 
+    ${CMAKE_CURRENT_SOURCE_DIR}/RTSPProbe/src
+)
+set_target_properties(test_audio_video_sync_exe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")

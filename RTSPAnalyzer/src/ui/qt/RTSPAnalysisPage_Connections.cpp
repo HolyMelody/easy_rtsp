@@ -14,9 +14,16 @@
 
 #include "ModernMessageDialog.h"
 #include "analysis/TabVisibilityUpdater.h"
+#include "ui/qt/AiChatDelegate.h"
+#include "ui/qt/AiToolCardWidget.h"
 #include "ui/qt/PacketDetailPresenter.h"
 #include "ui/qt/ThemeManager.h"
 #include "ui/qt/UiTheme.h"
+
+#include <QAbstractItemView>
+#include <QListView>
+#include <QListWidget>
+#include <QListWidgetItem>
 
 namespace nccs {
 
@@ -124,7 +131,7 @@ void RTSPAnalysisPage::setupConnections()
     }
     m_connectionsInitialized = true;
 
-    // Theme toggle (PR-1: only light is wired; dark click shows a toast via status pill)
+    // Theme toggle — light/dark live switch confined to the AI Analysis tab.
     if (m_aiThemeToggleBtn) {
         connect(m_aiThemeToggleBtn, &QPushButton::clicked, this, [this]() {
             ThemeManager::instance().toggle();
@@ -133,7 +140,7 @@ void RTSPAnalysisPage::setupConnections()
                 [this](ThemeManager::Mode requested) {
                     Q_UNUSED(requested);
                     if (m_aiStatusLabel) {
-                        m_aiStatusLabel->setText("Dark theme: coming in PR-2");
+                        m_aiStatusLabel->setText("Theme switch unavailable");
                         m_aiStatusLabel->setProperty("state", "error");
                         m_aiStatusLabel->style()->unpolish(m_aiStatusLabel);
                         m_aiStatusLabel->style()->polish(m_aiStatusLabel);
@@ -145,6 +152,32 @@ void RTSPAnalysisPage::setupConnections()
                         m_aiThemeToggleBtn->setText(mode == ThemeManager::Mode::Dark
                                                         ? QStringLiteral("☾ Dark")
                                                         : QStringLiteral("☀ Light"));
+                    }
+                    // Re-apply the AI tab QSS to the page root so token-driven
+                    // backgrounds/borders flip with the theme.
+                    if (auto* root = findChild<QWidget*>("aiAnalysisRoot")) {
+                        root->setStyleSheet(nccs::theme::aiAnalysisPageStyle());
+                    }
+                    // The chat delegate bakes role colors into a per-row
+                    // QTextDocument CSS; wipe the cache so the next paint picks
+                    // up the new palette.
+                    if (m_aiChatDelegate) {
+                        m_aiChatDelegate->invalidateCache();
+                    }
+                    if (m_aiChatListView) {
+                        m_aiChatListView->viewport()->update();
+                    }
+                    // Repaint every tool card widget in the side panel.
+                    if (m_aiToolCallList) {
+                        for (int i = 0; i < m_aiToolCallList->count(); ++i) {
+                            auto* item = m_aiToolCallList->item(i);
+                            if (!item) continue;
+                            if (auto* card = qobject_cast<nccs::AiToolCardWidget*>(
+                                    m_aiToolCallList->itemWidget(item))) {
+                                card->onThemeChanged();
+                            }
+                        }
+                        m_aiToolCallList->viewport()->update();
                     }
                 });
     }

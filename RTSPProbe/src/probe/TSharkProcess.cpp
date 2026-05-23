@@ -80,8 +80,11 @@ TSharkProcess::TSharkProcess(QObject* parent)
 
     // Initialize worker thread
     m_worker->moveToThread(m_workerThread);
-    
-    connect(m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
+
+    // Note: we used to connect QThread::finished -> deleteLater on the worker,
+    // but the worker thread's event loop is already gone by the time finished()
+    // fires, so deleteLater never runs. ~TSharkProcess deletes the worker
+    // explicitly after joining the thread.
     connect(this, &TSharkProcess::dataReceivedForWorker, m_worker, &TSharkParserWorker::processData);
     connect(this, &TSharkProcess::resetWorker, m_worker, &TSharkParserWorker::reset);
     
@@ -331,12 +334,34 @@ QString TSharkProcess::getPacketDetail(int frameNumber) {
 
 TSharkProcess::~TSharkProcess()
 {
+    // Break every signal path BEFORE tearing members down. Without this, queued
+    // events posted just before destruction can land on a half-destroyed object
+    // and trip MSVC CRT debug asserts (e.g. invalid file handle in QProcess pipes).
+    if (m_process) {
+        m_process->disconnect(this);
+    }
+    if (m_batchDispatcher) {
+        m_batchDispatcher->disconnect(this);
+    }
+    if (m_worker) {
+        disconnect(this, nullptr, m_worker, nullptr);
+        disconnect(m_worker, nullptr, this, nullptr);
+    }
+
     stopCapture();
     m_batchDispatcher->stop();
 
-    // Properly shut down worker thread
+    // Worker lives on m_workerThread with no QObject parent, so the
+    // QThread::finished -> deleteLater chain never fires (event loop has
+    // already exited when finished() is emitted). Join, then delete it
+    // explicitly to avoid the leak.
     m_workerThread->quit();
-    m_workerThread->wait(3000); // Wait up to 3s for thread to finish
+    m_workerThread->wait(3000);
+
+    if (m_worker) {
+        delete m_worker;
+        m_worker = nullptr;
+    }
 }
 
 void TSharkProcess::stopCapture()

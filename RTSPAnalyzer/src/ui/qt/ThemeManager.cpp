@@ -25,8 +25,7 @@ ThemeManager::Mode ThemeManager::mode() const {
 }
 
 bool ThemeManager::isDarkSupported() const {
-    // PR-2: return true once dark QSS lands
-    return false;
+    return true;
 }
 
 void ThemeManager::toggle() {

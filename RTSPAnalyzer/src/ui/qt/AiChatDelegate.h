@@ -80,10 +80,17 @@ private:
         int metaHeight = 0;
         int bubbleHeight = 0;
         int totalHeight = 0;
+        // Visual shrink-to-fit width chosen by paint(): cached so we
+        // don't ask the QTextDocument for idealWidth() on every frame.
+        int paintedBubbleWidth = 0;
+        int paintedInnerWidth = 0;
     };
 
     RowLayout computeLayout(const QStyleOptionViewItem& option,
                             const QModelIndex& index) const;
+    // Memoized wrapper around computeLayout, keyed by (idx, row width).
+    const RowLayout& layoutFor(const QStyleOptionViewItem& option,
+                               const QModelIndex& index) const;
     int measureMetadataHeight(const QVariantMap& metadata, int innerWidth) const;
     void paintDiagnosisCard(QPainter* p,
                             QRect contentRect,
@@ -96,14 +103,17 @@ private:
     int measureDiagnosisCard(const QVariantMap& metadata, int innerWidth) const;
     int measureToolCallCard(const QVariantMap& metadata, int innerWidth) const;
 
-    // Cache: keyed by (row, width). Persistent index handles row shifts.
+    // Cache: keyed by (row, width) for height; by row only for body doc
+    // (width is mutated via setTextWidth on the cached doc since markdown
+    // parsing is the costly part, not relayout).
     using CacheKey = QPair<QPersistentModelIndex, int>;
-    mutable QHash<CacheKey, int> m_heightCache;
-    mutable QHash<CacheKey, std::shared_ptr<QTextDocument>> m_docCache;
+    mutable QHash<CacheKey, RowLayout> m_layoutCache;
+    mutable QHash<QPersistentModelIndex, std::shared_ptr<QTextDocument>> m_docCache;
 
     // Builds or returns a cached body QTextDocument. Same doc reused for
     // measurement (sizeHint, computeLayout) and paint to avoid re-running
-    // markdown parsing + text layout on every scroll frame.
+    // markdown parsing + text layout on every scroll frame. Adjusts the
+    // doc's textWidth to the requested value before returning.
     std::shared_ptr<QTextDocument> bodyDoc(const QModelIndex& idx,
                                            const QString& role,
                                            const QString& content,

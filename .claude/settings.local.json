@@ -23,7 +23,25 @@
       "Bash(cmake --build build --config Release --target RTSPAnalyzer -- /m)",
       "Bash(cmake --build build --config Release --target RTSPAnalyzer)",
       "Bash(cmake --build . --target RTSPAnalyzer --config Debug)",
-      "Bash(tasklist //FI \"IMAGENAME eq RTSPAnalyzer.exe\")"
+      "Bash(tasklist //FI \"IMAGENAME eq RTSPAnalyzer.exe\")",
+      "Bash(cmake --build /d/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/build --target RTSPAnalyzer --config Debug)",
+      "Bash(cmake --build D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/build --config Debug)",
+      "Bash(cmake --build . --target rtsp_analyzer_core --config Debug -- /m)",
+      "Bash(cmake --build . --target rtsp_analyzer_core --config Debug --clean-first)",
+      "Bash(cmake --build . --target rtsp_analyzer_core --config Release)",
+      "Bash(cmake .)",
+      "Bash(cmake --build . --target RTSPAnalyzer --config Release)",
+      "Bash(cmake --build . --config Release -j8)",
+      "Bash(powershell *)",
+      "Bash(python3 *)",
+      "Bash(wmic desktopmonitor *)",
+      "Read(//d/d/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPProbe/src/analysis/**)",
+      "Bash(cd *)",
+      "Bash(mkdir -p build_test_sync)",
+      "Bash(cmake .. -DCMAKE_PREFIX_PATH=\"E:/QT/6.11.0/msvc2022_64\")",
+      "Bash(cmake -DCMAKE_PREFIX_PATH=\"E:/QT/6.11.0/msvc2022_64\" ../RTSPProbe)",
+      "Bash(mkdir -p build_audio_sync_test)",
+      "Bash(cmake -DCMAKE_PREFIX_PATH=\"E:/QT/6.11.0/msvc2022_64\" -f ../CMakeLists_standalone_test.txt)"
     ]
   }
 }

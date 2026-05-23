@@ -88,6 +88,8 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AiEvidenceProvider.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AiChatModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AiChatDelegate.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AiAnalysisPalette.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AiToolCardWidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ThemeManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/PacketDetailPresenter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/UiTheme.cpp

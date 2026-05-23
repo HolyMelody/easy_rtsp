@@ -227,6 +227,11 @@ ProbeControlCenter::~ProbeControlCenter() {
 
 void ProbeControlCenter::destroyContextFor(QTcpSocket* client) {
     if (CaptureContext* ctx = m_clientContexts.take(client)) {
+        // Cut every signal in/out before stop()/deleteLater. The TShark worker
+        // thread may still emit packetsReceivedBatch after stop() returns
+        // (events already queued), and routing those into a ctx that's about
+        // to be deleted has tripped CRT debug asserts on the Hub disconnect.
+        ctx->disconnect();
         ctx->stop();
         ctx->deleteLater();
     }

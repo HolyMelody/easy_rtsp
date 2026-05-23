@@ -114,6 +114,7 @@ private slots:
     void onAiDeleteConfig();
     void onAiProviderSelectionChanged(int index);
     void onAiTestConnection();
+    void onAiTestToolCall();
     void onAiRefreshModels();
     void onAiRunAnalysis();
     void onAiExportContext();
@@ -380,6 +381,7 @@ private:
     QPushButton* m_aiImmersiveChatBtn = nullptr;
     QPushButton* m_aiRunBtn = nullptr;
     QPushButton* m_aiThemeToggleBtn = nullptr;
+    QPushButton* m_aiTestToolCallBtn = nullptr;
 
     // Labels
     QLabel* m_statusLabel = nullptr;
