@@ -145,9 +145,8 @@ private:
     QCPItemRect* m_syncZone = nullptr;            ///< Background: 0-100ms (green)
     QCPItemRect* m_warnZone = nullptr;            ///< Background: 100-300ms (yellow)
     QCPItemRect* m_criticalZone = nullptr;        ///< Background: >300ms (red)
-    QCPItemScatter* m_currentMarker = nullptr;    ///< Current value indicator (red dot)
+    QCPItemEllipse* m_currentMarker = nullptr;    ///< Current value indicator (red dot)
     QCPItemText* m_currentLabel = nullptr;        ///< Current value tooltip
-    QVector<QCPItemScatter*> m_extremaMarkers;    ///< Min/max history markers
 
     // ===== Configuration =====
     static constexpr int MAX_SAMPLES = 100;       ///< Maximum samples to display
