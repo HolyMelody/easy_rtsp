@@ -349,6 +349,125 @@ void AudioWaveformWidget::renderWaveform() {
     m_waveformDirty = false;
 }
 
+void AudioWaveformWidget::renderSpectrum() {
+    if (m_spectrumLeft.isEmpty() || m_sampleRate == 0) {
+        m_spectrumDirty = false;
+        return;
+    }
+
+    QRect canvasRect = rect();
+    if (m_modeButtons) {
+        canvasRect.setTop(m_modeButtons->height() + tokens::space::sm);
+    }
+
+    if (canvasRect.width() <= 0 || canvasRect.height() <= 0) {
+        return;
+    }
+
+    // Create pixmap
+    m_spectrumCache = QPixmap(canvasRect.size());
+    m_spectrumCache.fill(m_colorBackground);
+
+    QPainter painter(&m_spectrumCache);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    // Frequency range: 0-20kHz
+    double maxFreq = 20000.0;
+    int bins = m_spectrumLeft.size();
+    double freqPerBin = maxFreq / bins;
+
+    // Draw grid
+    painter.setPen(QPen(m_colorGrid, 1, Qt::DashLine));
+    QVector<int> gridFreqs = {0, 1000, 5000, 10000, 15000, 20000};
+    for (int freq : gridFreqs) {
+        int x = (freq / maxFreq) * canvasRect.width();
+        painter.drawLine(x, 0, x, canvasRect.height());
+    }
+
+    // Draw horizontal grid lines
+    int gridSpacing = canvasRect.height() / 4;
+    for (int y = gridSpacing; y < canvasRect.height(); y += gridSpacing) {
+        painter.drawLine(0, y, canvasRect.width(), y);
+    }
+
+    // Draw left channel spectrum
+    if (!m_spectrumLeft.isEmpty()) {
+        QPainterPath path;
+        bool firstPoint = true;
+
+        for (int i = 0; i < m_spectrumLeft.size(); ++i) {
+            float magnitude = m_spectrumLeft[i];
+            double freqX = (i * freqPerBin) / maxFreq;
+            int x = static_cast<int>(freqX * canvasRect.width());
+
+            // Normalize magnitude to canvas height (-100dB to 0dB range)
+            float normalized = (magnitude + 100.0f) / 100.0f;
+            normalized = qBound(0.0f, normalized, 1.0f);
+            int y = canvasRect.height() - static_cast<int>(normalized * canvasRect.height());
+
+            if (firstPoint) {
+                path.moveTo(x, y);
+                firstPoint = false;
+            } else {
+                path.lineTo(x, y);
+            }
+        }
+
+        painter.setPen(QPen(m_colorWaveform, 2));
+        painter.drawPath(path);
+
+        // Fill area under curve
+        path.lineTo(canvasRect.width(), canvasRect.height());
+        path.lineTo(0, canvasRect.height());
+        path.closeSubpath();
+        QColor fillColor = m_colorWaveform;
+        fillColor.setAlpha(50);
+        painter.fillPath(path, fillColor);
+    }
+
+    // Draw right channel spectrum (stereo)
+    if (m_channels > 1 && !m_spectrumRight.isEmpty()) {
+        QPainterPath path;
+        bool firstPoint = true;
+
+        for (int i = 0; i < m_spectrumRight.size(); ++i) {
+            float magnitude = m_spectrumRight[i];
+            double freqX = (i * freqPerBin) / maxFreq;
+            int x = static_cast<int>(freqX * canvasRect.width());
+
+            float normalized = (magnitude + 100.0f) / 100.0f;
+            normalized = qBound(0.0f, normalized, 1.0f);
+            int y = canvasRect.height() - static_cast<int>(normalized * canvasRect.height());
+
+            if (firstPoint) {
+                path.moveTo(x, y);
+                firstPoint = false;
+            } else {
+                path.lineTo(x, y);
+            }
+        }
+
+        QColor rightColor = m_colorSpectrumHigh;
+        painter.setPen(QPen(rightColor, 2, Qt::DashLine));
+        painter.drawPath(path);
+    }
+
+    // Draw frequency axis labels
+    painter.setPen(m_colorText);
+    painter.setFont(QFont("Arial", 9));
+    for (int freq : gridFreqs) {
+        int x = (freq / maxFreq) * canvasRect.width();
+        QString freqStr = freq >= 1000 ? QString::asprintf("%dkHz", freq / 1000)
+                                        : QString::asprintf("%dHz", freq);
+        painter.drawText(x - 20, canvasRect.height() - 15, 40, 15, Qt::AlignHCenter, freqStr);
+    }
+
+    // Draw magnitude axis label
+    painter.drawText(5, 5, "dB");
+
+    m_spectrumDirty = false;
+}
+
 void AudioWaveformWidget::drawWaveformChannel(QPainter& painter, const QRect& rect,
                                               const QVector<qint16>& channelData, bool isRight) {
     if (channelData.isEmpty() || rect.width() <= 0 || rect.height() <= 0) {

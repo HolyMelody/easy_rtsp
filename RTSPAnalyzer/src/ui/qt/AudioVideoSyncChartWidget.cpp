@@ -196,7 +196,9 @@ void AudioVideoSyncChartWidget::updateCurrentMarker()
     double timeX = m_samples.last().timestampMs / 1000.0;
     double delayY = m_samples.last().delayMs;
 
-    m_currentMarker->position->setCoords(timeX, delayY);
+    // Set ellipse as a small circle around the point (6ms radius)
+    m_currentMarker->topLeft->setCoords(timeX - 6, delayY - 6);
+    m_currentMarker->bottomRight->setCoords(timeX + 6, delayY + 6);
     m_currentMarker->setVisible(true);
 
     // Update label
