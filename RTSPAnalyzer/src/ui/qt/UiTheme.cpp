@@ -864,8 +864,51 @@ QString aiAnalysisPageStyle()
         }
 
         /* List widgets viewports */
-        QListWidget { background: %surfaceCard; }
+        QListWidget { background: %surfaceCard; color: %txtPrimary; }
         QListWidget::viewport { background: %surfaceCard; }
+        QListView { background: %surfaceCard; color: %txtPrimary; }
+        QListView::viewport { background: %surfaceCard; }
+
+        /* Tab bar background */
+        QTabBar { background: %surfaceBase; }
+        QTabBar::tab { background: %surfaceCard; color: %txtSecondary; }
+
+        /* Generic frame & widget defaults for AI tab */
+        QWidget#aiAnalysisRoot QFrame { background: %surfaceCard; color: %txtPrimary; }
+        QWidget#aiAnalysisRoot QLabel { color: %txtPrimary; background: transparent; }
+        QWidget#aiAnalysisRoot QScrollArea { background: %surfaceCard; }
+        QWidget#aiAnalysisRoot QScrollArea::viewport { background: %surfaceCard; }
+
+        /* Scrollbar styling */
+        QScrollBar:vertical {
+            background: %surfaceBase;
+            width: 12px;
+            border: none;
+        }
+        QScrollBar::handle:vertical {
+            background: %strokeDefault;
+            border-radius: 6px;
+            min-height: 20px;
+            margin: 2px;
+        }
+        QScrollBar::handle:vertical:hover {
+            background: %strokeHover;
+        }
+        QScrollBar:horizontal {
+            background: %surfaceBase;
+            height: 12px;
+            border: none;
+        }
+        QScrollBar::handle:horizontal {
+            background: %strokeDefault;
+            border-radius: 6px;
+            min-width: 20px;
+            margin: 2px;
+        }
+        QScrollBar::handle:horizontal:hover {
+            background: %strokeHover;
+        }
+        QScrollBar::add-line, QScrollBar::sub-line { border: none; background: none; }
     )")
         .replace("%pageBg",        c.pageBg)
         .replace("%surfaceBase",   c.surfaceBase)

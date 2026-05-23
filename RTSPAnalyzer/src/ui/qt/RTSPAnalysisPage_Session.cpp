@@ -28,6 +28,7 @@
 #include "infrastructure/EnvironmentChecker.h"
 #include "infrastructure/settings/AiProviderSettingsStore.h"
 #include "ui/qt/AiAnalysisOrchestrator.h"
+#include "ui/qt/ThemeManager.h"
 #include "ui/qt/AiChatDelegate.h"
 #include "ui/qt/AiChatModel.h"
 #include "ui/qt/AiEvidenceProvider.h"
@@ -866,10 +867,16 @@ void RTSPAnalysisPage::renderAiChatHistory()
         return;
     }
 
+    const bool isDark = ThemeManager::instance().mode() == ThemeManager::Mode::Dark;
+    const QString bgColor = isDark ? "#252526" : "#FFFFFF";
+    const QString textColor = isDark ? "#cccccc" : "#0F172A";
+    const QString mutedColor = isDark ? "#858585" : "#6B7280";
+
     QString html;
-    html += "<html><body style='font-family:Segoe UI,Arial,sans-serif;background:#FFFFFF;margin:0;'>";
+    html += QString("<html><body style='font-family:Segoe UI,Arial,sans-serif;background:%1;color:%2;margin:0;'>")
+        .arg(bgColor, textColor);
     if (m_aiState.chatMessages.isEmpty()) {
-        html += "<div style='color:#6B7280;padding:18px;'>No chat history yet.</div>";
+        html += QString("<div style='color:%1;padding:18px;'>No chat history yet.</div>").arg(mutedColor);
     } else {
         for (const QVariant& value : m_aiState.chatMessages) {
             html += chatBubbleHtml(value.toMap());
