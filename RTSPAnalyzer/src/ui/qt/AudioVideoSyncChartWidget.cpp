@@ -95,10 +95,11 @@ void AudioVideoSyncChartWidget::setupPlot()
     m_criticalZone->setBrush(QBrush(criticalColor));
 
     // Create current marker (large red dot)
-    m_currentMarker = new QCPItemScatter(m_plot);
-    m_currentMarker->setScatterStyle(
-        QCPScatterStyle(QCPScatterStyle::ssCircle, QColor(0xF4, 0x43, 0x36), 8));
-    m_currentMarker->setPen(QPen(QColor(0xF4, 0x43, 0x36), 1));
+    m_currentMarker = new QCPItemEllipse(m_plot);
+    m_currentMarker->topLeft->setCoords(0, 0);
+    m_currentMarker->bottomRight->setCoords(0, 0);
+    m_currentMarker->setPen(QPen(QColor(0xF4, 0x43, 0x36), 2)); // Red border
+    m_currentMarker->setBrush(QBrush(QColor(0xF4, 0x43, 0x36))); // Red fill
 
     // Create current label tooltip
     m_currentLabel = new QCPItemText(m_plot);
