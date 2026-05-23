@@ -31,6 +31,7 @@
 #include "ui/qt/AiChatDelegate.h"
 #include "ui/qt/AiChatModel.h"
 #include "ui/qt/AiEvidenceProvider.h"
+#include "ui/qt/AiToolCardWidget.h"
 #include "ui/qt/PacketDetailPresenter.h"
 
 #include <QAbstractItemView>
@@ -779,13 +780,23 @@ void populateAiSidePanels(const QVariantList& chatMessages,
     }
     if (toolCallList) {
         toolCallList->clear();
+        // Most recent first; cap at 12 cards to keep the side panel manageable.
+        const int viewW = toolCallList->viewport()
+            ? toolCallList->viewport()->width()
+            : toolCallList->width();
+        const int rowW = qMax(160, viewW);
         int shown = 0;
         for (int i = contextEvents.size() - 1; i >= 0 && shown < 12; --i) {
             const QVariantMap ev = contextEvents.at(i).toMap();
-            if (ev.value("type").toString() != "ai_tool_call") continue;
-            const QString label = ev.value("summary").toString();
-            auto* item = new QListWidgetItem(label, toolCallList);
+            if (ev.value("event_type").toString() != "ai_tool_call_executed") continue;
+            const QVariantMap evidence = ev.value("evidence").toMap();
+
+            auto* item = new QListWidgetItem(toolCallList);
             item->setData(Qt::UserRole, ev);
+            const int h = nccs::AiToolCardWidget::heightForWidth(evidence, rowW);
+            item->setSizeHint(QSize(rowW, qMax(72, h)));
+            auto* card = new nccs::AiToolCardWidget(evidence, toolCallList);
+            toolCallList->setItemWidget(item, card);
             ++shown;
         }
     }
@@ -1411,8 +1422,11 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                         const QJsonObject callObj = callValue.toObject();
                         const QString toolName = callObj.value("tool_name").toString().trimmed();
                         const QJsonObject args = callObj.value("arguments").toObject();
+                        QElapsedTimer toolTimer;
+                        toolTimer.start();
                         QString toolError;
                         const QJsonObject toolResult = executeLocalAiToolCall(toolName, args, false, &toolError);
+                        const qint64 toolElapsedMs = toolTimer.elapsed();
                         const QJsonObject note = AiAnalysisOrchestrator::normalizeToolEnvelope(
                             toolName,
                             args,
@@ -1421,6 +1435,43 @@ void RTSPAnalysisPage::onAiRunAnalysis()
                             boundedString(args, "reason"),
                             false);
                         currentToolNotes.append(QString::fromUtf8(QJsonDocument(note).toJson(QJsonDocument::Compact)));
+
+                        // Emit a structured per-tool event so the Tools side panel
+                        // can render one card per call. Bypass appendAiContextEvent's
+                        // 10s dedup since multiple tools may fire within a second.
+                        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+                        QVariantMap toolEvent;
+                        toolEvent["time"] = QDateTime::fromMSecsSinceEpoch(nowMs).toString(Qt::ISODate);
+                        toolEvent["elapsed_ms"] = m_sessionStartTimeMs > 0 ? nowMs - m_sessionStartTimeMs : 0;
+                        toolEvent["event_type"] = QStringLiteral("ai_tool_call_executed");
+                        toolEvent["source"] = QStringLiteral("ai");
+                        toolEvent["summary"] = QString("Tool %1 %2").arg(
+                            toolName.isEmpty() ? QStringLiteral("(unnamed)") : toolName,
+                            toolError.isEmpty() ? QStringLiteral("ok") : QStringLiteral("error"));
+                        toolEvent["severity"] = toolError.isEmpty()
+                            ? QStringLiteral("info") : QStringLiteral("warning");
+                        QVariantMap evidenceMap;
+                        evidenceMap["tool_name"] = toolName;
+                        evidenceMap["arguments"] = args.toVariantMap();
+                        evidenceMap["status"] = toolError.isEmpty()
+                            ? QStringLiteral("ok") : QStringLiteral("error");
+                        evidenceMap["latency_ms"] = toolElapsedMs;
+                        if (!toolError.isEmpty()) {
+                            evidenceMap["result_preview"] = toolError;
+                        } else {
+                            const QString preview = QString::fromUtf8(
+                                QJsonDocument(toolResult).toJson(QJsonDocument::Compact));
+                            evidenceMap["result_preview"] = preview;
+                        }
+                        toolEvent["evidence"] = evidenceMap;
+                        m_aiState.contextEvents.append(toolEvent);
+                        while (m_aiState.contextEvents.size() > 200) {
+                            m_aiState.contextEvents.removeFirst();
+                        }
+                        markAiContextDirty();
+                        // Refresh tools side panel to show the new tool card immediately.
+                        populateAiSidePanels(m_aiState.chatMessages, m_aiState.contextEvents,
+                                             m_aiEvidenceList, m_aiToolCallList);
                     }
                     nextToolNotes = currentToolNotes;
                     shouldContinue = true;

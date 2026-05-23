@@ -2,6 +2,7 @@
 
 #include "ui/qt/DesignTokens.h"
 #include "ui/qt/MicaHelper.h"
+#include "ui/qt/ThemeManager.h"
 
 #include <QApplication>
 #include <QFont>
@@ -531,16 +532,100 @@ QString metricPillStyle()        { return statusPillStyle("info"); }
 
 QString aiAnalysisPageStyle()
 {
+    struct Colors {
+        const char* pageBg;
+        const char* surfaceBase;
+        const char* surfaceCard;
+        const char* surfaceSubtle;
+        const char* surfaceMuted;
+        const char* strokeDefault;
+        const char* strokeHover;
+        const char* accent;
+        const char* accentHover;
+        const char* accentPressed;
+        const char* accentGhost;
+        const char* accentGhostBorder;
+        const char* txtPrimary;
+        const char* txtSecondary;
+        const char* txtTertiary;
+        const char* txtMuted;
+        const char* txtOnAccent;
+        const char* txtOnAccentGhost;
+        const char* dangerGhost;
+        const char* dangerBorder;
+        const char* dangerFg;
+        const char* successGhost;
+        const char* successBorder;
+        const char* successFg;
+    };
+
+    const bool dark =
+        ThemeManager::instance().mode() == ThemeManager::Mode::Dark;
+
+    Colors c{};
+    if (dark) {
+        namespace d = nccs::tokens::darkColor;
+        c.pageBg         = d::surfaceBase;
+        c.surfaceBase    = d::surfaceBase;
+        c.surfaceCard    = d::surfaceCard;
+        c.surfaceSubtle  = d::surfaceSubtle;
+        c.surfaceMuted   = d::surfaceMuted;
+        c.strokeDefault  = d::strokeDefault;
+        c.strokeHover    = d::strokeHover;
+        c.accent         = d::accent;
+        c.accentHover    = d::accentHover;
+        c.accentPressed  = d::accentPressed;
+        c.accentGhost    = d::accentGhost;
+        c.accentGhostBorder = d::accentGhostBorder;
+        c.txtPrimary     = d::textPrimary;
+        c.txtSecondary   = d::textSecondary;
+        c.txtTertiary    = d::textTertiary;
+        c.txtMuted       = d::textMuted;
+        c.txtOnAccent    = d::textPrimary;
+        c.txtOnAccentGhost = d::textLink;
+        c.dangerGhost    = d::dangerGhost;
+        c.dangerBorder   = d::danger;
+        c.dangerFg       = d::danger;
+        c.successGhost   = d::successGhost;
+        c.successBorder  = d::success;
+        c.successFg      = d::success;
+    } else {
+        c.pageBg         = "#F8FAFC";
+        c.surfaceBase    = t::color::surfaceBase;
+        c.surfaceCard    = t::color::surfaceCard;
+        c.surfaceSubtle  = "#FCFCFD";
+        c.surfaceMuted   = "#F1F5F9";
+        c.strokeDefault  = "#CBD5E1";
+        c.strokeHover    = "#94A3B8";
+        c.accent         = t::color::accent;
+        c.accentHover    = t::color::accentHover;
+        c.accentPressed  = t::color::accentPressed;
+        c.accentGhost    = t::color::accentGhost;
+        c.accentGhostBorder = t::color::accentGhostBorder;
+        c.txtPrimary     = "#0F172A";
+        c.txtSecondary   = "#475569";
+        c.txtTertiary    = "#64748B";
+        c.txtMuted       = t::color::textMuted;
+        c.txtOnAccent    = "#FFFFFF";
+        c.txtOnAccentGhost = "#1E3A8A";
+        c.dangerGhost    = "#FEF2F2";
+        c.dangerBorder   = "#FCA5A5";
+        c.dangerFg       = "#991B1B";
+        c.successGhost   = "#ECFDF5";
+        c.successBorder  = "#86EFAC";
+        c.successFg      = "#065F46";
+    }
+
     return QStringLiteral(R"(
-        QWidget#aiAnalysisRoot { background: #F8FAFC; }
+        QWidget#aiAnalysisRoot { background: %pageBg; }
 
         QWidget#aiHeaderStrip {
-            background: #FFFFFF;
-            border-bottom: 1px solid #CBD5E1;
+            background: %surfaceCard;
+            border-bottom: 1px solid %strokeDefault;
         }
         QFrame#aiHeroCard {
-            background: #FFFFFF;
-            border: 1px solid #CBD5E1;
+            background: %surfaceCard;
+            border: 1px solid %strokeDefault;
             border-radius: %radLgpx;
         }
         QFrame#aiSidebarCard,
@@ -548,30 +633,30 @@ QString aiAnalysisPageStyle()
         QFrame#aiEvidencePanel,
         QFrame#aiInputBar {
             background: %surfaceCard;
-            border: 1px solid #CBD5E1;
+            border: 1px solid %strokeDefault;
             border-radius: %radLgpx;
         }
         QFrame#aiResultPanel {
-            border-color: #94A3B8;
+            border-color: %strokeHover;
         }
         QFrame#aiEvidencePanel {
-            background: #FCFCFD;
+            background: %surfaceSubtle;
         }
         QFrame#aiInputBar {
-            border-color: #94A3B8;
+            border-color: %strokeHover;
             padding: 2px;
         }
         QLabel#aiTitle {
-            color: #0F172A;
+            color: %txtPrimary;
             font-size: 16px;
             font-weight: 800;
             letter-spacing: 0.3px;
         }
-        QLabel#aiSubtitle { color: #475569; font-size: %bodypx; }
+        QLabel#aiSubtitle { color: %txtSecondary; font-size: %bodypx; }
         QLabel#AiStatus {
-            background: #F1F5F9;
-            color: #334155;
-            border: 1px solid #CBD5E1;
+            background: %surfaceMuted;
+            color: %txtSecondary;
+            border: 1px solid %strokeDefault;
             border-radius: %radPillpx;
             padding: 5px 12px;
             font-size: 12px;
@@ -579,27 +664,27 @@ QString aiAnalysisPageStyle()
             letter-spacing: 0.2px;
         }
         QLabel#AiStatus[state="streaming"] {
-            background: #DBEAFE;
-            color: #1E3A8A;
-            border-color: #93C5FD;
+            background: %accentGhost;
+            color: %txtOnAccentGhost;
+            border-color: %accentGhostBorder;
         }
         QLabel#AiStatus[state="error"] {
-            background: #FEF2F2;
-            color: #991B1B;
-            border-color: #FCA5A5;
+            background: %dangerGhost;
+            color: %dangerFg;
+            border-color: %dangerBorder;
         }
         QLabel#AiStatus[state="ok"] {
-            background: #ECFDF5;
-            color: #065F46;
-            border-color: #86EFAC;
+            background: %successGhost;
+            color: %successFg;
+            border-color: %successBorder;
         }
-        QLabel#aiCardTitle { color: #0F172A; font-size: %subtitlepx; font-weight: 800; }
-        QLabel#aiCardHint  { color: #475569; font-size: 12px; }
+        QLabel#aiCardTitle { color: %txtPrimary; font-size: %subtitlepx; font-weight: 800; }
+        QLabel#aiCardHint  { color: %txtSecondary; font-size: 12px; }
         QLabel#aiSectionKicker {
-            color: #1D4ED8; font-size: 11px; font-weight: 800;
+            color: %accent; font-size: 11px; font-weight: 800;
             letter-spacing: 1.0px; text-transform: uppercase;
         }
-        QLabel#aiFieldLabel { color: #334155; font-size: 12px; font-weight: 700; }
+        QLabel#aiFieldLabel { color: %txtSecondary; font-size: 12px; font-weight: 700; }
 
         /* Inputs */
         QFrame#aiSidebarCard QLineEdit,
@@ -623,33 +708,33 @@ QString aiAnalysisPageStyle()
         QTextEdit#ChatInput {
             background: %surfaceCard;
             color: %txtPrimary;
-            border: 1px solid #CBD5E1;
+            border: 1px solid %strokeDefault;
             border-radius: %radMdpx;
             padding: 8px 10px;
             selection-background-color: %accentGhost;
         }
         QTextEdit#ChatInput:focus { border-color: %accent; }
         QListView#AiChatList {
-            background: #FFFFFF;
+            background: %surfaceCard;
             color: %txtPrimary;
-            border: 1px solid #CBD5E1;
+            border: 1px solid %strokeDefault;
             border-radius: %radMdpx;
             padding: 4px;
         }
         QListView#AiChatList::item { border: none; padding: 0px; }
         QListView#AiChatList::item:selected { background: transparent; }
         QTextBrowser#AiChatHistory {
-            background: #FFFFFF;
+            background: %surfaceCard;
             color: %txtPrimary;
-            border: 1px solid #CBD5E1;
+            border: 1px solid %strokeDefault;
             border-radius: %radMdpx;
             padding: 6px 4px;
         }
         QTextEdit#AiEvidence {
-            background: #F8FAFC;
-            border: 1px solid #CBD5E1;
+            background: %surfaceSubtle;
+            border: 1px solid %strokeDefault;
             border-radius: %radMdpx;
-            color: #1F2937;
+            color: %txtPrimary;
             font-family: %monoFont;
             font-size: 12px;
             padding: 6px 8px;
@@ -658,33 +743,33 @@ QString aiAnalysisPageStyle()
         /* Theme toggle (sun/moon) */
         QPushButton#aiThemeToggle {
             background: transparent;
-            border: 1px solid #CBD5E1;
+            border: 1px solid %strokeDefault;
             border-radius: %radPillpx;
             padding: 4px 12px;
-            color: #334155;
+            color: %txtSecondary;
             font-size: 12px;
             font-weight: 600;
             min-width: 64px;
         }
         QPushButton#aiThemeToggle:hover {
-            background: #F1F5F9;
-            border-color: #94A3B8;
-            color: #0F172A;
+            background: %surfaceMuted;
+            border-color: %strokeHover;
+            color: %txtPrimary;
         }
         QPushButton#aiThemeToggle:pressed {
-            background: #E2E8F0;
+            background: %surfaceMuted;
         }
 
         /* Right rail tab widget */
         QTabWidget#aiRightRail::pane {
-            border: 1px solid #CBD5E1;
+            border: 1px solid %strokeDefault;
             border-radius: %radLgpx;
             background: %surfaceCard;
             top: -1px;
         }
         QTabWidget#aiRightRail QTabBar::tab {
             background: transparent;
-            color: #475569;
+            color: %txtSecondary;
             padding: 8px 18px;
             margin-right: 4px;
             border: 1px solid transparent;
@@ -695,28 +780,28 @@ QString aiAnalysisPageStyle()
             min-width: 72px;
         }
         QTabWidget#aiRightRail QTabBar::tab:hover {
-            background: #F1F5F9;
-            color: #0F172A;
+            background: %surfaceMuted;
+            color: %txtPrimary;
         }
         QTabWidget#aiRightRail QTabBar::tab:selected {
             background: %surfaceCard;
             color: %accent;
-            border: 1px solid #CBD5E1;
+            border: 1px solid %strokeDefault;
             border-bottom-color: %surfaceCard;
         }
 
         /* Evidence + tool call panel items */
         QFrame#aiEvidenceItem {
-            background: #FFFFFF;
-            border: 1px solid #E2E8F0;
+            background: %surfaceCard;
+            border: 1px solid %strokeDefault;
             border-left: 3px solid %accent;
             border-radius: %radSmpx;
             padding: 8px 10px;
         }
         QFrame#aiToolCallItem {
-            background: #F8FAFC;
-            border: 1px solid #E2E8F0;
-            border-left: 3px solid #6366F1;
+            background: %surfaceSubtle;
+            border: 1px solid %strokeDefault;
+            border-left: 3px solid %accent;
             border-radius: %radSmpx;
             padding: 8px 10px;
         }
@@ -724,17 +809,17 @@ QString aiAnalysisPageStyle()
             font-family: %monoFont;
             font-size: 12px;
             font-weight: 700;
-            color: #0F172A;
+            color: %txtPrimary;
         }
         QLabel#aiToolCallMeta {
             font-size: 11px;
-            color: #64748B;
+            color: %txtTertiary;
         }
 
         /* Buttons */
         QPushButton#aiPrimaryButton, QPushButton#aiSendButton {
             background: %accent;
-            color: #FFFFFF;
+            color: %txtOnAccent;
             border: 1px solid %accent;
             border-radius: %radSmpx;
             padding: 8px 18px;
@@ -752,36 +837,45 @@ QString aiAnalysisPageStyle()
         }
         QPushButton#aiGhostButton {
             background: %surfaceCard;
-            border: 1px solid #CBD5E1;
+            border: 1px solid %strokeDefault;
             border-radius: %radSmpx;
             padding: 7px 14px;
-            color: #334155;
+            color: %txtSecondary;
             font-weight: 600;
         }
         QPushButton#aiGhostButton:hover {
-            background: #F1F5F9;
-            color: #0F172A;
+            background: %surfaceMuted;
+            color: %txtPrimary;
             border-color: %accent;
         }
         QPushButton#aiGhostButton:pressed {
-            background: #E2E8F0;
+            background: %surfaceMuted;
         }
     )")
-        .replace("%surfaceBase",   t::color::surfaceBase)
-        .replace("%surfaceCard",   t::color::surfaceCard)
-        .replace("%surfaceSubtle", t::color::surfaceSubtle)
-        .replace("%surfaceMuted",  t::color::surfaceMuted)
-        .replace("%strokeDefault", t::color::strokeDefault)
-        .replace("%strokeHover",   t::color::strokeHover)
-        .replace("%accentGhostBorder", t::color::accentGhostBorder)
-        .replace("%accentGhost",   t::color::accentGhost)
-        .replace("%accentPressed", t::color::accentPressed)
-        .replace("%accentHover",   t::color::accentHover)
-        .replace("%accent",        t::color::accent)
-        .replace("%txtPrimary",   t::color::textPrimary)
-        .replace("%txtSecondary", t::color::textSecondary)
-        .replace("%txtTertiary",  t::color::textTertiary)
-        .replace("%txtMuted",     t::color::textMuted)
+        .replace("%pageBg",        c.pageBg)
+        .replace("%surfaceBase",   c.surfaceBase)
+        .replace("%surfaceCard",   c.surfaceCard)
+        .replace("%surfaceSubtle", c.surfaceSubtle)
+        .replace("%surfaceMuted",  c.surfaceMuted)
+        .replace("%strokeDefault", c.strokeDefault)
+        .replace("%strokeHover",   c.strokeHover)
+        .replace("%accentGhostBorder", c.accentGhostBorder)
+        .replace("%accentGhost",   c.accentGhost)
+        .replace("%accentPressed", c.accentPressed)
+        .replace("%accentHover",   c.accentHover)
+        .replace("%accent",        c.accent)
+        .replace("%txtOnAccentGhost", c.txtOnAccentGhost)
+        .replace("%txtOnAccent",  c.txtOnAccent)
+        .replace("%txtPrimary",   c.txtPrimary)
+        .replace("%txtSecondary", c.txtSecondary)
+        .replace("%txtTertiary",  c.txtTertiary)
+        .replace("%txtMuted",     c.txtMuted)
+        .replace("%dangerGhost",  c.dangerGhost)
+        .replace("%dangerBorder", c.dangerBorder)
+        .replace("%dangerFg",     c.dangerFg)
+        .replace("%successGhost", c.successGhost)
+        .replace("%successBorder",c.successBorder)
+        .replace("%successFg",    c.successFg)
         .replace("%monoFont", t::font::monoFamily)
         .replace("%heropx",     QString::number(t::font::hero) + "px")
         .replace("%subtitlepx", QString::number(t::font::subtitle) + "px")

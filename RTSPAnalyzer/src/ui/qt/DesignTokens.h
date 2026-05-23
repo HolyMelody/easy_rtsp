@@ -82,6 +82,49 @@ inline constexpr const char* rtp  = "#2563EB"; // blue-600
 
 } // namespace color
 
+// Dark counterpart of `color`. VSCode Dark+ palette for consistent dark theme.
+namespace darkColor {
+
+inline constexpr const char* surfaceBase     = "#1e1e1e";
+inline constexpr const char* surfaceCard     = "#252526";
+inline constexpr const char* surfaceElevated = "#2d2d30";
+inline constexpr const char* surfaceMuted    = "#3e3e42";
+inline constexpr const char* surfaceSubtle   = "#252526";
+
+inline constexpr const char* strokeDefault = "#464647";
+inline constexpr const char* strokeHover   = "#595959";
+inline constexpr const char* strokeFocus   = "#007ACC";
+inline constexpr const char* strokeSubtle  = "#3e3e42";
+
+inline constexpr const char* textPrimary   = "#cccccc";
+inline constexpr const char* textSecondary = "#b4b4b4";
+inline constexpr const char* textTertiary  = "#858585";
+inline constexpr const char* textMuted     = "#6a6a6a";
+inline constexpr const char* textInverse   = "#1e1e1e";
+inline constexpr const char* textLink      = "#569cd6";
+
+inline constexpr const char* accent        = "#007ACC";
+inline constexpr const char* accentHover   = "#1a87d6";
+inline constexpr const char* accentPressed = "#005b9e";
+inline constexpr const char* accentGhost   = "#1a2847";
+inline constexpr const char* accentGhostBorder = "#004a8c";
+
+inline constexpr const char* success       = "#4ec9b0";
+inline constexpr const char* successGhost  = "#1a3a33";
+inline constexpr const char* warning       = "#dcdcaa";
+inline constexpr const char* warningGhost  = "#3a3a1f";
+inline constexpr const char* danger        = "#f48771";
+inline constexpr const char* dangerGhost   = "#3a1f1f";
+inline constexpr const char* info          = "#569cd6";
+inline constexpr const char* infoGhost     = "#1a2a3a";
+inline constexpr const char* neutralGhost  = "#3e3e42";
+
+inline constexpr const char* shadowAmbient = "rgba(0, 0, 0, 0.40)";
+inline constexpr const char* shadowHover   = "rgba(0, 0, 0, 0.55)";
+inline constexpr const char* shadowFloat   = "rgba(0, 0, 0, 0.70)";
+
+} // namespace darkColor
+
 namespace space {
 
 inline constexpr int xs   = 4;
