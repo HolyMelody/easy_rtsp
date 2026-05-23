@@ -7,6 +7,7 @@
 #include <QVector>
 
 #include "analysis/RTSPDataModels.h"
+#include "analysis/AudioVideoSyncModels.h"
 
 namespace nccs {
 
@@ -48,6 +49,8 @@ public:
         QVector<QString> anomalySnapshots;
         QVector<DiagnosticEvent> diagnosticEvents;
         QVariantList contextEvents;
+        AudioVideoSyncMetrics audioVideoSyncMetrics;
+        QVector<AudioVideoSyncSample> audioVideoSyncHistory;
     };
 
     explicit AiEvidenceProvider(SessionSnapshot snapshot);

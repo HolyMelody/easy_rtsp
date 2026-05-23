@@ -188,6 +188,18 @@ QJsonObject AiAnalysisOrchestrator::buildToolCatalog(bool includeSensitive)
             },
             {"Need recent state transitions", "Need warnings around the session", "Need to anchor deductions to events"});
 
+    addTool("audio_video_sync_status",
+            "Return audio stream metadata, current sync metrics, and historical sync samples.",
+            QJsonObject{
+                {"sample_limit", buildToolSchema("integer", {{"default", 100}, {"minimum", 10}, {"maximum", 500}})},
+                {"include_waveform_stats", buildToolSchema("boolean", {{"default", true}})},
+                {"reason", buildToolSchema("string", {{"required", true}})}
+            },
+            {"Diagnose audio/video sync issues",
+             "Check if audio is delayed or ahead of video",
+             "Analyze buffer underrun/overflow conditions",
+             "Investigate audio dropout or discontinuity"});
+
     QJsonObject catalog;
     catalog["mode"] = "local_tool_catalog.v1";
     catalog["include_sensitive"] = includeSensitive;
@@ -233,6 +245,10 @@ QVector<AiAnalysisOrchestrator::ToolSuggestion> AiAnalysisOrchestrator::suggestT
     if (q.contains("tree") || q.contains("protocol")) {
         push("deep_analysis_protocol_tree", "Question needs the protocol tree path", 65);
     }
+    if (q.contains("audio") || q.contains("sync") || q.contains("desync") ||
+        q.contains("delay") || q.contains("lip") || q.contains("async")) {
+        push("audio_video_sync_status", "Question involves audio/video synchronization", 88);
+    }
     return suggestions;
 }
 
@@ -276,6 +292,12 @@ QString AiAnalysisOrchestrator::buildToolSelectionPrompt(const QString& question
         lines << "For GOP/bitstream questions, start with gop_nalu_window.";
         lines << "Use diagnostic_event_window only if the user explicitly asks for event timeline, abnormal events, or severity evidence.";
         lines << "Do not answer with tool_calls only after the tool result is available; produce a final answer from the returned evidence.";
+    }
+    const bool audioSyncFocused = q.contains("audio") || q.contains("sync") || q.contains("desync") ||
+                                  q.contains("delay") || q.contains("lip") || q.contains("async");
+    if (audioSyncFocused) {
+        lines << "For audio/video sync questions, use audio_video_sync_status first to get current metrics and historical trend.";
+        lines << "Then correlate with gop_nalu_window (video side) if needed.";
     }
     for (const ToolSuggestion& suggestion : suggestions) {
         lines << QString("- %1: %2").arg(suggestion.toolName, suggestion.reason);

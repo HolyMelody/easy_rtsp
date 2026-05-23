@@ -49,6 +49,8 @@ set(PROBE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/engine/RTCPParser.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/engine/JitterCalculator.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/probe/engine/NALUParser.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/AudioVideoSyncAnalyzer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/analysis/AudioStreamDecoder.cpp
 )
 
 add_executable(RTSPProbe ${PROBE_SOURCES})

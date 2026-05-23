@@ -33,6 +33,7 @@ RTSPAnalyzerThread::RTSPAnalyzerThread(QObject* parent)
     , m_lastRTCPNTPSeconds(0)
     , m_lastRTCPNTPFraction(0)
     , m_hasReceivedRTCP(false)
+    , m_audioVideoSync(new AudioVideoSyncAnalyzer())
 {
 }
 
@@ -41,6 +42,10 @@ RTSPAnalyzerThread::~RTSPAnalyzerThread()
     stopAnalysis();
     if (isRunning() && !wait(5000)) {
         qWarning() << "[RTSPAnalyzerThread] Graceful shutdown timed out.";
+    }
+    if (m_audioVideoSync) {
+        delete m_audioVideoSync;
+        m_audioVideoSync = nullptr;
     }
 }
 
@@ -109,6 +114,11 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
         m_currentGopIndex = 0;
         m_gopMetrics = GOPMetrics();
 
+        // Reset audio-video sync analyzer for new session
+        if (m_audioVideoSync) {
+            m_audioVideoSync->reset();
+        }
+
         setupFFmpegLogCallback();
 
         m_running = true;
@@ -165,15 +175,16 @@ void RTSPAnalyzerThread::run()
 
     qint64 lastQoSTime = QDateTime::currentMSecsSinceEpoch();
     qint64 lastTotalBytes = 0;
+    qint64 lastSyncMetricsTime = QDateTime::currentMSecsSinceEpoch();
 
     while (!m_stopRequested) {
         msleep(500);
         drainFfmpegRtspLogs();
 
         qint64 now = QDateTime::currentMSecsSinceEpoch();
-        
+
         // Shadow Signal is now driven by recordFrameData() (Shadow Signal Upgrade)
-        // No more fake 10Hz shadow packets 鈥?real RTP diagnostics emitted per video frame
+        // No more fake 10Hz shadow packets — real RTP diagnostics emitted per video frame
 
         if (now - lastQoSTime >= 1000) {
             QMutexLocker locker(&m_mutex);
@@ -185,6 +196,12 @@ void RTSPAnalyzerThread::run()
             locker.unlock();
             emit rtpStatsUpdated(m_rtpStats);
             checkForAnomalies();
+
+            // Emit audio-video sync metrics every 1 second
+            if (m_audioVideoSync) {
+                AudioVideoSyncMetrics syncMetrics = m_audioVideoSync->getCurrentMetrics();
+                emit audioVideoSyncUpdated(syncMetrics);
+            }
         }
     }
     setSessionState(RTSPSessionState::Idle);
@@ -206,6 +223,16 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
 
     if (isAudio) {
         m_rtpStats.lastAudioPTS = pts;
+
+        // [NEW] Add audio frame timestamp to audio-video sync analyzer
+        if (m_audioVideoSync) {
+            // Convert PTS to microseconds (pts is in milliseconds from recordFrameData)
+            qint64 timestampUs = pts * 1000;  // pts is already in ms
+            // Use rtpSeq as frame number if available, otherwise use a counter
+            static int audioFrameCounter = 0;
+            audioFrameCounter++;
+            m_audioVideoSync->addAudioFrameTimestamp(timestampUs, audioFrameCounter);
+        }
     } else {
         // 1. RTP Sequence Analysis (New in Sprint 3)
         // Shadow Signal Upgrade: save previous seq for per-packet gap detection
@@ -439,6 +466,14 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
         if (m_naluRecords.size() > 1000) m_naluRecords.removeFirst();
 
         emit naluCaptured(nalu);
+
+        // [NEW] Add video GOP timestamp to audio-video sync analyzer
+        // For IDR frames (keyframes), record GOP timestamp for sync analysis
+        if (nalu.type == NALUType::IDR && m_audioVideoSync) {
+            // Convert PTS to microseconds (PTS is in milliseconds from recordFrameData)
+            qint64 timestampUs = pts * 1000;  // pts is already in ms
+            m_audioVideoSync->addVideoGopTimestamp(timestampUs, static_cast<int>(m_currentGopIndex));
+        }
 
         m_gopMetrics.gopFrameCount++;
         emit gopMetricsUpdated(m_gopMetrics);

@@ -9,6 +9,7 @@
 #include <atomic>
 
 #include "analysis/RTSPDataModels.h"
+#include "analysis/AudioVideoSyncAnalyzer.h"
 
 // Forward declarations for FFmpeg types
 struct AVFormatContext;
@@ -56,6 +57,9 @@ public:
     // Get GOP metrics (Phase 2)
     GOPMetrics getGopMetrics() const;
 
+    // Get audio-video sync analyzer (Phase 3)
+    AudioVideoSyncAnalyzer* getAudioVideoSyncAnalyzer() const { return m_audioVideoSync; }
+
     // Update SDP info from external source (e.g., player format context)
     void updateSDPInfo(const SDPInfo& sdpInfo);
 
@@ -92,7 +96,10 @@ signals:
 
     // GOP Metrics (Phase 2)
     void gopMetricsUpdated(const nccs::GOPMetrics& metrics);
-    
+
+    // Audio-Video Sync Metrics Updated (Phase 3)
+    void audioVideoSyncUpdated(const nccs::AudioVideoSyncMetrics& metrics);
+
     // Connection status changed
     void connectionStatusChanged(const QString& status);
 
@@ -184,7 +191,10 @@ private:
     NALUParser m_naluParser;
     QVector<NALUInfo> m_naluRecords;
     QString m_videoCodec; // from SDP
-    
+
+    // Audio-Video Sync Analysis (Phase 3)
+    AudioVideoSyncAnalyzer* m_audioVideoSync = nullptr;
+
     // [NEW] Compliance tracking state
     bool m_hasSeenSps{false};
     bool m_hasSeenPps{false};
