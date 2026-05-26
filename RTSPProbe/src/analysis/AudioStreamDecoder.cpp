@@ -63,7 +63,16 @@ bool AudioStreamDecoder::addRtpPacket(const QByteArray& rtpPayload, int payloadT
     if (codec == m_currentCodec && m_codecContext == nullptr) {
         // First packet for this codec - initialize
         m_currentCodec = codec;
-        m_streamInfo.codec = QString::number(static_cast<int>(codec));
+        switch (codec) {
+            case AudioCodec::PCMU: m_streamInfo.codec = "PCMU"; break;
+            case AudioCodec::PCMA: m_streamInfo.codec = "PCMA"; break;
+            case AudioCodec::G722: m_streamInfo.codec = "G722"; break;
+            case AudioCodec::L16_STEREO: m_streamInfo.codec = "L16-Stereo"; break;
+            case AudioCodec::L16_MONO: m_streamInfo.codec = "L16-Mono"; break;
+            case AudioCodec::AAC: m_streamInfo.codec = "AAC-LATM"; break;
+            case AudioCodec::OPUS_PRIMARY:
+            case AudioCodec::OPUS_ALT: m_streamInfo.codec = "Opus"; break;
+        }
         m_streamInfo.payloadType = payloadType;
 
         // Try to extract audio parameters
@@ -95,6 +104,10 @@ bool AudioStreamDecoder::addRtpPacket(const QByteArray& rtpPayload, int payloadT
     // For fragmented codecs (AAC-LATM), accumulate until marker
     if (codec == AudioCodec::AAC) {
         // AAC may be fragmented across RTP packets
+        if (m_fragmentBuffer.size() + rtpPayload.size() > static_cast<int>(MAX_AAC_FRAGMENT_BUFFER)) {
+            qWarning() << "AAC fragment buffer overflow, dropping buffered fragment";
+            m_fragmentBuffer.clear();
+        }
         m_fragmentBuffer.append(rtpPayload);
 
         // In real implementation, check RTP marker bit for frame boundary
@@ -104,6 +117,9 @@ bool AudioStreamDecoder::addRtpPacket(const QByteArray& rtpPayload, int payloadT
             if (success) {
                 m_fragmentBuffer.clear();
                 m_isFirstFragment = true;
+            } else if (m_fragmentBuffer.size() > static_cast<int>(MAX_AAC_FRAGMENT_BUFFER)) {
+                qWarning() << "AAC fragment decode failed, dropping oversized fragment buffer";
+                m_fragmentBuffer.clear();
             }
         }
     } else {
@@ -384,9 +400,17 @@ bool AudioStreamDecoder::processPcmFrame()
 
     // Check buffer overflow
     size_t frameSize = samples * channels * sizeof(int16_t);
-    if (m_pcmBuffer.size() + frameSize > MAX_PCM_BUFFER) {
-        qWarning() << "PCM buffer overflow, dropping frame";
+    if (frameSize > MAX_PCM_BUFFER) {
+        qWarning() << "PCM frame too large, dropping frame";
         return false;
+    }
+    if (m_pcmBuffer.size() + frameSize > MAX_PCM_BUFFER) {
+        const int overflow = static_cast<int>(m_pcmBuffer.size() + frameSize - MAX_PCM_BUFFER);
+        if (overflow > 0 && overflow < m_pcmBuffer.size()) {
+            m_pcmBuffer.remove(0, overflow);
+        } else {
+            m_pcmBuffer.clear();
+        }
     }
 
     // Copy PCM data from frame

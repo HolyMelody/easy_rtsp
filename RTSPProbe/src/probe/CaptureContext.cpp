@@ -12,6 +12,11 @@ extern "C" {
 
 namespace probe {
 
+namespace {
+constexpr qint64 kMaxSsrcStateAgeMs = 60 * 1000;
+constexpr int kMaxActiveAnomalies = 32;
+}
+
 CaptureContext::CaptureContext(const QString& url, QObject* parent)
     : QObject(parent), m_url(url), m_tshark(new nccs::TSharkProcess(this)) {
     connect(m_tshark, &nccs::TSharkProcess::packetReceived, this, &CaptureContext::onPacketReceived);
@@ -100,6 +105,15 @@ protocol::ProbeSummary CaptureContext::currentSummary() {
     m_packetCount = 0;
     m_byteCount = 0;
 
+    for (auto it = m_ssrcStats.begin(); it != m_ssrcStats.end(); ) {
+        if (it.value().lastSeenMs > 0 && now - it.value().lastSeenMs > kMaxSsrcStateAgeMs) {
+            m_jitterCalculators.remove(it.key());
+            it = m_ssrcStats.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
     return summary;
 }
 
@@ -115,6 +129,7 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
             auto& stats = m_ssrcStats[packet.rtpSsrc];
             stats.totalPackets++;
             if (packet.isLoss) stats.lostPackets++;
+            stats.lastSeenMs = QDateTime::currentMSecsSinceEpoch();
             
             m_jitterCalculators[packet.rtpSsrc].update(packet.rtpTimestamp, static_cast<uint64_t>(packet.relativeTime * 1000.0));
             double jitter = m_jitterCalculators[packet.rtpSsrc].getJitterMs();
@@ -183,6 +198,7 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
             m_activeAnomalies.append({"Error", "Authentication failed",
                 "Server returned 401 Unauthorized. Credentials may be invalid or expired.",
                 "Check the RTSP URL username/password and supported auth mode."});
+            if (m_activeAnomalies.size() > kMaxActiveAnomalies) m_activeAnomalies.removeFirst();
         } else if (packet.info.contains("200 OK") && packet.info.contains("PLAY")) {
             m_playReceived = true;
             m_lastPlayTime = QDateTime::currentMSecsSinceEpoch();
@@ -392,6 +408,7 @@ void CaptureContext::checkMulticastAnomaly(const QString& info) {
         m_activeAnomalies.append({"Warning", "Multicast transport negotiated",
             "The RTSP client or server is attempting multicast stream transport.",
             "Use unicast transport if the current network does not support multicast or IGMP."});
+        if (m_activeAnomalies.size() > kMaxActiveAnomalies) m_activeAnomalies.removeFirst();
     }
 }
 

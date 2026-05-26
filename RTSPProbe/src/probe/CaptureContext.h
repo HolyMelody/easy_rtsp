@@ -65,6 +65,7 @@ private:
         uint64_t totalPackets = 0;
         uint64_t lostPackets = 0;
         double currentJitter = 0;
+        qint64 lastSeenMs = 0;
     };
     QMap<uint32_t, SsrcStats> m_ssrcStats;
     

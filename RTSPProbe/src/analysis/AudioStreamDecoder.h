@@ -117,6 +117,7 @@ private:
     // Constants
     static constexpr size_t MAX_PCM_BUFFER = 5 * 1024 * 1024;  // 5 MB
     static constexpr size_t MAX_RTP_FRAGMENT = 64 * 1024;      // 64 KB per fragment
+    static constexpr size_t MAX_AAC_FRAGMENT_BUFFER = 64 * 1024;
     static constexpr quint16 INVALID_SEQ_NUM = static_cast<quint16>(-1);
 
     // FFmpeg codec context (lazily initialized)

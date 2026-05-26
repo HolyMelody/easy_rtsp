@@ -24,6 +24,9 @@ signals:
     void errorOccurred(const QString& error);
 
 private:
+    static constexpr int MAX_LINE_BUFFER = 1024 * 1024;
+    static constexpr int MAX_RTP_FLOWS = 1000;
+
     TSharkPacket parseSingleJsonObj(const QJsonObject& obj);
     QByteArray m_lineBuffer;
     int m_braceDepth = 0;

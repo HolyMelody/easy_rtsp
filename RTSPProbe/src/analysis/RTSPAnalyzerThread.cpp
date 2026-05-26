@@ -75,6 +75,10 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
             m_inRtspMessage = false;
             m_currentRtspMessage.clear();
             m_cseqTimestamps.clear();
+            {
+                QMutexLocker logLocker(&m_ffmpegLogMutex);
+                m_ffmpegLogQueue.clear();
+            }
 
             setupFFmpegLogCallback();
 
@@ -294,7 +298,26 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
 
 void RTSPAnalyzerThread::drainFfmpegRtspLogs() {
     QVector<QPair<qint64, QByteArray>> local;
-    { QMutexLocker locker(&m_ffmpegLogMutex); if (m_ffmpegLogQueue.isEmpty()) return; local = std::move(m_ffmpegLogQueue); m_ffmpegLogQueue.clear(); }
+    {
+        QMutexLocker locker(&m_ffmpegLogMutex);
+        if (m_ffmpegLogQueue.isEmpty()) return;
+        local = std::move(m_ffmpegLogQueue);
+        m_ffmpegLogQueue.clear();
+    }
+
+    auto appendWithLimit = [&](const QByteArray& chunk) {
+        if (chunk.isEmpty()) return true;
+        if (m_currentRtspMessage.size() + chunk.size() > MAX_RTSP_MESSAGE_SIZE) {
+            qWarning() << "[RTSPAnalyzerThread] Dropping oversized RTSP message buffer"
+                       << "size=" << m_currentRtspMessage.size()
+                       << "incoming=" << chunk.size();
+            m_currentRtspMessage.clear();
+            m_inRtspMessage = false;
+            return false;
+        }
+        m_currentRtspMessage.append(chunk);
+        return true;
+    };
 
     for (const auto& item : local) {
         QByteArray line = item.second.trimmed();
@@ -318,9 +341,7 @@ void RTSPAnalyzerThread::drainFfmpegRtspLogs() {
             m_currentRtspMessage.clear();
             // Extract the RTSP line after "Sending: " if present on same line
             QByteArray rtspLine = line.mid(sendingIdx + 8).trimmed();
-            if (!rtspLine.isEmpty()) {
-                m_currentRtspMessage.append(rtspLine + "\r\n");
-            }
+            appendWithLimit(rtspLine.isEmpty() ? QByteArray() : rtspLine + "\r\n");
         } else if (incomingIdx >= 0) {
             // Start of an incoming RTSP response
             if (m_inRtspMessage && !m_currentRtspMessage.isEmpty()) {
@@ -330,9 +351,7 @@ void RTSPAnalyzerThread::drainFfmpegRtspLogs() {
             m_currentRtspMessage.clear();
             // Extract the RTSP line after "Incoming: " if present on same line
             QByteArray rtspLine = line.mid(incomingIdx + 9).trimmed();
-            if (!rtspLine.isEmpty()) {
-                m_currentRtspMessage.append(rtspLine + "\r\n");
-            }
+            appendWithLimit(rtspLine.isEmpty() ? QByteArray() : rtspLine + "\r\n");
         } else if (m_inRtspMessage) {
             // Continuation header line or end of message
             // Strip any FFmpeg prefix if present (e.g. "[rtsp @ 0x...]")
@@ -341,15 +360,16 @@ void RTSPAnalyzerThread::drainFfmpegRtspLogs() {
 
             if (contentLine.isEmpty()) {
                 // Empty line = end of RTSP headers
-                m_currentRtspMessage.append("\r\n");
-                processCompleteMessage(m_currentRtspMessage, item.first);
+                if (appendWithLimit("\r\n")) {
+                    processCompleteMessage(m_currentRtspMessage, item.first);
+                }
                 m_inRtspMessage = false;
                 m_currentRtspMessage.clear();
             } else {
                 // If it's the first line and we haven't added anything yet, 
                 // it might be the RTSP/1.0 or METHOD line from the next log entry
                 if (m_currentRtspMessage.isEmpty() || contentLine.contains(':') || contentLine.startsWith("RTSP/")) {
-                    m_currentRtspMessage.append(contentLine + "\r\n");
+                    appendWithLimit(contentLine + "\r\n");
                 }
             }
         }
@@ -366,14 +386,24 @@ void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message, qint6
     // CSeq-based latency tracking
     if (record.headers.contains("CSeq")) {
         int cseq = record.headers["CSeq"].toInt();
+        const qint64 currentTimeMs = enqueueTimeMs > 0 ? enqueueTimeMs : QDateTime::currentMSecsSinceEpoch();
+        for (auto it = m_cseqTimestamps.begin(); it != m_cseqTimestamps.end(); ) {
+            if (currentTimeMs - it.value() > CSEQ_STALE_MS) {
+                it = m_cseqTimestamps.erase(it);
+            } else {
+                ++it;
+            }
+        }
         if (record.statusCode == 0) {
             // Request: record CSeq timestamp
-            m_cseqTimestamps[cseq] = enqueueTimeMs > 0 ? enqueueTimeMs : QDateTime::currentMSecsSinceEpoch();
+            m_cseqTimestamps[cseq] = currentTimeMs;
+            while (m_cseqTimestamps.size() > MAX_CSEQ_PENDING) {
+                m_cseqTimestamps.remove(m_cseqTimestamps.firstKey());
+            }
         } else {
             // Response: compute latency from matching request
             if (m_cseqTimestamps.contains(cseq)) {
-                qint64 now = enqueueTimeMs > 0 ? enqueueTimeMs : QDateTime::currentMSecsSinceEpoch();
-                record.latencyMs = now - m_cseqTimestamps[cseq];
+                record.latencyMs = currentTimeMs - m_cseqTimestamps[cseq];
                 m_cseqTimestamps.remove(cseq);
             }
         }
@@ -382,6 +412,9 @@ void RTSPAnalyzerThread::processCompleteMessage(const QByteArray& message, qint6
     {
         QMutexLocker locker(&m_mutex);
         m_signalingRecords.append(record);
+        if (m_signalingRecords.size() > MAX_SIGNaling_RECORDS) {
+            m_signalingRecords.remove(0, m_signalingRecords.size() - MAX_SIGNaling_RECORDS);
+        }
         if (record.headers.contains("Content-Type") && record.headers["Content-Type"].contains("application/sdp")) {
             SDPParser sdpParser;
             m_sdpInfo = sdpParser.parse(record.rawBody);
@@ -414,6 +447,9 @@ void RTSPAnalyzerThread::setupFFmpegLogCallback() {
                                  line.contains("Transport:");
             if (isRtspRelated) {
                 QMutexLocker locker(&thread->m_ffmpegLogMutex);
+                if (thread->m_ffmpegLogQueue.size() >= MAX_FFMPEG_LOG_QUEUE) {
+                    thread->m_ffmpegLogQueue.removeFirst();
+                }
                 thread->m_ffmpegLogQueue.append({QDateTime::currentMSecsSinceEpoch(), QByteArray(buf)});
             }
         }

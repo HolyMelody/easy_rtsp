@@ -4,6 +4,7 @@
 #include <QString>
 #include <QFile>
 #include <QHash>
+#include <QQueue>
 #include <QDataStream>
 #include <QMutex>
 
@@ -33,12 +34,15 @@ public:
     bool loadIndex();
 
 private:
+    static constexpr int MAX_INDEX_CACHE = 20000;
+
     QString m_idxPath;
     QString m_pdataPath;
     QFile m_idxFile;
     QFile m_pdataFile;
     
     QHash<quint64, PacketIndexItem> m_indexMap;
+    QQueue<quint64> m_indexOrder;
     QMutex m_mutex;
 };
 

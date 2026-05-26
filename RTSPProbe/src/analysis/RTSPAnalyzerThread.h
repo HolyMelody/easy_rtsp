@@ -196,6 +196,10 @@ private:
     // Configuration
     static const int MAX_SIGNaling_RECORDS = 1000;
     static const int REASSEMBLY_BUFFER_SIZE = 65536;
+    static const int MAX_FFMPEG_LOG_QUEUE = 5000;
+    static const int MAX_RTSP_MESSAGE_SIZE = 65536;
+    static const int MAX_CSEQ_PENDING = 256;
+    static const qint64 CSEQ_STALE_MS = 30000;
 };
 
 } // namespace nccs

@@ -10,6 +10,14 @@ namespace nccs {
 TSharkParserWorker::TSharkParserWorker(QObject* parent) : QObject(parent) {}
 
 void TSharkParserWorker::processData(const QByteArray& data) {
+    if (data.isEmpty()) {
+        return;
+    }
+
+    if (m_lineBuffer.size() + data.size() > MAX_LINE_BUFFER) {
+        qWarning() << "[TSharkParserWorker] Line buffer overflow, dropping buffered partial data";
+        m_lineBuffer.clear();
+    }
     m_lineBuffer.append(data);
 
     // --- [NEW] 娴佷腑鏂秴鏃舵鏌?---
@@ -28,6 +36,10 @@ void TSharkParserWorker::processData(const QByteArray& data) {
                 emit packetParsed(timeoutPkt);
                 it.value().initialized = false;
             }
+        }
+        while (m_rtpStates.size() > MAX_RTP_FLOWS) {
+            auto it = m_rtpStates.begin();
+            m_rtpStates.erase(it);
         }
     }
     // -------------------------
@@ -51,6 +63,11 @@ void TSharkParserWorker::processData(const QByteArray& data) {
                 emit packetParsed(pkt);
             }
         }
+    }
+
+    if (m_lineBuffer.size() > MAX_LINE_BUFFER) {
+        qWarning() << "[TSharkParserWorker] Partial line exceeded limit, resetting buffer";
+        m_lineBuffer.clear();
     }
 }
 
