@@ -27,6 +27,10 @@ void RTSPAnalysisPage::onPlayClicked()
 
     const QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString() : QString("AUTO");
     addRtspHistoryEntry(url);
+    m_pendingAuthUrl.clear();
+    m_lastAuthAttemptUrl.clear();
+    m_lastAuthUsername.clear();
+    m_authRetryInProgress = false;
 
     if (m_probeClient && m_shouldBeConnected && !m_probeClient->isConnected() && !m_probeClient->isConnecting()) {
         m_probeClient->connectToProbe("127.0.0.1", 9999);

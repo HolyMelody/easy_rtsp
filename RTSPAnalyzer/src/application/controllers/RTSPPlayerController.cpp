@@ -15,6 +15,7 @@
 #include <future>
 #include <atomic>
 #include <algorithm>
+#include <cctype>
 
 // Windows includes for D3D (winsock2.h must be before windows.h)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -34,6 +35,21 @@ extern "C" {
 }
 
 namespace nccs {
+
+namespace {
+
+bool isRtspAuthFailureMessage(const std::string& text)
+{
+    std::string lowered = text;
+    std::transform(lowered.begin(), lowered.end(), lowered.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return lowered.find("401") != std::string::npos
+        || lowered.find("unauthorized") != std::string::npos
+        || lowered.find("authorization") != std::string::npos
+        || lowered.find("authentication") != std::string::npos;
+}
+
+} // namespace
 
 struct RTSPPlayerController::Impl
 {
@@ -571,11 +587,16 @@ bool RTSPPlayerController::playSelfResearch()
     if (!opened) {
         char errBuf[128];
         av_strerror(ret, errBuf, sizeof(errBuf));
-        std::string error = "Failed to open stream: " + std::string(errBuf);
+        const bool authFailure = isRtspAuthFailureMessage(errBuf);
+        std::string error = authFailure
+            ? "RTSP authentication failed: " + std::string(errBuf)
+            : "Failed to open stream: " + std::string(errBuf);
         LOG_ERROR(std::string("[RTSP] ERROR: ") + error);
         std::cout << "[RTSP] ERROR: " << error << std::endl;
         
-        m_impl->status = "Connection failed: " + std::string(errBuf);
+        m_impl->status = authFailure
+            ? "Authentication failed"
+            : "Connection failed: " + std::string(errBuf);
         if (m_impl->statusCallback) {
             m_impl->statusCallback(m_impl->status);
         }

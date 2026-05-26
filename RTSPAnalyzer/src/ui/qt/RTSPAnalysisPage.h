@@ -54,6 +54,7 @@
 #include "ui/qt/SequenceDiagramWidget.h"
 #include "ui/qt/VideoRenderWidget.h"
 #include "ui/qt/AudioAnalysisWidget.h"
+#include "ui/qt/ThemeManager.h"
 
 class QCustomPlot;
 class QCPGraph;
@@ -287,6 +288,15 @@ private:
                             QString* reason = nullptr) const;
     QString describeRtspState(const QString& rawStatus) const;
     static bool isKeepAliveRecord(const SignalingRecord& record);
+    bool urlHasCredentials(const QString& url) const;
+    QString stripCredentialsFromUrl(const QString& url) const;
+    QString buildUrlWithCredentials(const QString& url,
+                                    const QString& username,
+                                    const QString& password) const;
+    bool isAuthenticationFailure(const QString& text) const;
+    void promptForRtspCredentials(const QString& failedUrl, bool retryingAfterFailure);
+    void handlePlaybackStatusText(const QString& status);
+    void handlePlaybackErrorText(const QString& error);
 
     struct AiState {
         QVariantList providerConfigs;
@@ -495,6 +505,11 @@ private:
     QString m_activeSessionUrl;
     QString m_lastLiveFingerprint;
     QString m_lastLiveFingerprintSummary;
+    QString m_pendingAuthUrl;
+    QString m_lastAuthAttemptUrl;
+    QString m_lastAuthUsername;
+    bool m_authRetryInProgress = false;
+    bool m_authDialogVisible = false;
     PacketDetailPresenter* m_packetDetailPresenter = nullptr;
     QStringList m_rtspHistory;
     AiState m_aiState;

@@ -158,6 +158,8 @@ void RTSPAnalysisPage::setupConnections()
                     if (auto* root = findChild<QWidget*>("aiAnalysisRoot")) {
                         root->setStyleSheet(nccs::theme::aiAnalysisPageStyle());
                     }
+                    // Regenerate chat history HTML with correct theme colors
+                    renderAiChatHistory();
                     // The chat delegate bakes role colors into a per-row
                     // QTextDocument CSS; wipe the cache so the next paint picks
                     // up the new palette.
@@ -209,6 +211,10 @@ void RTSPAnalysisPage::setupConnections()
                         m_analyzer->updateSDPInfo(sdpInfo);
                     }
                 });
+        connect(m_videoWidget, &VideoRenderWidget::playbackStatusText,
+                this, &RTSPAnalysisPage::handlePlaybackStatusText);
+        connect(m_videoWidget, &VideoRenderWidget::playbackErrorText,
+                this, &RTSPAnalysisPage::handlePlaybackErrorText);
     }
 
     if (m_analyzer) {

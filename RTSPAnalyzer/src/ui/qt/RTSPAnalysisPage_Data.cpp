@@ -12,6 +12,10 @@
 #include <QTextCursor>
 #include <QTextStream>
 #include <QTimer>
+#include <QUrl>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 
 #include "ModernMessageDialog.h"
 #include "analysis/GopUpdater.h"
@@ -110,6 +114,151 @@ bool isBenignShutdownError(const QString& error)
 }
 
 } // namespace
+
+bool RTSPAnalysisPage::urlHasCredentials(const QString& url) const
+{
+    const QUrl parsed(url);
+    return parsed.isValid() && !parsed.userName().isEmpty();
+}
+
+QString RTSPAnalysisPage::stripCredentialsFromUrl(const QString& url) const
+{
+    QUrl parsed(url);
+    if (!parsed.isValid()) {
+        return url.trimmed();
+    }
+    parsed.setUserName(QString());
+    parsed.setPassword(QString());
+    return parsed.toString();
+}
+
+QString RTSPAnalysisPage::buildUrlWithCredentials(const QString& url,
+                                                  const QString& username,
+                                                  const QString& password) const
+{
+    QUrl parsed(url);
+    if (!parsed.isValid()) {
+        return url.trimmed();
+    }
+    parsed.setUserName(username);
+    parsed.setPassword(password);
+    return parsed.toString();
+}
+
+bool RTSPAnalysisPage::isAuthenticationFailure(const QString& text) const
+{
+    const QString lowered = text.trimmed().toLower();
+    return lowered.contains("401")
+        || lowered.contains("unauthorized")
+        || lowered.contains("authorization")
+        || lowered.contains("authentication")
+        || lowered.contains("access denied");
+}
+
+void RTSPAnalysisPage::promptForRtspCredentials(const QString& failedUrl, bool retryingAfterFailure)
+{
+    if (m_authDialogVisible || m_isShuttingDown) {
+        return;
+    }
+
+    m_authDialogVisible = true;
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(retryingAfterFailure ? "RTSP Authentication Failed" : "RTSP Authentication Required");
+
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* hintLabel = new QLabel(retryingAfterFailure
+        ? "Authentication failed. Please verify the username and password."
+        : "This RTSP stream requires authentication. Please enter the username and password.");
+    hintLabel->setWordWrap(true);
+    layout->addWidget(hintLabel);
+
+    auto* formLayout = new QFormLayout();
+    auto* usernameEdit = new QLineEdit(&dialog);
+    auto* passwordEdit = new QLineEdit(&dialog);
+    passwordEdit->setEchoMode(QLineEdit::Password);
+    const QUrl parsedFailedUrl(failedUrl);
+    const QString prefilledUsername = !parsedFailedUrl.userName().isEmpty()
+        ? parsedFailedUrl.userName()
+        : m_lastAuthUsername;
+    usernameEdit->setText(prefilledUsername);
+    formLayout->addRow("Username", usernameEdit);
+    formLayout->addRow("Password", passwordEdit);
+    layout->addLayout(formLayout);
+
+    auto* urlLabel = new QLabel(QString("Target: %1").arg(redactRtspUrl(stripCredentialsFromUrl(failedUrl))));
+    urlLabel->setWordWrap(true);
+    layout->addWidget(urlLabel);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    const int result = dialog.exec();
+    m_authDialogVisible = false;
+
+    if (result != QDialog::Accepted) {
+        m_authRetryInProgress = false;
+        if (m_statusLabel) {
+            m_statusLabel->setText("Authentication cancelled");
+        }
+        return;
+    }
+
+    const QString username = usernameEdit->text().trimmed();
+    const QString password = passwordEdit->text();
+    if (username.isEmpty()) {
+        ModernMessageDialog::showWarning(this, "Missing Username", "Please enter a username.");
+        promptForRtspCredentials(failedUrl, retryingAfterFailure);
+        return;
+    }
+
+    const QString authenticatedUrl = buildUrlWithCredentials(failedUrl, username, password);
+    m_lastAuthUsername = username;
+    m_lastAuthAttemptUrl = authenticatedUrl;
+    m_pendingAuthUrl = authenticatedUrl;
+    m_authRetryInProgress = true;
+
+    if (m_urlInput) {
+        m_urlInput->setText(stripCredentialsFromUrl(authenticatedUrl));
+    }
+    if (m_statusLabel) {
+        m_statusLabel->setText("Authenticating...");
+    }
+
+    const QString iface = m_interfaceCombo ? m_interfaceCombo->currentData().toString() : QString("AUTO");
+    proceedWithPlay(authenticatedUrl, iface);
+}
+
+void RTSPAnalysisPage::handlePlaybackStatusText(const QString& status)
+{
+    const QString lowered = status.trimmed().toLower();
+    if ((lowered.contains("playing") || lowered.contains("connected")) && m_authRetryInProgress) {
+        m_authRetryInProgress = false;
+        if (m_statusLabel) {
+            m_statusLabel->setText("Authentication succeeded, stream is playing");
+        }
+        ModernMessageDialog::showInfo(this, "Authentication Succeeded", "RTSP authentication succeeded.");
+    }
+}
+
+void RTSPAnalysisPage::handlePlaybackErrorText(const QString& error)
+{
+    if (!isAuthenticationFailure(error)) {
+        return;
+    }
+    if (m_statusLabel) {
+        m_statusLabel->setText(QString("Authentication failed: %1").arg(error));
+    }
+    if (m_isShuttingDown) {
+        return;
+    }
+    const QString targetUrl = m_activeSessionUrl.isEmpty()
+        ? (m_urlInput ? m_urlInput->text().trimmed() : QString())
+        : m_activeSessionUrl;
+    promptForRtspCredentials(targetUrl, m_authRetryInProgress);
+}
 
 void RTSPAnalysisPage::updateLiveFingerprint(const SDPInfo& sdpInfo)
 {
