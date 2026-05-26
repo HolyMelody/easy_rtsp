@@ -17,8 +17,8 @@
 - Task/Scope: RTSP authentication prompt and retry flow
 - Symptom: authenticated RTSP streams could fail with a generic playback error when the URL had no embedded credentials, leaving users without a direct prompt to enter username and password.
 - Root Cause: the playback UI did not own an authentication retry path, and the player error text did not distinguish RTSP authorization failures from transport failures.
-- Fix: added a credential prompt in the RTSP analysis page, retried playback with user-supplied credentials, surfaced success/failure on the page, and normalized player errors so auth failures are easy to detect.
-- New Guardrail Added: when RTSP playback fails with an auth-related message, prompt for credentials only once per attempt and keep the non-auth transport error path unchanged.
+- Fix: added a credential prompt in the RTSP analysis page, retried playback with user-supplied credentials, surfaced success/failure on the page, normalized player errors so auth failures are easy to detect, and kept optional analysis pages hidden until their tab is actually activated.
+- New Guardrail Added: when RTSP playback fails with an auth-related message, prompt for credentials only once per attempt and keep the non-auth transport error path unchanged; also hide tab pages at construction time so optional widgets do not leak into the dashboard before tab activation.
 - Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage.h; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Connections.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Data.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Runtime.cpp; RTSPAnalyzer/src/application/controllers/RTSPPlayerController.cpp
 - Agent Tool-Call Notes: this fix stays in the UI/player boundary; it does not change probe capture, analysis scoring, or RTSP protocol parsing.
 - Environment Judgment: DEV_LOCAL
