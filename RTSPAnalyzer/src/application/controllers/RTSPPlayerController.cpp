@@ -38,6 +38,7 @@ extern "C" {
 #include <libavutil/imgutils.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/samplefmt.h>
+#include <libavutil/hwcontext.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 }
@@ -1122,7 +1123,25 @@ bool RTSPPlayerController::playSelfResearch()
     const char* codecName = avcodec_get_name(codecId);
     LOG_INFO(std::string("[RTSP] Finding decoder for codec_id=") + (codecName ? codecName : "unknown") +
              " (" + std::to_string(static_cast<int>(codecId)) + ")...");
-    const AVCodec* codec = avcodec_find_decoder(codecId);
+
+    // Try hardware decoder first when enabled
+    const AVCodec* codec = nullptr;
+    bool hwDecodeActive = false;
+    if (m_impl->enableHardwareDecode) {
+        // Try D3D11VA hardware decoders
+        if (codecId == AV_CODEC_ID_H264) {
+            codec = avcodec_find_decoder_by_name("h264_d3d11va");
+        } else if (codecId == AV_CODEC_ID_HEVC) {
+            codec = avcodec_find_decoder_by_name("hevc_d3d11va");
+        }
+        if (codec) {
+            hwDecodeActive = true;
+            LOG_INFO(std::string("[RTSP] Using hardware decoder: ") + codec->name);
+        }
+    }
+    if (!codec) {
+        codec = avcodec_find_decoder(codecId);
+    }
     if (!codec) {
         std::string error = std::string("Codec not found for codec_id=") + (codecName ? codecName : "unknown");
         LOG_ERROR(std::string("[RTSP] ERROR: ") + error);
@@ -1145,6 +1164,27 @@ bool RTSPPlayerController::playSelfResearch()
     LOG_INFO("[RTSP] Allocating codec context...");
     m_impl->codecCtx = avcodec_alloc_context3(codec);
     avcodec_parameters_to_context(m_impl->codecCtx, codecpar);
+
+    // Set up D3D11 hardware device context if using hw decoder
+    if (hwDecodeActive) {
+        AVBufferRef* hwDeviceCtx = nullptr;
+        int hwErr = av_hwdevice_ctx_create(&hwDeviceCtx, AV_HWDEVICE_TYPE_D3D11, nullptr, nullptr, 0);
+        if (hwErr == 0 && hwDeviceCtx) {
+            m_impl->codecCtx->hw_device_ctx = av_buffer_ref(hwDeviceCtx);
+            LOG_INFO("[RTSP] D3D11 hardware device context created successfully");
+            av_buffer_unref(&hwDeviceCtx);
+        } else {
+            LOG_WARNING("[RTSP] Failed to create D3D11 device context, falling back to software decode");
+            hwDecodeActive = false;
+            // Re-find software decoder
+            codec = avcodec_find_decoder(codecId);
+            if (codec) {
+                avcodec_free_context(&m_impl->codecCtx);
+                m_impl->codecCtx = avcodec_alloc_context3(codec);
+                avcodec_parameters_to_context(m_impl->codecCtx, codecpar);
+            }
+        }
+    }
     
     // Quality-oriented decoding settings (V4.1 Fix)
     // Avoid LOW_DELAY and FAST as they cause artifacts in jittery network streams
@@ -1542,21 +1582,36 @@ void RTSPPlayerController::readLoop(int videoStreamIndex, int audioStreamIndex)
                         continue;
                     }
 
+                    // Download hardware frame to CPU memory if needed
+                    AVFrame* workFrame = frame;
+                    AVFrame* hwFrame = nullptr;
+                    if (frame->hw_frames_ctx) {
+                        hwFrame = av_frame_alloc();
+                        if (av_hwframe_transfer_data(hwFrame, frame, 0) < 0) {
+                            av_frame_free(&hwFrame);
+                            av_frame_unref(frame);
+                            continue;
+                        }
+                        workFrame = hwFrame;
+                    }
+
+                    const AVPixelFormat workFormat = static_cast<AVPixelFormat>(workFrame->format);
+
                     if (m_impl->swsCtx &&
                         (m_impl->swsSrcWidth != srcWidth ||
                          m_impl->swsSrcHeight != srcHeight ||
-                         m_impl->swsSrcFormat != srcFormat)) {
+                         m_impl->swsSrcFormat != workFormat)) {
                         sws_freeContext(m_impl->swsCtx);
                         m_impl->swsCtx = nullptr;
                     }
 
                     if (!m_impl->swsCtx) {
                         m_impl->swsCtx = sws_getContext(srcWidth, srcHeight,
-                            srcFormat, srcWidth, srcHeight,
+                            workFormat, srcWidth, srcHeight,
                             AV_PIX_FMT_RGB24, SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
                         m_impl->swsSrcWidth = srcWidth;
                         m_impl->swsSrcHeight = srcHeight;
-                        m_impl->swsSrcFormat = srcFormat;
+                        m_impl->swsSrcFormat = workFormat;
                     }
 
                     if (m_impl->swsCtx) {
@@ -1580,7 +1635,7 @@ void RTSPPlayerController::readLoop(int videoStreamIndex, int audioStreamIndex)
                         uint8_t* dstData[4] = { m_impl->rgbBuffer, nullptr, nullptr, nullptr };
                         int dstLinesize[4] = { 3 * srcWidth, 0, 0, 0 };
 
-                        sws_scale(m_impl->swsCtx, frame->data, frame->linesize, 0, srcHeight, dstData, dstLinesize);
+                        sws_scale(m_impl->swsCtx, workFrame->data, workFrame->linesize, 0, srcHeight, dstData, dstLinesize);
 
                         m_impl->lastFrameDeliveryTime = std::chrono::steady_clock::now();
                         const qint64 ptsMs = frame->pts != AV_NOPTS_VALUE
@@ -1591,6 +1646,7 @@ void RTSPPlayerController::readLoop(int videoStreamIndex, int audioStreamIndex)
                             (frame->flags & AV_FRAME_FLAG_KEY) != 0, frame->pict_type, packet->size);
                     }
                 }
+                if (hwFrame) av_frame_free(&hwFrame);
                 av_frame_unref(frame);
             }
         }
