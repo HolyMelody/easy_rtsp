@@ -516,8 +516,20 @@ void ExpertTableModel::processBatchUpdates()
     const bool structureChanged = (afterRowCount != beforeRowCount);
 
     if (structureChanged) {
-        beginResetModel();
-        endResetModel();
+        // Use incremental insert/remove instead of full reset when possible
+        if (!m_isFiltering && m_liveWindowOffset == m_lastOffset && afterRowCount > beforeRowCount) {
+            // Normal append case: rows grew at the end
+            beginInsertRows(QModelIndex(), beforeRowCount, afterRowCount - 1);
+            endInsertRows();
+        } else if (!m_isFiltering && m_liveWindowOffset == m_lastOffset && afterRowCount < beforeRowCount) {
+            // Rows shrank
+            beginRemoveRows(QModelIndex(), afterRowCount, beforeRowCount - 1);
+            endRemoveRows();
+        } else {
+            // Offset changed or filtering — full reset unavoidable
+            beginResetModel();
+            endResetModel();
+        }
     } else if (visibleChanged && afterRowCount > 0) {
         // 只发出变化的行范围
         if (newRowsStart >= 0 && newRowsEnd >= 0) {
