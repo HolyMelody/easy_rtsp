@@ -28,34 +28,39 @@ void updateQoSDisplay(const RTPStats& stats, const QoSWidgets& widgets)
             .arg(QString::number(stats.jitterMs, 'f', 1)));
     }
 
+    const double windowStart = timeSec - 60.0;
+
     if (widgets.lossGraph && widgets.lossChart) {
         widgets.lossGraph->addData(timeSec, lossRate);
+        widgets.lossGraph->data()->removeBefore(windowStart);
         widgets.lossChart->xAxis->setRange(timeSec, 60, Qt::AlignRight);
         widgets.lossChart->yAxis->rescale();
         if (widgets.lossChart->yAxis->range().upper < 5.0) {
             widgets.lossChart->yAxis->setRangeUpper(5.0);
         }
-        widgets.lossChart->replot();
+        widgets.lossChart->replot(QCustomPlot::rpQueuedReplot);
     }
 
     if (widgets.bitrateGraph && widgets.bitrateChart) {
         widgets.bitrateGraph->addData(timeSec, stats.bitrateKbps);
+        widgets.bitrateGraph->data()->removeBefore(windowStart);
         widgets.bitrateChart->xAxis->setRange(timeSec, 60, Qt::AlignRight);
         widgets.bitrateChart->yAxis->rescale();
         if (widgets.bitrateChart->yAxis->range().upper < 1000.0) {
             widgets.bitrateChart->yAxis->setRangeUpper(2000.0);
         }
-        widgets.bitrateChart->replot();
+        widgets.bitrateChart->replot(QCustomPlot::rpQueuedReplot);
     }
 
     if (widgets.jitterGraph && widgets.jitterChart) {
         widgets.jitterGraph->addData(timeSec, stats.jitterMs);
+        widgets.jitterGraph->data()->removeBefore(windowStart);
         widgets.jitterChart->xAxis->setRange(timeSec, 60, Qt::AlignRight);
         widgets.jitterChart->yAxis->rescale();
         if (widgets.jitterChart->yAxis->range().upper < 10.0) {
             widgets.jitterChart->yAxis->setRangeUpper(20.0);
         }
-        widgets.jitterChart->replot();
+        widgets.jitterChart->replot(QCustomPlot::rpQueuedReplot);
     }
 
     if (widgets.jitterWidget) {
