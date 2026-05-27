@@ -1168,7 +1168,7 @@ bool RTSPPlayerController::playSelfResearch()
     // Set up D3D11 hardware device context if using hw decoder
     if (hwDecodeActive) {
         AVBufferRef* hwDeviceCtx = nullptr;
-        int hwErr = av_hwdevice_ctx_create(&hwDeviceCtx, AV_HWDEVICE_TYPE_D3D11, nullptr, nullptr, 0);
+        int hwErr = av_hwdevice_ctx_create(&hwDeviceCtx, AV_HWDEVICE_TYPE_D3D11VA, nullptr, nullptr, 0);
         if (hwErr == 0 && hwDeviceCtx) {
             m_impl->codecCtx->hw_device_ctx = av_buffer_ref(hwDeviceCtx);
             LOG_INFO("[RTSP] D3D11 hardware device context created successfully");
@@ -1566,13 +1566,25 @@ void RTSPPlayerController::readLoop(int videoStreamIndex, int audioStreamIndex)
                 static int decodedCount = 0;
                 decodedCount++;
                 m_impl->decodedFrames.fetch_add(1, std::memory_order_relaxed);
-                
+
                 if (decodedCount <= 3 || decodedCount % 100 == 0) {
                     std::cout << "[RTSP] decoded #" << decodedCount
                               << " " << frame->width << "x" << frame->height
                               << " key=" << ((frame->flags & AV_FRAME_FLAG_KEY) ? 1 : 0)
                               << std::endl;
                 }
+
+                // Frame pacing: skip rendering if too soon since last frame
+                if (m_impl->targetRenderIntervalMs > 0) {
+                    auto now = std::chrono::steady_clock::now();
+                    auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        now - m_impl->lastFrameDeliveryTime).count();
+                    if (elapsedMs < m_impl->targetRenderIntervalMs) {
+                        av_frame_unref(frame);
+                        continue;
+                    }
+                }
+
                 if (m_impl->videoFrameCallback) {
                     const int srcWidth = frame->width > 0 ? frame->width : m_impl->codecCtx->width;
                     const int srcHeight = frame->height > 0 ? frame->height : m_impl->codecCtx->height;
@@ -1645,8 +1657,8 @@ void RTSPPlayerController::readLoop(int videoStreamIndex, int audioStreamIndex)
                             srcWidth, srcHeight, ptsMs, false,
                             (frame->flags & AV_FRAME_FLAG_KEY) != 0, frame->pict_type, packet->size);
                     }
+                    if (hwFrame) av_frame_free(&hwFrame);
                 }
-                if (hwFrame) av_frame_free(&hwFrame);
                 av_frame_unref(frame);
             }
         }
