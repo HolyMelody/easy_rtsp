@@ -444,6 +444,8 @@ private:
     QLabel* m_packetCountLabel = nullptr;
     QLabel* m_totalGlobalCountLabel = nullptr;
     QLabel* m_batchCountdownLabel = nullptr;
+    enum class CountdownState { Idle, Active, Warning };
+    CountdownState m_lastCountdownState = CountdownState::Idle;
 
     // Views
     QTableWidget* m_signalingTable = nullptr;

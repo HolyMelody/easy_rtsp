@@ -646,10 +646,6 @@ void RTSPAnalysisPage::updateRefreshCountdown()
         }
     }
 
-    if (m_analysisTabs && m_analysisTabs->currentWidget() == m_aiAnalysisWidget) {
-        refreshAiContextPreview(false);
-    }
-
     if (m_probeCaptureArmed && !m_probeEmptyWatchdogRaised && m_isAnalyzing && m_probeClient && m_probeClient->isConnected()) {
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
         if (m_probeCaptureArmTimeMs > 0
@@ -684,15 +680,24 @@ void RTSPAnalysisPage::updateRefreshCountdown()
 
     if (!m_isAnalyzing) {
         m_batchCountdownLabel->setText("Refresh: -- ms");
-        m_batchCountdownLabel->setStyleSheet(theme::refreshLabelIdleStyle());
+        if (m_lastCountdownState != CountdownState::Idle) {
+            m_batchCountdownLabel->setStyleSheet(theme::refreshLabelIdleStyle());
+            m_lastCountdownState = CountdownState::Idle;
+        }
         return;
     }
 
     m_batchCountdownLabel->setText(QString("Refresh: %1 ms").arg(remaining));
     if (remaining < 50) {
-        m_batchCountdownLabel->setStyleSheet(theme::refreshLabelWarningStyle());
+        if (m_lastCountdownState != CountdownState::Warning) {
+            m_batchCountdownLabel->setStyleSheet(theme::refreshLabelWarningStyle());
+            m_lastCountdownState = CountdownState::Warning;
+        }
     } else {
-        m_batchCountdownLabel->setStyleSheet(theme::refreshLabelActiveStyle());
+        if (m_lastCountdownState != CountdownState::Active) {
+            m_batchCountdownLabel->setStyleSheet(theme::refreshLabelActiveStyle());
+            m_lastCountdownState = CountdownState::Active;
+        }
     }
 }
 
