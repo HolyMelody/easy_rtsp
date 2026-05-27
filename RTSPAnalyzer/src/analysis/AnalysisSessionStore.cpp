@@ -416,11 +416,6 @@ QVector<RtpStreamInfo> AnalysisSessionStore::rtpStreamSummary() const
     return m_cachedRtpStreamSummary;
 }
 
-QVector<DiagnosticEvent> AnalysisSessionStore::diagnosticEvents() const
-{
-    return m_diagnosticEvents;
-}
-
 void AnalysisSessionStore::updateRtpStreamInventory(const PacketSummary& packet)
 {
     if (!isRtpPacket(packet)) {

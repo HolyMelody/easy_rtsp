@@ -30,7 +30,7 @@ public:
     QVector<GopSummaryItem> gopSummary() const;
     NaluSummary naluSummary() const;
     QVector<RtpStreamInfo> rtpStreamSummary() const;
-    QVector<DiagnosticEvent> diagnosticEvents() const;
+    const QVector<DiagnosticEvent>& diagnosticEvents() const { return m_diagnosticEvents; }
 
     const QVector<NALUInfo>& naluHistory() const { return m_naluHistory; }
     const QVector<RTPStats>& qosSamples() const { return m_qosSamples; }
