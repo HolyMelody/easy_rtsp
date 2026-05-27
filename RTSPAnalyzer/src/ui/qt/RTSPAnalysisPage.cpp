@@ -25,9 +25,9 @@ RTSPAnalysisPage::RTSPAnalysisPage(QWidget* parent)
     m_packetManager = new PacketIndexManager(1000000, this);
     m_expertModel = new ExpertTableModel(this);
 
-    m_complianceScorer = new ComplianceScorer();
-    m_transportScorer = new TransportHealthScorer();
-    m_codecScorer = new CodecScorer();
+    m_complianceScorer = std::make_unique<ComplianceScorer>();
+    m_transportScorer = std::make_unique<TransportHealthScorer>();
+    m_codecScorer = std::make_unique<CodecScorer>();
 
     m_logFileTailer = new QTimer(this);
     m_refreshCountdownTimer = new QTimer(this);
@@ -129,13 +129,8 @@ RTSPAnalysisPage::~RTSPAnalysisPage()
 {
     qDebug() << "[RTSPAnalysisPage] Destructor called, cleaning up threads...";
     beginShutdown();
-    delete m_complianceScorer;
-    m_complianceScorer = nullptr;
-    delete m_transportScorer;
-    m_transportScorer = nullptr;
-    delete m_codecScorer;
-    m_codecScorer = nullptr;
     m_packetDetailPresenter = nullptr;
+    // unique_ptr members cleaned up automatically
 
     qDebug() << "[RTSPAnalysisPage] Destructor complete";
 }

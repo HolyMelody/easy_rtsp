@@ -193,7 +193,7 @@ private:
     QString m_videoCodec; // from SDP
 
     // Audio-Video Sync Analysis (Phase 3)
-    AudioVideoSyncAnalyzer* m_audioVideoSync = nullptr;
+    std::unique_ptr<AudioVideoSyncAnalyzer> m_audioVideoSync;
     int m_audioClockRateHz{48000};
     int m_audioFrameCounter{0};
 

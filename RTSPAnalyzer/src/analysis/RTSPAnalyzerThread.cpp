@@ -33,7 +33,7 @@ RTSPAnalyzerThread::RTSPAnalyzerThread(QObject* parent)
     , m_lastRTCPNTPSeconds(0)
     , m_lastRTCPNTPFraction(0)
     , m_hasReceivedRTCP(false)
-    , m_audioVideoSync(new AudioVideoSyncAnalyzer())
+    , m_audioVideoSync(std::make_unique<AudioVideoSyncAnalyzer>())
 {
 }
 
@@ -43,10 +43,7 @@ RTSPAnalyzerThread::~RTSPAnalyzerThread()
     if (isRunning() && !wait(5000)) {
         qWarning() << "[RTSPAnalyzerThread] Graceful shutdown timed out.";
     }
-    if (m_audioVideoSync) {
-        delete m_audioVideoSync;
-        m_audioVideoSync = nullptr;
-    }
+    // m_audioVideoSync cleaned up automatically by unique_ptr
 }
 
 void RTSPAnalyzerThread::startAnalysis(const QString& url)

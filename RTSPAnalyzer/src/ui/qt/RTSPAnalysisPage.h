@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <QWidget>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -125,6 +126,9 @@ private slots:
     void onAiNewChat();
     void onAiClearChatHistory();
     void onAiToggleImmersiveChat();
+    void onAiNewConversation();
+    void onAiSelectConversation(int row);
+    void onAiDeleteConversation();
     void onRtspHistorySelected(int index);
     void onRtspHistoryClearRequested();
 
@@ -247,6 +251,10 @@ private:
     AiEvidenceProvider::SessionSnapshot buildAiEvidenceSnapshot() const;
     void loadAiChatHistory();
     void saveAiChatHistory() const;
+    void loadAiConversations();
+    void saveAiConversations() const;
+    void saveCurrentConversation();
+    void refreshAiConversationSidebar();
     void appendAiChatMessage(const QString& role,
                              const QString& content,
                              bool persist = true,
@@ -302,6 +310,8 @@ private:
         QVariantList providerConfigs;
         QVariantList chatMessages;
         QVariantList contextEvents;
+        QVariantList conversations;       // all saved conversations
+        QString activeConversationId;     // currently displayed conversation
         QMap<QString, qint64> lastEventByTypeMs;
         bool contextDirty = true;
         bool chatImmersive = false;
@@ -341,9 +351,9 @@ private:
     ExpertTableModel* m_expertModel = nullptr;
 
     // Scorers
-    ComplianceScorer* m_complianceScorer = nullptr;
-    TransportHealthScorer* m_transportScorer = nullptr;
-    CodecScorer* m_codecScorer = nullptr;
+    std::unique_ptr<ComplianceScorer> m_complianceScorer;
+    std::unique_ptr<TransportHealthScorer> m_transportScorer;
+    std::unique_ptr<CodecScorer> m_codecScorer;
 
     // Layout
     QWidget* m_controlPanel = nullptr;
@@ -454,6 +464,7 @@ private:
     QListView* m_aiChatListView = nullptr;
     AiChatModel* m_aiChatModel = nullptr;
     AiChatDelegate* m_aiChatDelegate = nullptr;
+    QListWidget* m_aiConversationList = nullptr;
     QListWidget* m_aiEvidenceList = nullptr;
     QListWidget* m_aiToolCallList = nullptr;
     QLabel* m_aiStatusLabel = nullptr;
