@@ -33,7 +33,7 @@ public:
     QJsonObject exportSDPInfo(const SDPInfo& sdpInfo);
     QJsonArray exportQoSSamples(const QVector<RTPStats>& samples);
     QJsonArray exportAnomalies(const QVector<Anomaly>& anomalies);
-    QJsonObject exportScores(const ComplianceScore& compliance, const TransportHealthScore& transport, const CodecScore& codec);
+    QJsonObject exportScores(const ComplianceScore& compliance, const TransportHealthScore& transport, const CodecScore& codec, const AudioScore& audio = {});
     QJsonArray exportNaluRecords(const QVector<NALUInfo>& naluRecords);
     QJsonObject exportProtocolDistribution(const QMap<QString, double>& protocolDistribution);
     

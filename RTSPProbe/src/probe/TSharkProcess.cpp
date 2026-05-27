@@ -90,14 +90,19 @@ TSharkProcess::TSharkProcess(QObject* parent)
     
     // Connect worker's parsed packet signal
     connect(m_worker, &TSharkParserWorker::packetParsed, this, [this](const TSharkPacket& pkt) {
-        // Keep batching enabled by default to avoid flooding the main thread.
+        // Strip rawDetails (QJsonObject, 2-10KB) before it enters the batch queue
+        // or crosses thread boundaries. All needed fields are pre-extracted in
+        // TSharkPacket (rtpPayloadHex, info, protocol, etc.).
+        TSharkPacket localPkt = pkt;
+        localPkt.rawDetails = QJsonObject();
+
         bool batchEnabled = qApp->property("expert.batch.enabled").isValid() ?
                            qApp->property("expert.batch.enabled").toBool() : true;
-                           
+
         if (batchEnabled) {
-            m_batchDispatcher->enqueue(pkt);
+            m_batchDispatcher->enqueue(localPkt);
         } else {
-            emit packetReceived(pkt);
+            emit packetReceived(localPkt);
         }
     });
     connect(m_batchDispatcher, &TSharkBatchDispatcher::packetsReady,
@@ -344,6 +349,9 @@ TSharkProcess::~TSharkProcess()
         m_batchDispatcher->disconnect(this);
     }
     if (m_worker) {
+        // Disconnect worker FIRST to prevent it from emitting any more signals
+        // that could create QMetaCallEvents in the worker thread's event queue.
+        m_worker->disconnect();
         disconnect(this, nullptr, m_worker, nullptr);
         disconnect(m_worker, nullptr, this, nullptr);
     }
@@ -356,7 +364,11 @@ TSharkProcess::~TSharkProcess()
     // already exited when finished() is emitted). Join, then delete it
     // explicitly to avoid the leak.
     m_workerThread->quit();
-    m_workerThread->wait(3000);
+    if (!m_workerThread->wait(3000)) {
+        qWarning() << "[TSharkProcess] Worker thread did not exit in 3s, terminating";
+        m_workerThread->terminate();
+        m_workerThread->wait(1000);
+    }
 
     if (m_worker) {
         delete m_worker;

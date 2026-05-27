@@ -153,7 +153,10 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
         // [NEW] Deep Analysis for H.264 SPS in RTP Payload
         QString rtpRaw = findField("rtp", "rtp_rtp_payload", "rtp_payload");
         if (rtpRaw.isEmpty()) rtpRaw = findField("rtp", "rtp_rtp_raw", "rtp_raw");
-        
+
+        // Store hex payload for downstream NALU parsing (avoids carrying full rawDetails)
+        pkt.rtpPayloadHex = rtpRaw;
+
         if (!rtpRaw.isEmpty()) {
             QByteArray payload = QByteArray::fromHex(rtpRaw.toUtf8().replace(":", ""));
             if (payload.size() > 0) {

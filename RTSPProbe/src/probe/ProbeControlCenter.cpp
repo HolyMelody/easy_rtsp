@@ -232,6 +232,11 @@ void ProbeControlCenter::destroyContextFor(QTcpSocket* client) {
         // (events already queued), and routing those into a ctx that's about
         // to be deleted has tripped CRT debug asserts on the Hub disconnect.
         ctx->disconnect();
+        // Also disconnect TSharkProcess signals to prevent any queued batch
+        // emissions from reaching the main thread after context teardown.
+        if (auto* tshark = ctx->tshark()) {
+            tshark->disconnect(ctx);
+        }
         ctx->stop();
         ctx->deleteLater();
     }

@@ -58,7 +58,7 @@ public:
     GOPMetrics getGopMetrics() const;
 
     // Get audio-video sync analyzer (Phase 3)
-    AudioVideoSyncAnalyzer* getAudioVideoSyncAnalyzer() const { return m_audioVideoSync; }
+    AudioVideoSyncAnalyzer* getAudioVideoSyncAnalyzer() const { return m_audioVideoSync.get(); }
 
     // Update SDP info from external source (e.g., player format context)
     void updateSDPInfo(const SDPInfo& sdpInfo);

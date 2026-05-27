@@ -96,6 +96,9 @@ void AudioVideoSyncChartWidget::setupPlot()
 
     // Create current marker (large red dot)
     m_currentMarker = new QCPItemEllipse(m_plot);
+    m_currentMarker->setClipToAxisRect(true);
+    m_currentMarker->topLeft->setType(QCPItemPosition::ptPlotCoords);
+    m_currentMarker->bottomRight->setType(QCPItemPosition::ptPlotCoords);
     m_currentMarker->topLeft->setCoords(0, 0);
     m_currentMarker->bottomRight->setCoords(0, 0);
     m_currentMarker->setPen(QPen(QColor(0xF4, 0x43, 0x36), 2)); // Red border
@@ -104,6 +107,7 @@ void AudioVideoSyncChartWidget::setupPlot()
     // Create current label tooltip
     m_currentLabel = new QCPItemText(m_plot);
     m_currentLabel->setFont(QFont(tokens::font::family, tokens::font::caption));
+    m_currentLabel->position->setType(QCPItemPosition::ptPlotCoords);
     m_currentLabel->setVisible(false);
 
     // Set initial axis range
@@ -193,21 +197,27 @@ void AudioVideoSyncChartWidget::updateCurrentMarker()
     }
 
     // Get the latest sample
-    double timeX = m_samples.last().timestampMs / 1000.0;
+    double timeX = m_timeAxis.isEmpty()
+        ? 0.0
+        : m_timeAxis.last();
     double delayY = m_samples.last().delayMs;
 
-    // Set ellipse as a small circle around the point (6ms radius)
-    m_currentMarker->topLeft->setCoords(timeX - 6, delayY - 6);
-    m_currentMarker->bottomRight->setCoords(timeX + 6, delayY + 6);
+    const double xRadius = qMax(0.02, m_plot->xAxis->range().size() * 0.01);
+    const double yRadius = qMax(4.0, m_plot->yAxis->range().size() * 0.02);
+
+    m_currentMarker->topLeft->setCoords(timeX - xRadius, delayY + yRadius);
+    m_currentMarker->bottomRight->setCoords(timeX + xRadius, delayY - yRadius);
     m_currentMarker->setVisible(true);
 
     // Update label
     QString labelText = formatTooltip(m_currentMetrics.videoToAudioDelayMs,
                                        m_currentMetrics.status);
     m_currentLabel->setText(labelText);
-    m_currentLabel->position->setCoords(timeX + 2, delayY + 20);
+    m_currentLabel->position->setCoords(timeX + xRadius * 1.5, delayY + yRadius * 1.5);
     m_currentLabel->setVisible(true);
-    m_currentLabel->setColor(QColor(tokens::color::textPrimary));
+    const bool isDark = ThemeManager::instance().mode() == ThemeManager::Mode::Dark;
+    m_currentLabel->setColor(QColor(isDark ? tokens::darkColor::textPrimary
+                                           : tokens::color::textPrimary));
 }
 
 QPair<double, double> AudioVideoSyncChartWidget::calculateYAxisBounds(double minVal, double maxVal) const
@@ -324,8 +334,10 @@ void AudioVideoSyncChartWidget::updateSyncHistory(const QVector<AudioVideoSyncSa
 void AudioVideoSyncChartWidget::setCurrentMetrics(const AudioVideoSyncMetrics& metrics)
 {
     m_currentMetrics = metrics;
-    updateCurrentMarker();
-    m_plot->replot();
+    if (!m_samples.isEmpty()) {
+        updateCurrentMarker();
+        m_plot->replot();
+    }
 }
 
 void AudioVideoSyncChartWidget::clear()
@@ -336,6 +348,9 @@ void AudioVideoSyncChartWidget::clear()
     m_delayGraph->data()->clear();
     m_currentMarker->setVisible(false);
     m_currentLabel->setVisible(false);
+    m_plot->xAxis->setRange(0, 100);
+    m_plot->yAxis->setRange(-300, 500);
+    updateZones();
     m_plot->replot();
 }
 

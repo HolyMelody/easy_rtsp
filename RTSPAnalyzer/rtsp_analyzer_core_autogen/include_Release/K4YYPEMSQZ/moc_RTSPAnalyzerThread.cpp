@@ -66,6 +66,8 @@ template <> constexpr inline auto nccs::RTSPAnalyzerThread::qt_create_metaobject
         "gopMetricsUpdated",
         "nccs::GOPMetrics",
         "metrics",
+        "audioVideoSyncUpdated",
+        "nccs::AudioVideoSyncMetrics",
         "connectionStatusChanged",
         "status",
         "rtpPortDiscovered",
@@ -112,17 +114,21 @@ template <> constexpr inline auto nccs::RTSPAnalyzerThread::qt_create_metaobject
         QtMocHelpers::SignalData<void(const nccs::GOPMetrics &)>(25, 2, QMC::AccessPublic, QMetaType::Void, {{
             { 0x80000000 | 26, 27 },
         }}),
+        // Signal 'audioVideoSyncUpdated'
+        QtMocHelpers::SignalData<void(const nccs::AudioVideoSyncMetrics &)>(28, 2, QMC::AccessPublic, QMetaType::Void, {{
+            { 0x80000000 | 29, 27 },
+        }}),
         // Signal 'connectionStatusChanged'
-        QtMocHelpers::SignalData<void(const QString &)>(28, 2, QMC::AccessPublic, QMetaType::Void, {{
-            { QMetaType::QString, 29 },
+        QtMocHelpers::SignalData<void(const QString &)>(30, 2, QMC::AccessPublic, QMetaType::Void, {{
+            { QMetaType::QString, 31 },
         }}),
         // Signal 'rtpPortDiscovered'
-        QtMocHelpers::SignalData<void(int)>(30, 2, QMC::AccessPublic, QMetaType::Void, {{
-            { QMetaType::Int, 31 },
+        QtMocHelpers::SignalData<void(int)>(32, 2, QMC::AccessPublic, QMetaType::Void, {{
+            { QMetaType::Int, 33 },
         }}),
         // Signal 'shadowPacketReceived'
-        QtMocHelpers::SignalData<void(const nccs::PacketSummary &)>(32, 2, QMC::AccessPublic, QMetaType::Void, {{
-            { 0x80000000 | 33, 34 },
+        QtMocHelpers::SignalData<void(const nccs::PacketSummary &)>(34, 2, QMC::AccessPublic, QMetaType::Void, {{
+            { 0x80000000 | 35, 36 },
         }}),
     };
     QtMocHelpers::UintData qt_properties {
@@ -157,9 +163,10 @@ void nccs::RTSPAnalyzerThread::qt_static_metacall(QObject *_o, QMetaObject::Call
         case 7: _t->naluCaptured((*reinterpret_cast<std::add_pointer_t<NALUInfo>>(_a[1]))); break;
         case 8: _t->metadataReady((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<nccs::StreamMetadata>>(_a[2]))); break;
         case 9: _t->gopMetricsUpdated((*reinterpret_cast<std::add_pointer_t<nccs::GOPMetrics>>(_a[1]))); break;
-        case 10: _t->connectionStatusChanged((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
-        case 11: _t->rtpPortDiscovered((*reinterpret_cast<std::add_pointer_t<int>>(_a[1]))); break;
-        case 12: _t->shadowPacketReceived((*reinterpret_cast<std::add_pointer_t<nccs::PacketSummary>>(_a[1]))); break;
+        case 10: _t->audioVideoSyncUpdated((*reinterpret_cast<std::add_pointer_t<nccs::AudioVideoSyncMetrics>>(_a[1]))); break;
+        case 11: _t->connectionStatusChanged((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
+        case 12: _t->rtpPortDiscovered((*reinterpret_cast<std::add_pointer_t<int>>(_a[1]))); break;
+        case 13: _t->shadowPacketReceived((*reinterpret_cast<std::add_pointer_t<nccs::PacketSummary>>(_a[1]))); break;
         default: ;
         }
     }
@@ -180,7 +187,14 @@ void nccs::RTSPAnalyzerThread::qt_static_metacall(QObject *_o, QMetaObject::Call
                 *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType::fromType< nccs::GOPMetrics >(); break;
             }
             break;
-        case 12:
+        case 10:
+            switch (*reinterpret_cast<int*>(_a[1])) {
+            default: *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType(); break;
+            case 0:
+                *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType::fromType< nccs::AudioVideoSyncMetrics >(); break;
+            }
+            break;
+        case 13:
             switch (*reinterpret_cast<int*>(_a[1])) {
             default: *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType(); break;
             case 0:
@@ -210,11 +224,13 @@ void nccs::RTSPAnalyzerThread::qt_static_metacall(QObject *_o, QMetaObject::Call
             return;
         if (QtMocHelpers::indexOfMethod<void (RTSPAnalyzerThread::*)(const nccs::GOPMetrics & )>(_a, &RTSPAnalyzerThread::gopMetricsUpdated, 9))
             return;
-        if (QtMocHelpers::indexOfMethod<void (RTSPAnalyzerThread::*)(const QString & )>(_a, &RTSPAnalyzerThread::connectionStatusChanged, 10))
+        if (QtMocHelpers::indexOfMethod<void (RTSPAnalyzerThread::*)(const nccs::AudioVideoSyncMetrics & )>(_a, &RTSPAnalyzerThread::audioVideoSyncUpdated, 10))
             return;
-        if (QtMocHelpers::indexOfMethod<void (RTSPAnalyzerThread::*)(int )>(_a, &RTSPAnalyzerThread::rtpPortDiscovered, 11))
+        if (QtMocHelpers::indexOfMethod<void (RTSPAnalyzerThread::*)(const QString & )>(_a, &RTSPAnalyzerThread::connectionStatusChanged, 11))
             return;
-        if (QtMocHelpers::indexOfMethod<void (RTSPAnalyzerThread::*)(const nccs::PacketSummary & )>(_a, &RTSPAnalyzerThread::shadowPacketReceived, 12))
+        if (QtMocHelpers::indexOfMethod<void (RTSPAnalyzerThread::*)(int )>(_a, &RTSPAnalyzerThread::rtpPortDiscovered, 12))
+            return;
+        if (QtMocHelpers::indexOfMethod<void (RTSPAnalyzerThread::*)(const nccs::PacketSummary & )>(_a, &RTSPAnalyzerThread::shadowPacketReceived, 13))
             return;
     }
 }
@@ -238,14 +254,14 @@ int nccs::RTSPAnalyzerThread::qt_metacall(QMetaObject::Call _c, int _id, void **
     if (_id < 0)
         return _id;
     if (_c == QMetaObject::InvokeMetaMethod) {
-        if (_id < 13)
+        if (_id < 14)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 13;
+        _id -= 14;
     }
     if (_c == QMetaObject::RegisterMethodArgumentMetaType) {
-        if (_id < 13)
+        if (_id < 14)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 13;
+        _id -= 14;
     }
     return _id;
 }
@@ -311,20 +327,26 @@ void nccs::RTSPAnalyzerThread::gopMetricsUpdated(const nccs::GOPMetrics & _t1)
 }
 
 // SIGNAL 10
-void nccs::RTSPAnalyzerThread::connectionStatusChanged(const QString & _t1)
+void nccs::RTSPAnalyzerThread::audioVideoSyncUpdated(const nccs::AudioVideoSyncMetrics & _t1)
 {
     QMetaObject::activate<void>(this, &staticMetaObject, 10, nullptr, _t1);
 }
 
 // SIGNAL 11
-void nccs::RTSPAnalyzerThread::rtpPortDiscovered(int _t1)
+void nccs::RTSPAnalyzerThread::connectionStatusChanged(const QString & _t1)
 {
     QMetaObject::activate<void>(this, &staticMetaObject, 11, nullptr, _t1);
 }
 
 // SIGNAL 12
-void nccs::RTSPAnalyzerThread::shadowPacketReceived(const nccs::PacketSummary & _t1)
+void nccs::RTSPAnalyzerThread::rtpPortDiscovered(int _t1)
 {
     QMetaObject::activate<void>(this, &staticMetaObject, 12, nullptr, _t1);
+}
+
+// SIGNAL 13
+void nccs::RTSPAnalyzerThread::shadowPacketReceived(const nccs::PacketSummary & _t1)
+{
+    QMetaObject::activate<void>(this, &staticMetaObject, 13, nullptr, _t1);
 }
 QT_WARNING_POP

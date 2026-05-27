@@ -145,6 +145,18 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
             : (static_cast<quint64>(2) << 32) | static_cast<quint64>(pkt.srcPort);
 
         if (flowKey != 0) {
+            // MEMORY FIX: Limit RTP state dictionary to prevent unbounded growth
+            const int MAX_RTP_FLOWS = 1000;
+            if (m_rtpStates.size() > MAX_RTP_FLOWS) {
+                // Evict oldest/least-recently-used entry (simple approach: erase first)
+                auto it = m_rtpStates.begin();
+                m_rtpStates.erase(it);
+                static int evictionCount = 0;
+                if (++evictionCount % 100 == 0) {
+                    qWarning() << "[TSharkParserWorker] RTP state evictions:" << evictionCount;
+                }
+            }
+
             auto& state = m_rtpStates[flowKey];
             if (state.initialized) {
                 uint16_t expected = static_cast<uint16_t>(state.lastSeq + 1);
@@ -230,7 +242,7 @@ TSharkPacket TSharkParserWorker::parseSingleJsonObj(const QJsonObject& obj) {
         layers.insert("data", dataObj);
     }
 
-    pkt.rawDetails = layers;
+    // DO NOT store rawDetails - causes massive memory leak in long-running captures
     return pkt;
 }
 

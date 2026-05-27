@@ -10,8 +10,23 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-# Set Qt path for MSVC 2022
-set(CMAKE_PREFIX_PATH "E:/QT/6.11.0/msvc2022_64")
+# Set Qt path - supports both environment variable and hardcoded default
+# Priority: QT_PATH env var > CMAKE_PREFIX_PATH env var > hardcoded default
+if(DEFINED ENV{QT_PATH})
+    set(CMAKE_PREFIX_PATH "$ENV{QT_PATH}")
+    message(STATUS "Qt path from QT_PATH env var: $ENV{QT_PATH}")
+elseif(DEFINED ENV{CMAKE_PREFIX_PATH})
+    # Already set via environment
+    message(STATUS "Qt path from CMAKE_PREFIX_PATH env var: $ENV{CMAKE_PREFIX_PATH}")
+elseif(EXISTS "E:/QT/6.11.0/msvc2022_64")
+    set(CMAKE_PREFIX_PATH "E:/QT/6.11.0/msvc2022_64")
+    message(STATUS "Qt path from default location: E:/QT/6.11.0/msvc2022_64")
+elseif(EXISTS "E:/Qt/6.11.0/msvc2022_64")
+    set(CMAKE_PREFIX_PATH "E:/Qt/6.11.0/msvc2022_64")
+    message(STATUS "Qt path from alternate location: E:/Qt/6.11.0/msvc2022_64")
+else()
+    message(FATAL_ERROR "Qt 6.11.0 not found. Please set QT_PATH environment variable or install Qt to E:/QT/6.11.0/msvc2022_64")
+endif()
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 

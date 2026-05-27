@@ -1,4 +1,6 @@
 D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/rtsp_analyzer_core_autogen/include_Release/K4YYPEMSQZ/moc_RTSPAnalyzerThread.cpp: D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/RTSPAnalyzerThread.h \
+  D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/AudioVideoSyncAnalyzer.h \
+  D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/AudioVideoSyncModels.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/NALUParser.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/RTSPDataModels.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/common/Types.h \
@@ -11,6 +13,7 @@ D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/rtsp_analyzer_core_auto
   E:/QT/6.11.0/msvc2022_64/include/QtCore/QMutex \
   E:/QT/6.11.0/msvc2022_64/include/QtCore/QString \
   E:/QT/6.11.0/msvc2022_64/include/QtCore/QThread \
+  E:/QT/6.11.0/msvc2022_64/include/QtCore/QVariant \
   E:/QT/6.11.0/msvc2022_64/include/QtCore/QVector \
   E:/QT/6.11.0/msvc2022_64/include/QtCore/QWaitCondition \
   E:/QT/6.11.0/msvc2022_64/include/QtCore/q17memory.h \

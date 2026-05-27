@@ -29,8 +29,54 @@ QString pickFamily()
     return QStringLiteral("sans-serif");
 }
 
+struct ColorTokens {
+    const char* txtPrimary;
+    const char* txtSecondary;
+    const char* txtTertiary;
+    const char* txtMuted;
+    const char* surfaceBase;
+    const char* surfaceCard;
+    const char* surfaceElevated;
+    const char* surfaceMuted;
+    const char* surfaceSubtle;
+    const char* strokeDefault;
+    const char* strokeHover;
+    const char* strokeSubtle;
+    const char* accentGhost;
+    const char* accentHover;
+    const char* accentPressed;
+    const char* accent;
+    const char* textOnAccent;
+};
+
+ColorTokens getColorTokens()
+{
+    const bool dark = ThemeManager::instance().mode() == ThemeManager::Mode::Dark;
+    if (dark) {
+        namespace d = nccs::tokens::darkColor;
+        return {
+            d::textPrimary, d::textSecondary, d::textTertiary, d::textMuted,
+            d::surfaceBase, d::surfaceCard, d::surfaceElevated, d::surfaceMuted,
+            d::surfaceSubtle, d::strokeDefault, d::strokeHover, d::strokeSubtle,
+            d::accentGhost, d::accentHover, d::accentPressed, d::accent,
+            d::textPrimary
+        };
+    } else {
+        namespace l = nccs::tokens::color;
+        return {
+            l::textPrimary, l::textSecondary, l::textTertiary, l::textMuted,
+            l::surfaceBase, l::surfaceCard, l::surfaceElevated, l::surfaceMuted,
+            l::surfaceSubtle, l::strokeDefault, l::strokeHover, l::strokeSubtle,
+            l::accentGhost, l::accentHover, l::accentPressed, l::accent,
+            "#FFFFFF"
+        };
+    }
+}
+
 QString globalQss()
 {
+    const auto c = getColorTokens();
+
     return QStringLiteral(R"(
         QWidget {
             color: %txtPrimary;
@@ -100,7 +146,7 @@ QString globalQss()
         }
         QPushButton:default, QPushButton[primary="true"] {
             background: %accent;
-            color: #FFFFFF;
+            color: %txtOnAccent;
             border-color: %accent;
         }
         QPushButton:default:hover, QPushButton[primary="true"]:hover {
@@ -215,22 +261,23 @@ QString globalQss()
             border-radius: %radXspx;
         }
     )")
-        .replace("%txtPrimary",   t::color::textPrimary)
-        .replace("%txtSecondary", t::color::textSecondary)
-        .replace("%txtTertiary",  t::color::textTertiary)
-        .replace("%txtMuted",     t::color::textMuted)
-        .replace("%surfaceBase",     t::color::surfaceBase)
-        .replace("%surfaceCard",     t::color::surfaceCard)
-        .replace("%surfaceElevated", t::color::surfaceElevated)
-        .replace("%surfaceMuted",    t::color::surfaceMuted)
-        .replace("%surfaceSubtle",   t::color::surfaceSubtle)
-        .replace("%strokeDefault", t::color::strokeDefault)
-        .replace("%strokeHover",   t::color::strokeHover)
-        .replace("%strokeSubtle",  t::color::strokeSubtle)
-        .replace("%accentGhost",   t::color::accentGhost)
-        .replace("%accentHover",   t::color::accentHover)
-        .replace("%accentPressed", t::color::accentPressed)
-        .replace("%accent",        t::color::accent)
+        .replace("%txtPrimary",   QString::fromLatin1(c.txtPrimary))
+        .replace("%txtSecondary", QString::fromLatin1(c.txtSecondary))
+        .replace("%txtTertiary",  QString::fromLatin1(c.txtTertiary))
+        .replace("%txtMuted",     QString::fromLatin1(c.txtMuted))
+        .replace("%surfaceBase",     QString::fromLatin1(c.surfaceBase))
+        .replace("%surfaceCard",     QString::fromLatin1(c.surfaceCard))
+        .replace("%surfaceElevated", QString::fromLatin1(c.surfaceElevated))
+        .replace("%surfaceMuted",    QString::fromLatin1(c.surfaceMuted))
+        .replace("%surfaceSubtle",   QString::fromLatin1(c.surfaceSubtle))
+        .replace("%strokeDefault", QString::fromLatin1(c.strokeDefault))
+        .replace("%strokeHover",   QString::fromLatin1(c.strokeHover))
+        .replace("%strokeSubtle",  QString::fromLatin1(c.strokeSubtle))
+        .replace("%accentGhost",   QString::fromLatin1(c.accentGhost))
+        .replace("%accentHover",   QString::fromLatin1(c.accentHover))
+        .replace("%accentPressed", QString::fromLatin1(c.accentPressed))
+        .replace("%accent",        QString::fromLatin1(c.accent))
+        .replace("%txtOnAccent",   QString::fromLatin1(c.textOnAccent))
         .replace("%font", t::font::family)
         .replace("%bodypx", QString::number(t::font::body) + "px")
         .replace("%radXspx", QString::number(t::radius::xs) + "px")
@@ -274,82 +321,95 @@ void applyWindowChrome(QWidget* window, bool dark)
 
 QString cardStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
         "background-color: %1; border: 1px solid %2; border-radius: %3px;")
-        .arg(t::color::surfaceCard, t::color::strokeDefault)
+        .arg(QString::fromLatin1(c.surfaceCard), QString::fromLatin1(c.strokeDefault))
         .arg(t::radius::md);
 }
 
 QString elevatedCardStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
         "background-color: %1; border: 1px solid %2; border-radius: %3px;")
-        .arg(t::color::surfaceElevated, t::color::strokeHover)
+        .arg(QString::fromLatin1(c.surfaceElevated), QString::fromLatin1(c.strokeHover))
         .arg(t::radius::lg);
 }
 
 QString primaryButtonStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
-        "QPushButton { background: %1; color: #FFFFFF; border: 1px solid %1;"
+        "QPushButton { background: %1; color: %5; border: 1px solid %1;"
         " border-radius: %4px; padding: 7px 16px; font-weight: 700; }"
         " QPushButton:hover { background: %2; border-color: %2; }"
         " QPushButton:pressed { background: %3; border-color: %3; }"
-        " QPushButton:disabled { background: %5; color: %6; border-color: %5; }")
-        .arg(t::color::accent, t::color::accentHover, t::color::accentPressed)
+        " QPushButton:disabled { background: %6; color: %7; border-color: %6; }")
+        .arg(QString::fromLatin1(c.accent), QString::fromLatin1(c.accentHover), QString::fromLatin1(c.accentPressed))
         .arg(t::radius::sm)
-        .arg(t::color::surfaceMuted, t::color::textMuted);
+        .arg(QString::fromLatin1(c.textOnAccent))
+        .arg(QString::fromLatin1(c.surfaceMuted), QString::fromLatin1(c.txtMuted));
 }
 
 QString secondaryButtonStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
         "QPushButton { background: %1; color: %2; border: 1px solid %3;"
         " border-radius: %6px; padding: 7px 14px; font-weight: 600; }"
         " QPushButton:hover { background: %4; border-color: %5; color: %2; }"
         " QPushButton:pressed { background: %7; }")
-        .arg(t::color::surfaceCard, t::color::textPrimary, t::color::strokeDefault,
-             t::color::surfaceSubtle, t::color::strokeHover)
+        .arg(QString::fromLatin1(c.surfaceCard), QString::fromLatin1(c.txtPrimary), QString::fromLatin1(c.strokeDefault),
+             QString::fromLatin1(c.surfaceSubtle), QString::fromLatin1(c.strokeHover))
         .arg(t::radius::sm)
-        .arg(t::color::surfaceMuted);
+        .arg(QString::fromLatin1(c.surfaceMuted));
 }
 
 QString ghostButtonStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
         "QPushButton { background: transparent; color: %1; border: none;"
         " border-radius: %3px; padding: 6px 12px; font-weight: 600; }"
         " QPushButton:hover { background: %2; color: %4; }"
         " QPushButton:pressed { background: %5; }")
-        .arg(t::color::textSecondary, t::color::surfaceSubtle)
+        .arg(QString::fromLatin1(c.txtSecondary), QString::fromLatin1(c.surfaceSubtle))
         .arg(t::radius::sm)
-        .arg(t::color::textPrimary, t::color::surfaceMuted);
+        .arg(QString::fromLatin1(c.txtPrimary), QString::fromLatin1(c.surfaceMuted));
 }
 
 QString destructiveButtonStyle()
 {
+    const auto c = getColorTokens();
+    const char* danger = ThemeManager::instance().mode() == ThemeManager::Mode::Dark
+        ? nccs::tokens::darkColor::danger : nccs::tokens::color::danger;
+    const char* dangerHover = ThemeManager::instance().mode() == ThemeManager::Mode::Dark
+        ? "#e5614f" : "#DC2626";
     return QStringLiteral(
-        "QPushButton { background: %1; color: #FFFFFF; border: 1px solid %1;"
-        " border-radius: %3px; padding: 7px 16px; font-weight: 700; }"
-        " QPushButton:hover { background: %2; border-color: %2; }")
-        .arg(t::color::danger, "#DC2626")
-        .arg(t::radius::sm);
+        "QPushButton { background: %1; color: %3; border: 1px solid %1;"
+        " border-radius: %2px; padding: 7px 16px; font-weight: 700; }"
+        " QPushButton:hover { background: %4; border-color: %4; }")
+        .arg(QString::fromLatin1(danger), QString::number(t::radius::sm),
+             QString::fromLatin1(c.textOnAccent), QString::fromLatin1(dangerHover));
 }
 
 QString inputStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
         "QLineEdit, QComboBox { background: %1; color: %2; border: 1px solid %3;"
         " border-radius: %6px; padding: 7px 11px; }"
         " QLineEdit:hover, QComboBox:hover { border-color: %4; }"
         " QLineEdit:focus, QComboBox:focus { border: 1px solid %5; }")
-        .arg(t::color::surfaceCard, t::color::textPrimary, t::color::strokeDefault,
-             t::color::strokeHover, t::color::accent)
+        .arg(QString::fromLatin1(c.surfaceCard), QString::fromLatin1(c.txtPrimary), QString::fromLatin1(c.strokeDefault),
+             QString::fromLatin1(c.strokeHover), QString::fromLatin1(c.accent))
         .arg(t::radius::sm);
 }
 
 QString tabBarStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
         "QTabWidget::pane { border: none; background: transparent; top: -1px; }"
         " QTabBar { qproperty-drawBase: 0; }"
@@ -359,11 +419,12 @@ QString tabBarStyle()
         " QTabBar::tab:hover { color: %2; }"
         " QTabBar::tab:selected { color: %3; font-weight: 700;"
         " border-bottom: 2px solid %3; }")
-        .arg(t::color::textTertiary, t::color::textPrimary, t::color::accent);
+        .arg(QString::fromLatin1(c.txtTertiary), QString::fromLatin1(c.txtPrimary), QString::fromLatin1(c.accent));
 }
 
 QString tableStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
         "QTableWidget, QTableView { background-color: %1; border: 1px solid %2;"
         " border-radius: %6px; gridline-color: transparent;"
@@ -375,14 +436,15 @@ QString tableStyle()
         " QHeaderView::section { background-color: %7; border: none;"
         " border-bottom: 1px solid %2; padding: 9px 10px; font-weight: 700;"
         " color: %8; }")
-        .arg(t::color::surfaceCard, t::color::strokeDefault,
-             t::color::accentGhost, t::color::accentHover, t::color::strokeSubtle)
+        .arg(QString::fromLatin1(c.surfaceCard), QString::fromLatin1(c.strokeDefault),
+             QString::fromLatin1(c.accentGhost), QString::fromLatin1(c.accentHover), QString::fromLatin1(c.strokeSubtle))
         .arg(t::radius::md)
-        .arg(t::color::surfaceSubtle, t::color::textSecondary);
+        .arg(QString::fromLatin1(c.surfaceSubtle), QString::fromLatin1(c.txtSecondary));
 }
 
 QString treeStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
         "QTreeWidget, QTreeView { background: %1; border: 1px solid %2;"
         " border-radius: %5px; padding: 6px; color: %3;"
@@ -394,18 +456,19 @@ QString treeStyle()
         " background-color: %6; color: %7; }"
         " QTreeWidget::item:hover, QTreeView::item:hover {"
         " background-color: %9; }")
-        .arg(t::color::surfaceCard, t::color::strokeDefault,
-             t::color::textPrimary, t::font::monoFamily)
+        .arg(QString::fromLatin1(c.surfaceCard), QString::fromLatin1(c.strokeDefault),
+             QString::fromLatin1(c.txtPrimary), t::font::monoFamily)
         .arg(t::radius::md)
-        .arg(t::color::accentGhost, t::color::accentHover,
-             t::color::strokeSubtle, t::color::surfaceSubtle);
+        .arg(QString::fromLatin1(c.accentGhost), QString::fromLatin1(c.accentHover),
+             QString::fromLatin1(c.strokeSubtle), QString::fromLatin1(c.surfaceSubtle));
 }
 
 QString toolbarStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
         "background: %1; border-bottom: 1px solid %2; padding: 6px;")
-        .arg(t::color::surfaceSubtle, t::color::strokeDefault);
+        .arg(QString::fromLatin1(c.surfaceSubtle), QString::fromLatin1(c.strokeDefault));
 }
 
 QString filterBarStyle()
@@ -415,34 +478,51 @@ QString filterBarStyle()
 
 QString toggleButtonStyle()
 {
+    const auto c = getColorTokens();
+    const char* accentGhostBorder = ThemeManager::instance().mode() == ThemeManager::Mode::Dark
+        ? nccs::tokens::darkColor::accentGhostBorder : nccs::tokens::color::accentGhostBorder;
     return QStringLiteral(
         "QPushButton { border: 1px solid %1; padding: 6px 12px;"
         " border-radius: %5px; background: %2; font-weight: 600; color: %3; }"
         " QPushButton:hover { background: %4; border-color: %6; color: %7; }"
         " QPushButton:checked { background: %8; color: %9;"
         " border-color: %10; }")
-        .arg(t::color::strokeDefault, t::color::surfaceCard,
-             t::color::textSecondary, t::color::surfaceSubtle)
+        .arg(QString::fromLatin1(c.strokeDefault), QString::fromLatin1(c.surfaceCard),
+             QString::fromLatin1(c.txtSecondary), QString::fromLatin1(c.surfaceSubtle))
         .arg(t::radius::sm)
-        .arg(t::color::strokeHover, t::color::textPrimary,
-             t::color::accentGhost, t::color::accent,
-             t::color::accentGhostBorder);
+        .arg(QString::fromLatin1(c.strokeHover), QString::fromLatin1(c.txtPrimary),
+             QString::fromLatin1(c.accentGhost), QString::fromLatin1(c.accent),
+             QString::fromLatin1(accentGhostBorder));
 }
 
 QString statusPillStyle(const QString& tone)
 {
-    const char* bg = t::color::accentGhost;
-    const char* fg = t::color::accentHover;
-    const char* border = t::color::accentGhostBorder;
+    const auto c = getColorTokens();
+    const bool dark = ThemeManager::instance().mode() == ThemeManager::Mode::Dark;
+
+    QString bg, fg, border;
     if (tone == "success") {
-        bg = t::color::successGhost; fg = t::color::success; border = t::color::success;
+        bg = dark ? "#1a3a33" : "#ECFDF5";
+        fg = dark ? "#4ec9b0" : "#065F46";
+        border = dark ? "#4ec9b0" : "#86EFAC";
     } else if (tone == "warning") {
-        bg = t::color::warningGhost; fg = t::color::warning; border = t::color::warning;
+        bg = dark ? "#3a3a1f" : "#FFFBEB";
+        fg = dark ? "#dcdcaa" : "#F59E0B";
+        border = dark ? "#dcdcaa" : "#FCD34D";
     } else if (tone == "danger") {
-        bg = t::color::dangerGhost; fg = t::color::danger; border = t::color::danger;
+        bg = dark ? "#3a1f1f" : "#FEF2F2";
+        fg = dark ? "#f48771" : "#991B1B";
+        border = dark ? "#f48771" : "#FCA5A5";
     } else if (tone == "muted") {
-        bg = t::color::neutralGhost; fg = t::color::textSecondary; border = t::color::strokeDefault;
+        bg = dark ? "#3e3e42" : "#F3F4F6";
+        fg = QString::fromLatin1(c.txtSecondary);
+        border = QString::fromLatin1(c.strokeDefault);
+    } else {
+        bg = QString::fromLatin1(c.accentGhost);
+        fg = QString::fromLatin1(c.accentHover);
+        border = QString::fromLatin1(c.accentGhost);
     }
+
     return QStringLiteral(
         "background-color: %1; color: %2; border: 1px solid %3;"
         " border-radius: %4px; padding: 4px 12px; font-weight: 700;")
@@ -452,6 +532,7 @@ QString statusPillStyle(const QString& tone)
 
 QString scrollBarStyle()
 {
+    const auto c = getColorTokens();
     return QStringLiteral(
         "QScrollBar:vertical { background: transparent; width: 10px; margin: 4px 2px; }"
         " QScrollBar::handle:vertical { background: %1; border-radius: 4px; min-height: 24px; }"
@@ -461,7 +542,7 @@ QString scrollBarStyle()
         " QScrollBar::handle:horizontal:hover { background: %2; }"
         " QScrollBar::add-line, QScrollBar::sub-line { background: transparent; border: none; }"
         " QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }")
-        .arg(t::color::strokeHover, t::color::textMuted);
+        .arg(QString::fromLatin1(c.strokeHover), QString::fromLatin1(c.txtMuted));
 }
 
 // ─── Inline label helpers ────────────────────────────────────────────────────

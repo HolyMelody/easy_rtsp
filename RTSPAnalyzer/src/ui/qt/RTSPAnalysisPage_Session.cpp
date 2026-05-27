@@ -2,6 +2,7 @@
 
 #include <QUrl>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QFile>
 #include <QFileDialog>
 #include <QJsonDocument>
@@ -25,6 +26,7 @@
 #include <functional>
 #include <memory>
 
+#include "ui/qt/LocalAiChatServer.h"
 #include "analysis/ScoresUpdater.h"
 #include "infrastructure/EnvironmentChecker.h"
 #include "infrastructure/settings/AiProviderSettingsStore.h"
@@ -44,6 +46,124 @@
 namespace nccs {
 
 namespace {
+
+QString renderMarkdownFragment(const QString& text)
+{
+    QString html;
+    const QStringList lines = text.split('\n');
+    bool inList = false;
+    bool inCode = false;
+    bool inTable = false;
+    auto closeList = [&]() {
+        if (inList) {
+            html += "</ul>";
+            inList = false;
+        }
+    };
+    auto closeTable = [&]() {
+        if (inTable) {
+            html += "</tbody></table>";
+            inTable = false;
+        }
+    };
+    for (const QString& rawLine : lines) {
+        const QString line = rawLine.trimmed();
+        if (line.startsWith("```")) {
+            closeList();
+            closeTable();
+            if (inCode) {
+                html += "</code></pre>";
+                inCode = false;
+            } else {
+                html += "<pre style='background:#0f172a;color:#e2e8f0;padding:12px;border-radius:12px;overflow:auto;'><code>";
+                inCode = true;
+            }
+            continue;
+        }
+        if (inCode) {
+            html += rawLine.toHtmlEscaped() + "\n";
+            continue;
+        }
+        if (line.isEmpty()) {
+            closeList();
+            closeTable();
+            html += "<br>";
+            continue;
+        }
+        if (line.startsWith("|") && line.endsWith("|") && line.count('|') >= 2) {
+            const QStringList cells = line.mid(1, line.size() - 2).split('|');
+            const bool isSeparator = std::all_of(cells.begin(), cells.end(), [](const QString& cell) {
+                const QString trimmed = cell.trimmed();
+                return !trimmed.isEmpty() && trimmed.count('-') >= qMax(1, trimmed.size() / 2);
+            });
+            if (isSeparator) {
+                continue;
+            }
+            closeList();
+            if (!inTable) {
+                html += "<table style='width:100%;border-collapse:collapse;margin:8px 0;'><tbody>";
+                inTable = true;
+            }
+            html += "<tr>";
+            for (const QString& cell : cells) {
+                html += "<td style='border:1px solid #CBD5E1;padding:6px 8px;vertical-align:top;'>";
+                html += cell.trimmed().toHtmlEscaped();
+                html += "</td>";
+            }
+            html += "</tr>";
+            continue;
+        }
+        closeTable();
+        if (line.startsWith("### ")) {
+            closeList();
+            html += "<h3 style='margin:8px 0 4px 0;font-size:15px;'>" + line.mid(4).toHtmlEscaped() + "</h3>";
+            continue;
+        }
+        if (line.startsWith("## ")) {
+            closeList();
+            html += "<h2 style='margin:10px 0 6px 0;font-size:16px;'>" + line.mid(3).toHtmlEscaped() + "</h2>";
+            continue;
+        }
+        if (line.startsWith("# ")) {
+            closeList();
+            html += "<h1 style='margin:10px 0 6px 0;font-size:18px;'>" + line.mid(2).toHtmlEscaped() + "</h1>";
+            continue;
+        }
+        if (line == "---" || line == "***") {
+            closeList();
+            html += "<hr style='border:none;border-top:1px solid #E2E8F0;margin:10px 0;'>";
+            continue;
+        }
+        if (line.startsWith("- ") || line.startsWith("* ")) {
+            if (!inList) {
+                html += "<ul style='margin:4px 0 4px 20px;'>";
+                inList = true;
+            }
+            html += "<li>" + line.mid(2).toHtmlEscaped() + "</li>";
+            continue;
+        }
+        {
+            static const QRegularExpression orderedListRx(R"(^\d+\.\s+)");
+            const auto match = orderedListRx.match(rawLine);
+            if (match.hasMatch()) {
+                if (!inList) {
+                    html += "<ol style='margin:4px 0 4px 20px;'>";
+                    inList = true;
+                }
+                html += "<li>" + rawLine.mid(match.capturedLength()).toHtmlEscaped() + "</li>";
+                continue;
+            }
+        }
+        closeList();
+        html += "<p style='margin:6px 0;line-height:1.6;'>" + rawLine.toHtmlEscaped() + "</p>";
+    }
+    if (inCode) {
+        html += "</code></pre>";
+    }
+    closeList();
+    closeTable();
+    return html;
+}
 
 QString naluTypeLabel(const NALUInfo& info)
 {
@@ -413,10 +533,63 @@ QString diagnosisCardHtml(const QVariantMap& metadata)
     return html;
 }
 
+// Inline markdown transforms on already-HTML-escaped text.
+static QString exportInlineMd(const QString& s)
+{
+    QString r = s;
+    r.replace(QRegularExpression(QStringLiteral("`([^`]+)`")),
+              QStringLiteral("<code style='background:#F1F5F9;border-radius:3px;padding:1px 4px;font-family:Consolas,monospace;'>\\1</code>"));
+    r.replace(QRegularExpression(QStringLiteral("\\*\\*(.+?)\\*\\*")),
+              QStringLiteral("<b>\\1</b>"));
+    r.replace(QRegularExpression(QStringLiteral("(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)")),
+              QStringLiteral("<i>\\1</i>"));
+    r.replace(QRegularExpression(QStringLiteral("~~(.+?)~~")),
+              QStringLiteral("<s>\\1</s>"));
+    return r;
+}
+
+// Convert markdown subset to HTML for chat export.
+static QString exportMarkdownToHtml(const QString& markdown)
+{
+    QStringList lines = markdown.split('\n');
+    QString html;
+    bool inCodeBlock = false;
+
+    for (const QString& rawLine : lines) {
+        QString line = rawLine;
+        if (line.trimmed().startsWith(QStringLiteral("```"))) {
+            if (inCodeBlock) { html += QStringLiteral("</pre>"); inCodeBlock = false; }
+            else { html += QStringLiteral("<pre style='background:#F1F5F9;border-radius:6px;padding:10px;font-family:Consolas,monospace;font-size:12px;'>"); inCodeBlock = true; }
+            continue;
+        }
+        if (inCodeBlock) { html += line.toHtmlEscaped() + QStringLiteral("\n"); continue; }
+        if (line.trimmed().isEmpty()) { html += QStringLiteral("<br>"); continue; }
+        if (line.trimmed() == QStringLiteral("---")) { html += QStringLiteral("<hr style='border:none;border-top:1px solid #E2E8F0;margin:8px 0;'>"); continue; }
+
+        QString escaped = line.toHtmlEscaped();
+        if (line.trimmed().startsWith(QStringLiteral("- ")) || line.trimmed().startsWith(QStringLiteral("* "))) {
+            html += QStringLiteral("&bull; ") + exportInlineMd(escaped.trimmed().mid(2)) + QStringLiteral("<br>");
+        } else if (line.trimmed().startsWith(QStringLiteral("### "))) {
+            html += QStringLiteral("<b>") + exportInlineMd(escaped.trimmed().mid(4)) + QStringLiteral("</b><br>");
+        } else if (line.trimmed().startsWith(QStringLiteral("## "))) {
+            html += QStringLiteral("<b style='font-size:14px;'>") + exportInlineMd(escaped.trimmed().mid(3)) + QStringLiteral("</b><br>");
+        } else if (line.trimmed().startsWith(QStringLiteral("# "))) {
+            html += QStringLiteral("<b style='font-size:15px;'>") + exportInlineMd(escaped.trimmed().mid(2)) + QStringLiteral("</b><br>");
+        } else {
+            html += exportInlineMd(escaped) + QStringLiteral("<br>");
+        }
+    }
+    if (inCodeBlock) html += QStringLiteral("</pre>");
+    return html;
+}
+
 QString chatBubbleHtml(const QVariantMap& message)
 {
     const QString role = message.value("role").toString();
-    const QString content = message.value("content").toString().toHtmlEscaped().replace("\n", "<br>");
+    const QString rawContent = message.value("content").toString();
+    const QString content = (role == "assistant")
+        ? exportMarkdownToHtml(rawContent)
+        : rawContent.toHtmlEscaped().replace("\n", "<br>");
     const QString metadataHtml = diagnosisCardHtml(message.value("metadata").toMap());
     const QString timestamp = message.value("timestamp").toString().toHtmlEscaped();
     const QString align = role == "user" ? "right" : "left";
@@ -1528,9 +1701,9 @@ void RTSPAnalysisPage::onAiRunAnalysis()
     baseUrl.setQuery(QString());
     baseUrl.setFragment(QString());
 
-    const QJsonDocument contextDoc(buildAiContextSnapshot(false));
+    const QJsonDocument contextDoc(cachedAiContextSnapshot(false));
     if (m_aiContextPreview) {
-        m_aiContextPreview->setPlainText(buildAiContextPreviewText(contextDoc.object()));
+        m_aiContextPreview->setPlainText(cachedAiContextPreviewText());
         m_aiState.contextDirty = false;
     }
 
@@ -1823,7 +1996,11 @@ QString RTSPAnalysisPage::buildAiAnalysisUserContent(const QString& question,
         scopedQuestion += recentHistory.left(2200);
         scopedQuestion += "\n\nUser language preference: reply in the same language as the latest user message.";
     }
-    return AiAnalysisOrchestrator::buildUserContent(scopedQuestion, contextDoc, toolCatalog, priorToolNotes);
+    if (!contextDoc.isEmpty()) {
+        return AiAnalysisOrchestrator::buildUserContent(scopedQuestion, contextDoc, toolCatalog, priorToolNotes);
+    }
+    const QJsonDocument cachedContext(cachedAiContextSnapshot(false));
+    return AiAnalysisOrchestrator::buildUserContent(scopedQuestion, cachedContext, toolCatalog, priorToolNotes);
 }
 
 QJsonObject RTSPAnalysisPage::buildAiAnalysisMessageBody(const QString& model,
@@ -1930,6 +2107,66 @@ AiEvidenceProvider::SessionSnapshot RTSPAnalysisPage::buildAiEvidenceSnapshot() 
     return snapshot;
 }
 
+void RTSPAnalysisPage::invalidateAiContextCache()
+{
+    m_cachedAiContextValid = false;
+    m_cachedAiContextPreviewText.clear();
+    m_cachedAiContextGeneratedAtMs = 0;
+}
+
+QJsonObject RTSPAnalysisPage::cachedAiContextSnapshot(bool includeSensitive) const
+{
+    if (!includeSensitive && m_cachedAiContextValid) {
+        return m_cachedAiContextSnapshot;
+    }
+    AiEvidenceProvider provider(buildAiEvidenceSnapshot());
+    QJsonObject context = provider.buildContextSnapshot(includeSensitive);
+    if (!includeSensitive) {
+        m_cachedAiContextSnapshot = context;
+        m_cachedAiContextValid = true;
+        m_cachedAiContextGeneratedAtMs = QDateTime::currentMSecsSinceEpoch();
+    }
+    return context;
+}
+
+QString RTSPAnalysisPage::cachedAiContextPreviewText() const
+{
+    if (!m_cachedAiContextPreviewText.isEmpty() && m_cachedAiContextValid) {
+        return m_cachedAiContextPreviewText;
+    }
+    const QJsonObject context = cachedAiContextSnapshot(false);
+    m_cachedAiContextPreviewText = buildAiContextPreviewText(context);
+    return m_cachedAiContextPreviewText;
+}
+
+void RTSPAnalysisPage::ensureLocalAiChatServerStarted()
+{
+    if (!m_localAiChatServer) {
+        m_localAiChatServer = new LocalAiChatServer(this, this);
+    }
+    if (!m_localAiChatServer->isRunning() && !m_localAiChatServer->start(18080)) {
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText("Failed to start local AI chat server");
+        }
+        return;
+    }
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText(QString("Local AI chat server listening on %1").arg(m_localAiChatServer->baseUrl().toString()));
+    }
+}
+
+QUrl RTSPAnalysisPage::localAiChatServerUrl() const
+{
+    if (m_localAiChatServer && m_localAiChatServer->isRunning()) {
+        return m_localAiChatServer->baseUrl();
+    }
+    QUrl url;
+    url.setScheme("http");
+    url.setHost("127.0.0.1");
+    url.setPort(18080);
+    return url;
+}
+
 QJsonObject RTSPAnalysisPage::buildAiToolCatalog(bool includeSensitive) const
 {
     return AiAnalysisOrchestrator::buildToolCatalog(includeSensitive);
@@ -1945,8 +2182,7 @@ QJsonObject RTSPAnalysisPage::executeLocalAiToolCall(const QString& toolName,
 }
 QJsonObject RTSPAnalysisPage::buildAiContextSnapshot(bool includeSensitive) const
 {
-    AiEvidenceProvider provider(buildAiEvidenceSnapshot());
-    return provider.buildContextSnapshot(includeSensitive);
+    return cachedAiContextSnapshot(includeSensitive);
 }
 QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) const
 {
@@ -2119,6 +2355,7 @@ QString RTSPAnalysisPage::buildAiContextPreviewText(const QJsonObject& context) 
 void RTSPAnalysisPage::markAiContextDirty()
 {
     m_aiState.contextDirty = true;
+    invalidateAiContextCache();
     if (m_uiRefreshTimer && !m_uiRefreshTimer->isActive()) {
         m_uiRefreshTimer->start(100);
     }
@@ -2212,8 +2449,7 @@ void RTSPAnalysisPage::refreshAiContextPreview(bool force)
             }
         }
     }
-    const QJsonObject context = buildAiContextSnapshot(false);
-    const QString previewText = buildAiContextPreviewText(context);
+    const QString previewText = cachedAiContextPreviewText();
     if (m_aiContextPreview->toPlainText() != previewText) {
         m_aiContextPreview->setPlainText(previewText);
     }
@@ -2233,9 +2469,9 @@ void RTSPAnalysisPage::refreshAiContextPreviewForActiveTab(bool force)
 
 void RTSPAnalysisPage::onAiCopyContext()
 {
-    const QJsonDocument doc(buildAiContextSnapshot(false));
+    const QJsonDocument doc(cachedAiContextSnapshot(false));
     if (m_aiContextPreview) {
-        const QString previewText = buildAiContextPreviewText(doc.object());
+        const QString previewText = cachedAiContextPreviewText();
         if (m_aiContextPreview->toPlainText() != previewText) {
             m_aiContextPreview->setPlainText(previewText);
         }
@@ -2265,9 +2501,11 @@ void RTSPAnalysisPage::onAiExportChatHistory()
 
     QTextStream out(&file);
     if (filePath.endsWith(".html", Qt::CaseInsensitive)) {
-        out << "<html><body style='font-family:Segoe UI,Arial,sans-serif;'>\n";
+        out << "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+               "<style>body{font-family:Segoe UI,Arial,sans-serif;line-height:1.6;background:#f8fafc;color:#0f172a;padding:18px;}"
+               ".bubble{max-width:960px;margin:10px auto;padding:0 4px;}</style></head><body>\n";
         for (const QVariant& value : m_aiState.chatMessages) {
-            out << chatBubbleHtml(value.toMap()) << "\n";
+            out << "<div class='bubble'>" << chatBubbleHtml(value.toMap()) << "</div>\n";
         }
         out << "</body></html>\n";
     } else {
@@ -2305,6 +2543,22 @@ void RTSPAnalysisPage::onAiNewChat()
 void RTSPAnalysisPage::onAiToggleImmersiveChat()
 {
     applyAiChatImmersiveMode(!m_aiState.chatImmersive);
+}
+
+void RTSPAnalysisPage::onAiOpenWebChat()
+{
+    ensureLocalAiChatServerStarted();
+    const QUrl url = localAiChatServerUrl();
+    if (!url.isValid() || url.host().isEmpty()) {
+        if (m_aiStatusLabel) {
+            m_aiStatusLabel->setText("Local AI chat server is unavailable");
+        }
+        return;
+    }
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText(QString("Opening web chat at %1").arg(url.toString()));
+    }
+    QDesktopServices::openUrl(url);
 }
 
 void RTSPAnalysisPage::applyAiChatImmersiveMode(bool enabled)

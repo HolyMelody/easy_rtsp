@@ -1,15 +1,20 @@
 #pragma once
 
 #include <QWidget>
+#include <QByteArray>
 #include <QFrame>
 #include <QTableWidget>
 #include <QLabel>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QScrollArea>
 
 #include "analysis/AudioVideoSyncModels.h"
 
 namespace nccs {
+
+class AudioVideoSyncChartWidget;
+class AudioWaveformWidget;
 
 /**
  * @brief AudioAnalysisWidget - Display audio stream sync analysis and metrics
@@ -45,6 +50,14 @@ public:
      * @param samples History of sync measurements
      */
     void updateHistoricalSamples(const QVector<AudioVideoSyncSample>& samples);
+
+    /**
+     * @brief Update waveform visualization with real PCM audio data
+     * @param pcm Latest PCM audio window (16-bit signed interleaved samples)
+     * @param sampleRate Sample rate in Hz
+     * @param channels Channel count
+     */
+    void setAudioPcmData(const QByteArray& pcm, int sampleRate, int channels);
 
     /**
      * @brief Clear all displayed data
@@ -97,6 +110,26 @@ private:
      */
     QString statusText(SyncStatus status) const;
 
+    /**
+     * @brief Refresh the sync chart and summary copy
+     */
+    void updateSyncVisualization();
+
+    /**
+     * @brief Refresh the waveform summary copy
+     */
+    void updateWaveformVisualizationSummary();
+
+    // ===== Visualization area =====
+    QScrollArea* m_scrollArea = nullptr;
+    QWidget* m_contentWidget = nullptr;
+    QFrame* m_syncChartContainer = nullptr;
+    AudioVideoSyncChartWidget* m_syncChartWidget = nullptr;
+    QLabel* m_syncVisualizationSummaryLabel = nullptr;
+    QFrame* m_waveformContainer = nullptr;
+    AudioWaveformWidget* m_waveformWidget = nullptr;
+    QLabel* m_waveformSummaryLabel = nullptr;
+
     // ===== Component storage =====
     // Left panel: Audio stream info
     QFrame* m_streamInfoContainer = nullptr;
@@ -116,7 +149,7 @@ private:
     QLabel* m_suggestedActionsLabel = nullptr;
 
     // Main layout
-    QHBoxLayout* m_mainLayout = nullptr;
+    QVBoxLayout* m_mainLayout = nullptr;
 
     // ===== Data storage =====
     AudioStreamInfo m_currentStreamInfo;

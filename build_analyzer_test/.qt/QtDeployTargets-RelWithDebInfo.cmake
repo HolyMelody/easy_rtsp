@@ -1,2 +1,0 @@
-set(__QT_DEPLOY_TARGET_audio_video_sync_lib_FILE D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/build_analyzer_test/RelWithDebInfo/audio_video_sync_lib.lib)
-set(__QT_DEPLOY_TARGET_audio_video_sync_lib_TYPE STATIC_LIBRARY)

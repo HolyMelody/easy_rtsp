@@ -19,9 +19,13 @@ bool RTSPAnalysisPage::eventFilter(QObject* watched, QEvent* event)
     if (m_aiChatListView && m_aiChatDelegate
         && watched == m_aiChatListView->viewport()
         && event->type() == QEvent::Resize) {
-        m_aiChatDelegate->invalidateCache();
-        // Notify the view that sizeHints are stale.
-        m_aiChatListView->doItemsLayout();
+        const int width = m_aiChatListView->viewport()->width();
+        const int cachedWidth = m_aiChatListView->property("aiViewportWidth").toInt();
+        if (width != cachedWidth) {
+            m_aiChatListView->setProperty("aiViewportWidth", width);
+            m_aiChatDelegate->invalidateCache();
+            m_aiChatListView->doItemsLayout();
+        }
     }
     if (event->type() == QEvent::KeyPress) {
         QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);

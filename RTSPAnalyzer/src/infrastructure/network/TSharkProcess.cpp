@@ -27,7 +27,17 @@ TSharkProcess::TSharkProcess(QObject* parent)
             QMutexLocker locker(&m_pendingMutex);
             m_pendingPackets.append(pkt);
             int maxPending = qApp->property("expert.batch.max_pending_packets").toInt();
-            if (maxPending <= 0) maxPending = 20000;
+            if (maxPending <= 0) maxPending = 5000;  // MEMORY FIX: Reduced from 20000
+
+            // Monitor queue backlog
+            static int lastLogSize = 0;
+            if (m_pendingPackets.size() > maxPending * 0.8 && m_pendingPackets.size() != lastLogSize) {
+                lastLogSize = m_pendingPackets.size();
+                qWarning() << "[TShark] Packet backlog:" << m_pendingPackets.size()
+                           << "packets pending (consuming CPU/memory). Increase batch.interval_ms.";
+            }
+
+            // Evict oldest packets when queue is full (instead of silently dropping)
             while (m_pendingPackets.size() > maxPending) {
                 m_pendingPackets.removeFirst();
                 ++m_dropCount;
@@ -86,11 +96,13 @@ void TSharkProcess::flushPending()
     if (!batch.isEmpty()) {
         emit packetsReceivedBatch(batch);
     }
-    // Periodic performance logging (sampled)
+
+    // MEMORY FIX: Improved performance and memory monitoring
     static int logCounter = 0;
     if (++logCounter % 10 == 0) {
-        qDebug() << "[PERF][P1] flush batchSize=" << batch.size()
-                 << "drop=" << m_dropCount;
+        qInfo() << "[PERF][P1] batch=" << batch.size()
+                << "packets, dropped=" << m_dropCount
+                << "total, queue_size=" << m_pendingPackets.size();
     }
 }
 
@@ -446,7 +458,8 @@ TSharkPacket TSharkProcess::parseSingleJsonObj(const QJsonObject& obj)
         }
     }
     
-    pkt.rawDetails = layers;
+    // DO NOT store rawDetails - causes massive memory leak in long-running captures
+    // Each packet's complete JSON would accumulate indefinitely
     return pkt;
 }
 
@@ -477,7 +490,7 @@ QVector<TSharkPacket> TSharkProcess::parseJsonArray(const QByteArray& data)
         pkt.source = getFirst(layers.value("ip.src"));
         pkt.destination = getFirst(layers.value("ip.dst"));
         pkt.info = getFirst(layers.value("_ws.col.Info"));
-        pkt.rawDetails = layers;
+        // DO NOT store rawDetails - causes massive memory leak
         result.append(pkt);
     }
 

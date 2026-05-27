@@ -12,6 +12,7 @@
 - `AnalysisSessionStore` is the session data boundary for packet windows, protocol distribution, GOP summary, NALU summary, RTP stream inventory, and event summaries. UI tabs should query this store or a narrow adapter instead of scanning `RTSPAnalysisPage` widget state.
 - GOP summary aggregation has a single owner: `AnalysisSessionStore`. Page code may retain temporary NALU lists for legacy scoring/export paths, but must not maintain a second GOP summary cache or rebuild GOP summary items before rendering.
 - QoS samples, NALU/GOP history, and anomaly snapshots are store-owned SSOT data. `RTSPAnalysisPage` should write these streams into `AnalysisSessionStore` and route assessment/export/AI evidence reads back through the store.
+- When page code merges repeated SDP updates into session state, normalize `SDPInfo.mediaStreams` to a unique set before the result flows into audio derivation, evidence snapshots, or downstream stream-health cards. Duplicate media entries must be collapsed at the merge boundary, not in each renderer.
 - Forensic Timeline is a UI-only consumer of `AnalysisSessionStore::diagnosticEvents()`. It renders bounded session events through the tab dirty/visible refresh boundary and does not add AI tools, probe protocol fields, or RTP inventory logic.
 - Audio Analysis now has one primary visualization contract and one auxiliary visualization contract: `AudioVideoSyncChartWidget` is the main A/V alignment view driven by `AudioVideoSyncAnalyzer::getCurrentMetrics()` plus `getHistoricalSamples()`, while `AudioWaveformWidget` is a helper view driven by real post-resampler `S16` PCM and only shows the latest 1 second window.
 
@@ -118,6 +119,7 @@ Forward path:
 - SDP facts: media type, codec, payload type, clock rate, control URL, fmtp fields, warnings.
 - Audio sync facts: SDP-derived audio codec/sample-rate/channel/bitrate metadata, current A/V delay/status/issues, and bounded sync history samples from `AudioVideoSyncAnalyzer`.
 - Audio sync ingestion must stay decoupled from the video preview byte path: analyzer updates should use lightweight audio timestamp/size/sample-rate events instead of routing compressed audio payload through `VideoRenderWidget::frameReceived`.
+- Audio stream info shown in the Audio Analysis tab should refresh from the live player/runtime stats boundary, not remain frozen at the initial SDP snapshot. Runtime fields such as packet totals, drop counts, sink writes, and backpressure events are part of the display contract when they exist.
 - Live bitstream facts: SPS/PPS/VPS fingerprint, change type, parsed resolution, profile, level, SDP match.
 - Live fingerprint UI may show an SDP reference fingerprint when no in-stream SPS/PPS/VPS has been captured yet; keep that label distinct from the live in-stream fingerprint.
 - Packet and transport facts: loss, disorder, sequence gaps, jitter, RTT, bitrate trend.
@@ -165,6 +167,9 @@ Forward path:
 - RTP Inventory should depend on `AnalysisSessionStore::rtpStreamSummary()` and should not scan `ExpertTableModel`, Deep Diagnosis table state, or GOP widgets.
 - AI evidence snapshots should prefer store-backed `qosSamples()`, `naluHistory()`, `protocolDistribution()`, `anomalySnapshots()`, and `diagnosticEvents()` instead of page widget/cache fields.
 - Assessment and export paths should also read store-backed QoS/NALU/anomaly data; do not reintroduce page-local mirrors for convenience.
+- Audio health participates in assessment as a fourth dimension when a real audio track is present. The score should reflect stream integrity, sync alignment, and continuity instead of being displayed only as a supporting panel metric.
+- Local browser chat must be treated as an alternate transport for the same evidence contract, not a second AI schema. It should consume the same compact context snapshot, the same tool catalog, and the same bounded tool outputs as the Qt AI tab.
+- Browser-facing markdown rendering should be complete enough to preserve tables, headings, code blocks, lists, and inline emphasis so AI answers remain legible outside the native Qt transcript.
 - For GOP diagnosis, present the GOP as a selectable unit with a clear OK/WARN/FAIL verdict, and keep the legacy frame strip as a reversible fallback view.
 - For GOP band view labels, use a sequential GOP index for the visual title and keep the representative frame number as secondary metadata.
 - Keep `video_frame_no` as the monotonic frame identity for packet/health lookup and use a separate `gop_index` for GOP band grouping; do not reuse one field for both purposes.

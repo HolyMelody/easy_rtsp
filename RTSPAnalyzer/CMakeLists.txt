@@ -10,12 +10,27 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-# Set Qt path for MSVC 2022
-set(CMAKE_PREFIX_PATH "E:/QT/6.11.0/msvc2022_64")
+# Set Qt path - supports both environment variable and hardcoded default
+# Priority: QT_PATH env var > CMAKE_PREFIX_PATH env var > hardcoded default
+if(DEFINED ENV{QT_PATH})
+    set(CMAKE_PREFIX_PATH "$ENV{QT_PATH}")
+    message(STATUS "Qt path from QT_PATH env var: $ENV{QT_PATH}")
+elseif(DEFINED ENV{CMAKE_PREFIX_PATH})
+    # Already set via environment
+    message(STATUS "Qt path from CMAKE_PREFIX_PATH env var: $ENV{CMAKE_PREFIX_PATH}")
+elseif(EXISTS "E:/QT/6.11.0/msvc2022_64")
+    set(CMAKE_PREFIX_PATH "E:/QT/6.11.0/msvc2022_64")
+    message(STATUS "Qt path from default location: E:/QT/6.11.0/msvc2022_64")
+elseif(EXISTS "E:/Qt/6.11.0/msvc2022_64")
+    set(CMAKE_PREFIX_PATH "E:/Qt/6.11.0/msvc2022_64")
+    message(STATUS "Qt path from alternate location: E:/Qt/6.11.0/msvc2022_64")
+else()
+    message(FATAL_ERROR "Qt 6.11.0 not found. Please set QT_PATH environment variable or install Qt to E:/QT/6.11.0/msvc2022_64")
+endif()
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-find_package(Qt6 6.11.0 REQUIRED COMPONENTS Widgets Concurrent Network PrintSupport WebEngineWidgets)
+find_package(Qt6 6.11.0 REQUIRED COMPONENTS Widgets Concurrent Network PrintSupport WebEngineWidgets Multimedia)
 
 # Core library sources
 set(RTSP_ANALYZER_CORE_SOURCES
@@ -94,6 +109,7 @@ set(RTSP_ANALYZER_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AiChatDelegate.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AiAnalysisPalette.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/AiToolCardWidget.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/LocalAiChatServer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/ThemeManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/PacketDetailPresenter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/qt/UiTheme.cpp
@@ -175,6 +191,7 @@ target_link_libraries(rtsp_analyzer_core PRIVATE
 
 # Link Qt6::Widgets to core library
 target_link_libraries(rtsp_analyzer_core PRIVATE Qt6::Widgets Qt6::Network Qt6::PrintSupport)
+target_link_libraries(rtsp_analyzer_core PRIVATE Qt6::Multimedia)
 
 # Add WebEngine support if available
 if(Qt6WebEngineWidgets_FOUND)
@@ -198,6 +215,7 @@ target_link_libraries(RTSPAnalyzer PRIVATE
     Qt6::Core
     Qt6::Network
     Qt6::PrintSupport
+    Qt6::Multimedia
     rtsp_analyzer_core
 )
 

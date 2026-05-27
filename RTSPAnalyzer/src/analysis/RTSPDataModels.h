@@ -209,6 +209,23 @@ struct CodecScore {
     bool hasSdpParameters = false;
 };
 
+// Audio stream health score
+struct AudioScore {
+    double streamIntegrity = 0.0;      // Packet/runtime continuity (0-100)
+    double syncAlignment = 0.0;        // A/V sync quality (0-100)
+    double continuity = 0.0;           // Silence/backpressure continuity (0-100)
+    double overallScore = 0.0;         // Overall audio health (0-100)
+
+    double packetLossRate = 0.0;       // Loss rate (%)
+    double jitterMs = 0.0;             // Audio jitter (ms)
+    qint64 delayMs = 0;                // Current A/V delay (ms)
+    quint64 decodedFrames = 0;         // Frames observed at audio callback boundary
+    quint64 droppedBytes = 0;          // Bytes dropped by the audio sink backlog
+    quint64 backpressureEvents = 0;    // Sink/backlog backpressure events
+    bool hasAudioTrack = false;
+    bool hasRuntimeMetrics = false;
+};
+
 // GOP Stability Metrics (Phase 2)
 struct GOPMetrics {
     int gopFrameCount = 0;       // Total frames in the last completed GOP

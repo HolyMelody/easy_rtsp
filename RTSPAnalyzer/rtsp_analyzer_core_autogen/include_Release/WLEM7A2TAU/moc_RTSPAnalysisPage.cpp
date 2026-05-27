@@ -95,6 +95,8 @@ template <> constexpr inline auto nccs::RTSPAnalysisPage::qt_create_metaobjectda
         "status",
         "onErrorOccurred",
         "error",
+        "onAudioVideoSyncUpdated",
+        "nccs::AudioVideoSyncMetrics",
         "onNaluBatchTimeout",
         "checkNaluAutoScrollState",
         "updateGopBar",
@@ -223,55 +225,59 @@ template <> constexpr inline auto nccs::RTSPAnalysisPage::qt_create_metaobjectda
         QtMocHelpers::SlotData<void(const QString &)>(54, 2, QMC::AccessPrivate, QMetaType::Void, {{
             { QMetaType::QString, 55 },
         }}),
+        // Slot 'onAudioVideoSyncUpdated'
+        QtMocHelpers::SlotData<void(const nccs::AudioVideoSyncMetrics &)>(56, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { 0x80000000 | 57, 47 },
+        }}),
         // Slot 'onNaluBatchTimeout'
-        QtMocHelpers::SlotData<void()>(56, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'checkNaluAutoScrollState'
-        QtMocHelpers::SlotData<void()>(57, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'updateGopBar'
         QtMocHelpers::SlotData<void()>(58, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'checkNaluAutoScrollState'
+        QtMocHelpers::SlotData<void()>(59, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'updateGopBar'
+        QtMocHelpers::SlotData<void()>(60, 2, QMC::AccessPrivate, QMetaType::Void),
         // Slot 'onProbeSummaryReceived'
-        QtMocHelpers::SlotData<void(const nccs::ProbeSummary &)>(59, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { 0x80000000 | 60, 61 },
+        QtMocHelpers::SlotData<void(const nccs::ProbeSummary &)>(61, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { 0x80000000 | 62, 63 },
         }}),
         // Slot 'onProbeConnectionChanged'
-        QtMocHelpers::SlotData<void(bool)>(62, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { QMetaType::Bool, 63 },
+        QtMocHelpers::SlotData<void(bool)>(64, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::Bool, 65 },
         }}),
         // Slot 'onProbeLogMessage'
-        QtMocHelpers::SlotData<void(const QString &, const QString &)>(64, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { QMetaType::QString, 65 }, { QMetaType::QString, 34 },
+        QtMocHelpers::SlotData<void(const QString &, const QString &)>(66, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::QString, 67 }, { QMetaType::QString, 34 },
         }}),
         // Slot 'onExpertRowChanged'
-        QtMocHelpers::SlotData<void(const QModelIndex &, const QModelIndex &)>(66, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { 0x80000000 | 67, 68 }, { 0x80000000 | 67, 69 },
+        QtMocHelpers::SlotData<void(const QModelIndex &, const QModelIndex &)>(68, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { 0x80000000 | 69, 70 }, { 0x80000000 | 69, 71 },
         }}),
         // Slot 'onLogFileTailTimeout'
-        QtMocHelpers::SlotData<void()>(70, 2, QMC::AccessPrivate, QMetaType::Void),
+        QtMocHelpers::SlotData<void()>(72, 2, QMC::AccessPrivate, QMetaType::Void),
         // Slot 'updateProtocolPie'
-        QtMocHelpers::SlotData<void()>(71, 2, QMC::AccessPrivate, QMetaType::Void),
+        QtMocHelpers::SlotData<void()>(73, 2, QMC::AccessPrivate, QMetaType::Void),
         // Slot 'buildProtocolDistribution'
-        QtMocHelpers::SlotData<QMap<QString,double>(int, const QString &, const QString &, const QString &) const>(72, 2, QMC::AccessPrivate, 0x80000000 | 73, {{
-            { QMetaType::Int, 74 }, { QMetaType::QString, 75 }, { QMetaType::QString, 76 }, { QMetaType::QString, 77 },
+        QtMocHelpers::SlotData<QMap<QString,double>(int, const QString &, const QString &, const QString &) const>(74, 2, QMC::AccessPrivate, 0x80000000 | 75, {{
+            { QMetaType::Int, 76 }, { QMetaType::QString, 77 }, { QMetaType::QString, 78 }, { QMetaType::QString, 79 },
         }}),
         // Slot 'buildProtocolDistribution'
-        QtMocHelpers::SlotData<QMap<QString,double>(int, const QString &, const QString &) const>(72, 2, QMC::AccessPrivate | QMC::MethodCloned, 0x80000000 | 73, {{
-            { QMetaType::Int, 74 }, { QMetaType::QString, 75 }, { QMetaType::QString, 76 },
+        QtMocHelpers::SlotData<QMap<QString,double>(int, const QString &, const QString &) const>(74, 2, QMC::AccessPrivate | QMC::MethodCloned, 0x80000000 | 75, {{
+            { QMetaType::Int, 76 }, { QMetaType::QString, 77 }, { QMetaType::QString, 78 },
         }}),
         // Slot 'buildProtocolDistribution'
-        QtMocHelpers::SlotData<QMap<QString,double>(int, const QString &) const>(72, 2, QMC::AccessPrivate | QMC::MethodCloned, 0x80000000 | 73, {{
-            { QMetaType::Int, 74 }, { QMetaType::QString, 75 },
+        QtMocHelpers::SlotData<QMap<QString,double>(int, const QString &) const>(74, 2, QMC::AccessPrivate | QMC::MethodCloned, 0x80000000 | 75, {{
+            { QMetaType::Int, 76 }, { QMetaType::QString, 77 },
         }}),
         // Slot 'buildProtocolDistribution'
-        QtMocHelpers::SlotData<QMap<QString,double>(int) const>(72, 2, QMC::AccessPrivate | QMC::MethodCloned, 0x80000000 | 73, {{
-            { QMetaType::Int, 74 },
+        QtMocHelpers::SlotData<QMap<QString,double>(int) const>(74, 2, QMC::AccessPrivate | QMC::MethodCloned, 0x80000000 | 75, {{
+            { QMetaType::Int, 76 },
         }}),
         // Slot 'onGopSelected'
-        QtMocHelpers::SlotData<void(const nccs::GopSummaryItem &)>(78, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { 0x80000000 | 79, 80 },
+        QtMocHelpers::SlotData<void(const nccs::GopSummaryItem &)>(80, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { 0x80000000 | 81, 82 },
         }}),
         // Slot 'onGopViewModeChanged'
-        QtMocHelpers::SlotData<void(bool)>(81, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { QMetaType::Bool, 82 },
+        QtMocHelpers::SlotData<void(bool)>(83, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::Bool, 84 },
         }}),
     };
     QtMocHelpers::UintData qt_properties {
@@ -331,25 +337,26 @@ void nccs::RTSPAnalysisPage::qt_static_metacall(QObject *_o, QMetaObject::Call _
         case 32: _t->onMetadataReady((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<nccs::StreamMetadata>>(_a[2]))); break;
         case 33: _t->onConnectionStatusChanged((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
         case 34: _t->onErrorOccurred((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
-        case 35: _t->onNaluBatchTimeout(); break;
-        case 36: _t->checkNaluAutoScrollState(); break;
-        case 37: _t->updateGopBar(); break;
-        case 38: _t->onProbeSummaryReceived((*reinterpret_cast<std::add_pointer_t<nccs::ProbeSummary>>(_a[1]))); break;
-        case 39: _t->onProbeConnectionChanged((*reinterpret_cast<std::add_pointer_t<bool>>(_a[1]))); break;
-        case 40: _t->onProbeLogMessage((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2]))); break;
-        case 41: _t->onExpertRowChanged((*reinterpret_cast<std::add_pointer_t<QModelIndex>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QModelIndex>>(_a[2]))); break;
-        case 42: _t->onLogFileTailTimeout(); break;
-        case 43: _t->updateProtocolPie(); break;
-        case 44: { QMap<QString,double> _r = _t->buildProtocolDistribution((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[3])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[4])));
+        case 35: _t->onAudioVideoSyncUpdated((*reinterpret_cast<std::add_pointer_t<nccs::AudioVideoSyncMetrics>>(_a[1]))); break;
+        case 36: _t->onNaluBatchTimeout(); break;
+        case 37: _t->checkNaluAutoScrollState(); break;
+        case 38: _t->updateGopBar(); break;
+        case 39: _t->onProbeSummaryReceived((*reinterpret_cast<std::add_pointer_t<nccs::ProbeSummary>>(_a[1]))); break;
+        case 40: _t->onProbeConnectionChanged((*reinterpret_cast<std::add_pointer_t<bool>>(_a[1]))); break;
+        case 41: _t->onProbeLogMessage((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2]))); break;
+        case 42: _t->onExpertRowChanged((*reinterpret_cast<std::add_pointer_t<QModelIndex>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QModelIndex>>(_a[2]))); break;
+        case 43: _t->onLogFileTailTimeout(); break;
+        case 44: _t->updateProtocolPie(); break;
+        case 45: { QMap<QString,double> _r = _t->buildProtocolDistribution((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[3])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[4])));
             if (_a[0]) *reinterpret_cast<QMap<QString,double>*>(_a[0]) = std::move(_r); }  break;
-        case 45: { QMap<QString,double> _r = _t->buildProtocolDistribution((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[3])));
+        case 46: { QMap<QString,double> _r = _t->buildProtocolDistribution((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[3])));
             if (_a[0]) *reinterpret_cast<QMap<QString,double>*>(_a[0]) = std::move(_r); }  break;
-        case 46: { QMap<QString,double> _r = _t->buildProtocolDistribution((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2])));
+        case 47: { QMap<QString,double> _r = _t->buildProtocolDistribution((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<QString>>(_a[2])));
             if (_a[0]) *reinterpret_cast<QMap<QString,double>*>(_a[0]) = std::move(_r); }  break;
-        case 47: { QMap<QString,double> _r = _t->buildProtocolDistribution((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])));
+        case 48: { QMap<QString,double> _r = _t->buildProtocolDistribution((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])));
             if (_a[0]) *reinterpret_cast<QMap<QString,double>*>(_a[0]) = std::move(_r); }  break;
-        case 48: _t->onGopSelected((*reinterpret_cast<std::add_pointer_t<nccs::GopSummaryItem>>(_a[1]))); break;
-        case 49: _t->onGopViewModeChanged((*reinterpret_cast<std::add_pointer_t<bool>>(_a[1]))); break;
+        case 49: _t->onGopSelected((*reinterpret_cast<std::add_pointer_t<nccs::GopSummaryItem>>(_a[1]))); break;
+        case 50: _t->onGopViewModeChanged((*reinterpret_cast<std::add_pointer_t<bool>>(_a[1]))); break;
         default: ;
         }
     }
@@ -370,7 +377,14 @@ void nccs::RTSPAnalysisPage::qt_static_metacall(QObject *_o, QMetaObject::Call _
                 *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType::fromType< nccs::StreamMetadata >(); break;
             }
             break;
-        case 38:
+        case 35:
+            switch (*reinterpret_cast<int*>(_a[1])) {
+            default: *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType(); break;
+            case 0:
+                *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType::fromType< nccs::AudioVideoSyncMetrics >(); break;
+            }
+            break;
+        case 39:
             switch (*reinterpret_cast<int*>(_a[1])) {
             default: *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType(); break;
             case 0:
@@ -400,14 +414,14 @@ int nccs::RTSPAnalysisPage::qt_metacall(QMetaObject::Call _c, int _id, void **_a
     if (_id < 0)
         return _id;
     if (_c == QMetaObject::InvokeMetaMethod) {
-        if (_id < 50)
+        if (_id < 51)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 50;
+        _id -= 51;
     }
     if (_c == QMetaObject::RegisterMethodArgumentMetaType) {
-        if (_id < 50)
+        if (_id < 51)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 50;
+        _id -= 51;
     }
     return _id;
 }

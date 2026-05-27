@@ -1,5 +1,0 @@
-set(__QT_DEPLOY_TARGET_rtsp_common_FILE D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/build_test_sync/Debug/rtsp_common.lib)
-set(__QT_DEPLOY_TARGET_rtsp_common_TYPE STATIC_LIBRARY)
-set(__QT_DEPLOY_TARGET_RTSPProbe_FILE D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/build_test_sync/bin/Debug/RTSPProbe.exe)
-set(__QT_DEPLOY_TARGET_RTSPProbe_TYPE EXECUTABLE)
-set(__QT_DEPLOY_TARGET_RTSPProbe_RUNTIME_DLLS E:/QT/6.11.0/msvc2022_64/bin/Qt6Networkd.dll;E:/QT/6.11.0/msvc2022_64/bin/Qt6Cored.dll)

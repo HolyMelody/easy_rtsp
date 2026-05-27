@@ -974,6 +974,11 @@ QJsonObject AiEvidenceProvider::executeToolCall(const QString& toolName,
         result["overall_score"] = snapshot.overallScore;
         result["category"] = snapshot.category;
         result["category_color"] = snapshot.categoryColor;
+        result["audio_score"] = snapshot.audio.hasAudioTrack ? QJsonValue(snapshot.audio.overallScore) : QJsonValue(QJsonValue::Null);
+        result["audio_has_track"] = snapshot.audio.hasAudioTrack;
+        result["audio_stream_integrity"] = snapshot.audio.streamIntegrity;
+        result["audio_sync_alignment"] = snapshot.audio.syncAlignment;
+        result["audio_continuity"] = snapshot.audio.continuity;
         result["deductions"] = deductions;
         result["matrix_rows"] = matrixRows;
         return result;
@@ -1263,97 +1268,6 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
     summary["rtsp_state_raw"] = signalingSummary.value("latest_state").toString("waiting");
     root["session_summary"] = summary;
 
-    QJsonObject scoreSummary;
-    scoreSummary["overall"] = assessmentSnapshot.overallScore;
-    scoreSummary["category"] = assessmentSnapshot.category;
-    scoreSummary["compliance"] = assessmentSnapshot.compliance.overallScore;
-    scoreSummary["transport"] = assessmentSnapshot.transport.overallScore;
-    scoreSummary["transport_confidence"] = confidenceLevelLabel(assessmentSnapshot.transport.confidence);
-    scoreSummary["codec"] = assessmentSnapshot.codec.overallScore;
-    root["score_summary"] = scoreSummary;
-
-    QJsonObject assessmentSummary;
-    assessmentSummary["overall_score"] = assessmentSnapshot.overallScore;
-    assessmentSummary["category"] = assessmentSnapshot.category;
-    assessmentSummary["category_color"] = assessmentSnapshot.categoryColor;
-    assessmentSummary["compliance_score"] = assessmentSnapshot.compliance.overallScore;
-    assessmentSummary["transport_score"] = assessmentSnapshot.transport.overallScore;
-    assessmentSummary["codec_score"] = assessmentSnapshot.codec.overallScore;
-    assessmentSummary["compliance_confidence"] = assessmentSnapshot.compliance.confidenceLevels.isEmpty()
-        ? QString("level_c")
-        : QString("mixed");
-    assessmentSummary["transport_confidence"] = confidenceLevelLabel(assessmentSnapshot.transport.confidence);
-    assessmentSummary["codec_has_sdp_parameters"] = assessmentSnapshot.codec.hasSdpParameters;
-    assessmentSummary["codec_transmission_mode"] = parameterSetModeLabel(assessmentSnapshot.codec.transmissionMode);
-
-    QJsonArray activeDeductions;
-    for (auto it = assessmentSnapshot.compliance.deductionDetails.begin(); it != assessmentSnapshot.compliance.deductionDetails.end(); ++it) {
-        activeDeductions.append(deductionToJson(it.key(), it.value(), assessmentSnapshot.compliance));
-    }
-    assessmentSummary["active_deductions"] = activeDeductions;
-
-    QJsonArray matrixRows;
-    for (const auto& row : assessmentSnapshot.matrixRows) {
-        QJsonObject rowObj;
-        rowObj["failed"] = row.failed;
-        rowObj["dimension"] = row.dimension;
-        rowObj["checkpoint"] = row.checkpoint;
-        rowObj["standard"] = row.standard;
-        rowObj["evidence"] = row.evidence;
-        rowObj["score"] = row.score;
-        matrixRows.append(rowObj);
-    }
-    assessmentSummary["matrix_rows"] = matrixRows;
-    root["assessment_summary"] = assessmentSummary;
-
-    QJsonObject qosSummary;
-    QJsonArray qosSamples;
-    if (!m_snapshot.qosSamples.isEmpty()) {
-        const int recentStart = qMax(0, m_snapshot.qosSamples.size() - kMaxRecentQosSamples);
-        for (int i = recentStart; i < m_snapshot.qosSamples.size(); ++i) {
-            qosSamples.append(qosSampleToJson(m_snapshot.qosSamples.at(i)));
-        }
-
-        const int windowStart = qMax(0, m_snapshot.qosSamples.size() - kQosWindow);
-        double sumLoss = 0.0;
-        double sumJitter = 0.0;
-        double sumBitrate = 0.0;
-        double maxLoss = 0.0;
-        double maxJitter = 0.0;
-        double minBitrate = -1.0;
-        int count = 0;
-        for (int i = windowStart; i < m_snapshot.qosSamples.size(); ++i) {
-            const auto& stats = m_snapshot.qosSamples.at(i);
-            const double loss = stats.totalPackets > 0 ? stats.lostPackets * 100.0 / double(stats.totalPackets) : 0.0;
-            sumLoss += loss;
-            sumJitter += stats.jitterMs;
-            sumBitrate += stats.bitrateKbps;
-            maxLoss = qMax(maxLoss, loss);
-            maxJitter = qMax(maxJitter, stats.jitterMs);
-            minBitrate = minBitrate < 0.0 ? stats.bitrateKbps : qMin(minBitrate, stats.bitrateKbps);
-            ++count;
-        }
-        if (count > 0) {
-            qosSummary["window_size"] = count;
-            qosSummary["avg_loss_rate_pct"] = sumLoss / count;
-            qosSummary["max_loss_rate_pct"] = maxLoss;
-            qosSummary["avg_jitter_ms"] = sumJitter / count;
-            qosSummary["max_jitter_ms"] = maxJitter;
-            qosSummary["avg_bitrate_kbps"] = sumBitrate / count;
-            qosSummary["min_bitrate_kbps"] = minBitrate;
-        }
-        qosSummary["latest"] = qosSampleToJson(m_snapshot.qosSamples.last());
-    }
-    qosSummary["recent_samples"] = qosSamples;
-    root["qos_network_summary"] = qosSummary;
-
-    QJsonObject audioSummary;
-    audioSummary["audio_stream"] = audioStreamInfoToJson(m_snapshot.audioStreamInfo);
-    audioSummary["current_sync"] = audioVideoSyncMetricsToJson(m_snapshot.audioVideoSyncMetrics);
-    audioSummary["historical_samples"] = audioVideoSyncHistoryToJson(m_snapshot.audioVideoSyncHistory, 120);
-    audioSummary["historical_sample_count"] = m_snapshot.audioVideoSyncHistory.size();
-    root["audio_video_sync_summary"] = audioSummary;
-
     QJsonObject sdpSummary;
     sdpSummary["version"] = m_snapshot.lastSdpInfo.version;
     sdpSummary["session_name"] = m_snapshot.lastSdpInfo.sessionName;
@@ -1384,11 +1298,155 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
     sdpSummary["media_streams"] = mediaStreams;
     sdpSummary["raw_sdp_excerpt"] = m_snapshot.lastSdpInfo.rawLines.join("\n").left(4000);
     root["sdp_summary"] = sdpSummary;
-    const QString fingerprintSummary = liveFingerprintSummary(m_snapshot.liveFingerprintSummary);
-    root["live_fingerprint_summary"] = fingerprintSummary;
-    root["sps_summary"] = fingerprintSummary;
-    root["fingerprint_summary"] = fingerprintSummary;
-    root["sdp_fingerprint_summary"] = sdpSummaryText;
+
+    QJsonObject scoreSummary;
+    scoreSummary["overall"] = assessmentSnapshot.overallScore;
+    scoreSummary["category"] = assessmentSnapshot.category;
+    scoreSummary["compliance"] = assessmentSnapshot.compliance.overallScore;
+    scoreSummary["transport"] = assessmentSnapshot.transport.overallScore;
+    scoreSummary["transport_confidence"] = confidenceLevelLabel(assessmentSnapshot.transport.confidence);
+    scoreSummary["codec"] = assessmentSnapshot.codec.overallScore;
+    root["score_summary"] = scoreSummary;
+
+    QJsonObject qosSummary;
+    QJsonArray qosSamples;
+    if (!m_snapshot.qosSamples.isEmpty()) {
+        const int recentStart = qMax(0, m_snapshot.qosSamples.size() - kMaxRecentQosSamples);
+        double sumLossRate = 0.0;
+        double sumJitter = 0.0;
+        double sumBitrate = 0.0;
+        double maxLossRate = 0.0;
+        double maxJitter = 0.0;
+        double minBitrate = std::numeric_limits<double>::max();
+        for (int i = recentStart; i < m_snapshot.qosSamples.size(); ++i) {
+            const RTPStats& sample = m_snapshot.qosSamples.at(i);
+            const double lossRate = sample.totalPackets > 0
+                ? (static_cast<double>(sample.lostPackets) * 100.0 / static_cast<double>(sample.totalPackets))
+                : 0.0;
+            maxLossRate = qMax(maxLossRate, lossRate);
+            maxJitter = qMax(maxJitter, sample.jitterMs);
+            minBitrate = qMin(minBitrate, sample.bitrateKbps);
+            sumLossRate += lossRate;
+            sumJitter += sample.jitterMs;
+            sumBitrate += sample.bitrateKbps;
+
+            QJsonObject sampleObj;
+            sampleObj["pps"] = static_cast<qint64>(sample.totalPackets);
+            sampleObj["bitrate_kbps"] = sample.bitrateKbps;
+            sampleObj["rtp_loss_rate_pct"] = lossRate;
+            sampleObj["jitter_ms"] = sample.jitterMs;
+            sampleObj["buffer_watermark_ms"] = 0.0;
+            qosSamples.append(sampleObj);
+        }
+        const int windowSize = qosSamples.size();
+        qosSummary["window_size"] = windowSize;
+        qosSummary["avg_loss_rate_pct"] = windowSize > 0 ? sumLossRate / windowSize : 0.0;
+        qosSummary["max_loss_rate_pct"] = maxLossRate;
+        qosSummary["avg_jitter_ms"] = windowSize > 0 ? sumJitter / windowSize : 0.0;
+        qosSummary["max_jitter_ms"] = maxJitter;
+        qosSummary["avg_bitrate_kbps"] = windowSize > 0 ? sumBitrate / windowSize : 0.0;
+        qosSummary["min_bitrate_kbps"] = windowSize > 0 && minBitrate != std::numeric_limits<double>::max()
+            ? minBitrate
+            : 0.0;
+        qosSummary["latest"] = qosSamples.isEmpty() ? QJsonObject() : qosSamples.last().toObject();
+        qosSummary["samples"] = qosSamples;
+    } else {
+        qosSummary["window_size"] = 0;
+        qosSummary["avg_loss_rate_pct"] = 0.0;
+        qosSummary["max_loss_rate_pct"] = 0.0;
+        qosSummary["avg_jitter_ms"] = 0.0;
+        qosSummary["max_jitter_ms"] = 0.0;
+        qosSummary["avg_bitrate_kbps"] = 0.0;
+        qosSummary["min_bitrate_kbps"] = 0.0;
+        qosSummary["latest"] = QJsonObject();
+        qosSummary["samples"] = QJsonArray();
+    }
+    root["qos_summary"] = qosSummary;
+    root["qos_network_summary"] = qosSummary;
+
+    QJsonObject streamHealthSummary;
+    streamHealthSummary["source_type"] = "stream_health_summary";
+    streamHealthSummary["source_id"] = "shared.stream_health_summary";
+    streamHealthSummary["source_scope"] = "shared_diagnostics";
+    streamHealthSummary["rtsp_url"] = includeSensitive ? m_snapshot.activeUrl : m_snapshot.redactedActiveUrl;
+    streamHealthSummary["runtime_seconds"] = summary.value("elapsed_seconds").toDouble();
+    streamHealthSummary["runtime_ms"] = summary.value("elapsed_ms").toString();
+    streamHealthSummary["status"] = summary.value("status").toString("unknown");
+    streamHealthSummary["rtsp_state"] = summary.value("rtsp_state").toString("waiting");
+    streamHealthSummary["transport"] = QJsonObject{
+        {"pps", qosSummary.value("latest").toObject().value("pps").toDouble()},
+        {"bitrate_kbps", qosSummary.value("latest").toObject().value("bitrate_kbps").toDouble()},
+        {"packet_loss_rate_pct", qosSummary.value("latest").toObject().value("rtp_loss_rate_pct").toDouble()},
+        {"jitter_ms", qosSummary.value("latest").toObject().value("jitter_ms").toDouble()},
+        {"buffer_watermark_ms", qosSummary.value("latest").toObject().value("buffer_watermark_ms").toDouble()}
+    };
+    streamHealthSummary["transport_latest"] = qosSummary.value("latest");
+    streamHealthSummary["transport_window"] = QJsonObject{
+        {"window_size", qosSummary.value("window_size").toInt()},
+        {"avg_loss_rate_pct", qosSummary.value("avg_loss_rate_pct").toDouble()},
+        {"max_loss_rate_pct", qosSummary.value("max_loss_rate_pct").toDouble()},
+        {"avg_jitter_ms", qosSummary.value("avg_jitter_ms").toDouble()},
+        {"max_jitter_ms", qosSummary.value("max_jitter_ms").toDouble()},
+        {"avg_bitrate_kbps", qosSummary.value("avg_bitrate_kbps").toDouble()},
+        {"min_bitrate_kbps", qosSummary.value("min_bitrate_kbps").toDouble()}
+    };
+    streamHealthSummary["sdp_summary"] = sdpSummary.value("summary").toString();
+    streamHealthSummary["sdp_media_stream_count"] = sdpSummary.value("media_streams").toArray().size();
+    streamHealthSummary["packet_window_count"] = summary.value("packet_window_count").toInt();
+    streamHealthSummary["assessment_category"] = scoreSummary.value("category").toString("unknown");
+    streamHealthSummary["assessment_overall_score"] = scoreSummary.value("overall").toDouble();
+    root["stream_health_summary"] = streamHealthSummary;
+
+    QJsonObject assessmentSummary;
+    assessmentSummary["overall_score"] = assessmentSnapshot.overallScore;
+    assessmentSummary["category"] = assessmentSnapshot.category;
+    assessmentSummary["category_color"] = assessmentSnapshot.categoryColor;
+    assessmentSummary["compliance_score"] = assessmentSnapshot.compliance.overallScore;
+    assessmentSummary["transport_score"] = assessmentSnapshot.transport.overallScore;
+    assessmentSummary["codec_score"] = assessmentSnapshot.codec.overallScore;
+    assessmentSummary["audio_score"] = assessmentSnapshot.audio.hasAudioTrack
+        ? assessmentSnapshot.audio.overallScore
+        : QJsonValue(QJsonValue::Null);
+    assessmentSummary["audio_has_track"] = assessmentSnapshot.audio.hasAudioTrack;
+    assessmentSummary["audio_stream_integrity"] = assessmentSnapshot.audio.streamIntegrity;
+    assessmentSummary["audio_sync_alignment"] = assessmentSnapshot.audio.syncAlignment;
+    assessmentSummary["audio_continuity"] = assessmentSnapshot.audio.continuity;
+    assessmentSummary["audio_packet_loss_rate"] = assessmentSnapshot.audio.packetLossRate;
+    assessmentSummary["audio_jitter_ms"] = assessmentSnapshot.audio.jitterMs;
+    assessmentSummary["audio_delay_ms"] = assessmentSnapshot.audio.delayMs;
+    assessmentSummary["compliance_confidence"] = assessmentSnapshot.compliance.confidenceLevels.isEmpty()
+        ? QString("level_c")
+        : QString("mixed");
+    assessmentSummary["transport_confidence"] = confidenceLevelLabel(assessmentSnapshot.transport.confidence);
+    assessmentSummary["codec_has_sdp_parameters"] = assessmentSnapshot.codec.hasSdpParameters;
+    assessmentSummary["codec_transmission_mode"] = parameterSetModeLabel(assessmentSnapshot.codec.transmissionMode);
+
+    QJsonArray activeDeductions;
+    for (auto it = assessmentSnapshot.compliance.deductionDetails.begin(); it != assessmentSnapshot.compliance.deductionDetails.end(); ++it) {
+        activeDeductions.append(deductionToJson(it.key(), it.value(), assessmentSnapshot.compliance));
+    }
+    assessmentSummary["active_deductions"] = activeDeductions;
+
+    QJsonArray matrixRows;
+    for (const auto& row : assessmentSnapshot.matrixRows) {
+        QJsonObject rowObj;
+        rowObj["failed"] = row.failed;
+        rowObj["dimension"] = row.dimension;
+        rowObj["checkpoint"] = row.checkpoint;
+        rowObj["standard"] = row.standard;
+        rowObj["evidence"] = row.evidence;
+        rowObj["score"] = row.score;
+        matrixRows.append(rowObj);
+    }
+    assessmentSummary["matrix_rows"] = matrixRows;
+    root["assessment_summary"] = assessmentSummary;
+
+    QJsonObject audioSummary;
+    audioSummary["audio_stream"] = audioStreamInfoToJson(m_snapshot.audioStreamInfo);
+    audioSummary["current_sync"] = audioVideoSyncMetricsToJson(m_snapshot.audioVideoSyncMetrics);
+    audioSummary["historical_samples"] = audioVideoSyncHistoryToJson(m_snapshot.audioVideoSyncHistory, 120);
+    audioSummary["historical_sample_count"] = m_snapshot.audioVideoSyncHistory.size();
+    root["audio_video_sync_summary"] = audioSummary;
 
     int idrCount = 0;
     int pCount = 0;
@@ -1669,6 +1727,10 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
                           "Recent QoS samples", qosSamples.size(), "samples",
                           qosSamples.isEmpty() ? "low" : "medium",
                           QString("Latest %1 samples plus aggregate window fields.").arg(kMaxRecentQosSamples));
+    appendEvidenceSummary("stream_health", "stream_health_summary",
+                          "Stream health summary", 1, "summary",
+                          "high",
+                          "Single authoritative stream health contract for runtime, transport, SDP, and assessment context.");
     appendEvidenceSummary("audio_sync", "audio_video_sync_summary.historical_samples",
                           "Audio/video sync samples", qMin(120, m_snapshot.audioVideoSyncHistory.size()), "samples",
                           m_snapshot.audioVideoSyncHistory.isEmpty() ? "low" : "medium",
@@ -1717,6 +1779,7 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
     QJsonObject sharedContext;
     sharedContext["session_summary"] = summary;
     sharedContext["signaling_summary"] = signalingSummary;
+    sharedContext["stream_health_summary"] = streamHealthSummary;
     sharedContext["score_summary"] = scoreSummary;
     sharedContext["assessment_summary"] = assessmentSummary;
     sharedContext["qos_network_summary"] = qosSummary;

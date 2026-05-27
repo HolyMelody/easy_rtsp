@@ -23,7 +23,7 @@ struct TSharkPacket {
     QString info;
     quint32 length = 0;
     QJsonObject rawDetails;
-    
+
     // RTP specific metadata (Phase 3)
     bool hasRtp = false;
     uint32_t rtpSeq = 0;
@@ -31,6 +31,9 @@ struct TSharkPacket {
     uint32_t rtpTimestamp = 0;
     bool isLoss = false;
     bool isDisorder = false;
+
+    // Pre-extracted fields to avoid carrying rawDetails through the pipeline
+    QString rtpPayloadHex;  // RTP payload as hex string (extracted in parser)
 };
 
 class TSharkParserWorker;
@@ -107,7 +110,7 @@ private:
     QThread* m_workerThread;
     
     int m_tsharkBufferSize = 2; // Default 2MB for tshark internal buffer (-B)
-    int m_maxPendingPackets = 20000;
+    int m_maxPendingPackets = 5000;
 };
 
 } // namespace nccs

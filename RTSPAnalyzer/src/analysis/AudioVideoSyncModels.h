@@ -43,6 +43,10 @@ struct AudioStreamInfo {
     quint64 packetsLost = 0;          ///< Lost packets
     int silenceFrames = 0;            ///< Silence frame count
     double averageJitterMs = 0.0;     ///< Average jitter in milliseconds
+    quint64 sinkWrites = 0;           ///< Audio sink writes
+    quint64 partialWrites = 0;        ///< Partial sink writes
+    quint64 droppedBytes = 0;         ///< Dropped audio bytes
+    quint64 backpressureEvents = 0;   ///< Backpressure events
 };
 
 /**
@@ -127,6 +131,10 @@ inline QMap<QString, QVariant> audioStreamInfoToMap(const AudioStreamInfo& info)
     map["packetsLost"] = static_cast<qlonglong>(info.packetsLost);
     map["silenceFrames"] = info.silenceFrames;
     map["averageJitterMs"] = info.averageJitterMs;
+    map["sinkWrites"] = static_cast<qlonglong>(info.sinkWrites);
+    map["partialWrites"] = static_cast<qlonglong>(info.partialWrites);
+    map["droppedBytes"] = static_cast<qlonglong>(info.droppedBytes);
+    map["backpressureEvents"] = static_cast<qlonglong>(info.backpressureEvents);
     return map;
 }
 

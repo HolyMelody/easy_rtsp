@@ -61,7 +61,10 @@ QString buildAssessmentReportMarkdown(const AssessmentReportInput& input)
     markdown += "## Dimension Summary\n";
     markdown += QString("- Signaling: %1 / 100\n").arg(QString::number(input.snapshot.compliance.overallScore, 'f', 1));
     markdown += QString("- Transport: %1 / 100\n").arg(QString::number(input.snapshot.transport.overallScore, 'f', 1));
-    markdown += QString("- Codec: %1 / 100\n\n").arg(QString::number(input.snapshot.codec.overallScore, 'f', 1));
+    markdown += QString("- Codec: %1 / 100\n").arg(QString::number(input.snapshot.codec.overallScore, 'f', 1));
+    markdown += QString("- Audio: %1 / 100\n\n").arg(input.snapshot.audio.hasAudioTrack
+                                                      ? QString::number(input.snapshot.audio.overallScore, 'f', 1)
+                                                      : QString("N/A"));
 
     markdown += "## Compliance Matrix\n";
     markdown += "| Status | Dimension | Checkpoint | Standard | Evidence | Score |\n";

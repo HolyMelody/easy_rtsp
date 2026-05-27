@@ -85,11 +85,13 @@ class RTSPAnalyzerThread;
 class TSharkProcess;
 class AiChatModel;
 class AiChatDelegate;
+class LocalAiChatServer;
 
 class RTSPAnalysisPage : public QWidget
 {
     Q_OBJECT
     friend class GopBarWidget;
+    friend class LocalAiChatServer;
 
 public:
     explicit RTSPAnalysisPage(QWidget* parent = nullptr);
@@ -126,6 +128,7 @@ private slots:
     void onAiNewChat();
     void onAiClearChatHistory();
     void onAiToggleImmersiveChat();
+    void onAiOpenWebChat();
     void onAiNewConversation();
     void onAiSelectConversation(int row);
     void onAiDeleteConversation();
@@ -206,6 +209,8 @@ private:
     void updateLiveFingerprint(const SDPInfo& sdpInfo);
     void updateQoSDisplay(const RTPStats& stats);
     void updateLossLabels(const RTPStats& stats);
+    void updateStreamHealthSummary();
+    void syncAudioStreamRuntimeStats();
     void updateSequenceDiagram();
     void updateScores();
     void ensureProbeCaptureArmed(const QString& reason, bool forceReset);
@@ -247,6 +252,11 @@ private:
                                qint64 gopIndex = -1,
                                const QMap<QString, QString>& rawFields = QMap<QString, QString>());
     void refreshAiContextPreview(bool force = false);
+    QJsonObject cachedAiContextSnapshot(bool includeSensitive) const;
+    QString cachedAiContextPreviewText() const;
+    void invalidateAiContextCache();
+    void ensureLocalAiChatServerStarted();
+    QUrl localAiChatServerUrl() const;
     QString redactRtspUrl(const QString& url) const;
     AiEvidenceProvider::SessionSnapshot buildAiEvidenceSnapshot() const;
     void loadAiChatHistory();
@@ -342,6 +352,8 @@ private:
     double m_lastRealPacketTimestamp = 0.0;
     SDPInfo m_lastSdpInfo;
     AudioStreamInfo m_currentAudioStreamInfo;
+    ProbeSummary m_lastProbeSummary;
+    bool m_hasProbeSummary = false;
 
     // Core Components
     RTSPAnalyzerThread* m_analyzer = nullptr;
@@ -403,9 +415,9 @@ private:
     QPushButton* m_aiExportChatBtn = nullptr;
     QPushButton* m_aiNewChatBtn = nullptr;
     QPushButton* m_aiClearChatBtn = nullptr;
+    QPushButton* m_aiOpenWebChatBtn = nullptr;
     QPushButton* m_aiImmersiveChatBtn = nullptr;
     QPushButton* m_aiRunBtn = nullptr;
-    QPushButton* m_aiThemeToggleBtn = nullptr;
     QPushButton* m_aiTestToolCallBtn = nullptr;
 
     // Labels
@@ -431,12 +443,17 @@ private:
     QLabel* m_probeConnectionStatus = nullptr;
     QLabel* m_probeSummaryLabel = nullptr;
     QLabel* m_probeInlineSummaryLabel = nullptr;
+    QLabel* m_probeSummaryRtspLabel = nullptr;
+    QLabel* m_probeSummaryRuntimeLabel = nullptr;
+    QLabel* m_probeSummaryTransportLabel = nullptr;
+    QLabel* m_probeSummaryBufferLabel = nullptr;
     QLabel* m_overallScoreLabel = nullptr;
     QLabel* m_scoreCategoryLabel = nullptr;
     QLabel* m_complianceScoreLabel = nullptr;
     QLabel* m_transportScoreLabel = nullptr;
     QLabel* m_transportConfidenceLabel = nullptr;
     QLabel* m_codecScoreLabel = nullptr;
+    QLabel* m_audioScoreLabel = nullptr;
     QLabel* m_codecScoreLabel2 = nullptr;
     QLabel* m_codecDetailsLabel = nullptr;
     QLabel* m_treeTitle = nullptr;
@@ -466,6 +483,7 @@ private:
     QListView* m_aiChatListView = nullptr;
     AiChatModel* m_aiChatModel = nullptr;
     AiChatDelegate* m_aiChatDelegate = nullptr;
+    LocalAiChatServer* m_localAiChatServer = nullptr;
     QListWidget* m_aiConversationList = nullptr;
     QListWidget* m_aiEvidenceList = nullptr;
     QListWidget* m_aiToolCallList = nullptr;
@@ -480,6 +498,13 @@ private:
     QLineEdit* m_aiTimeoutInput = nullptr;
     QLineEdit* m_aiTemperatureInput = nullptr;
     QLineEdit* m_aiMaxTokensInput = nullptr;
+    QTimer* m_aiAnalysisTimer = nullptr;
+
+    // AI cache
+    mutable QJsonObject m_cachedAiContextSnapshot;
+    mutable QString m_cachedAiContextPreviewText;
+    mutable qint64 m_cachedAiContextGeneratedAtMs = 0;
+    mutable bool m_cachedAiContextValid = false;
 
     // Charts
     QCustomPlot* m_lossChart = nullptr;

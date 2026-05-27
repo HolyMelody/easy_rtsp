@@ -3,8 +3,8 @@
 # exe 退出后自动停止监控，把 csv 留下来供事后分析
 #
 # 用法:
-#   .\run_with_monitor.bat              # 默认 Release 版本
-#   .\run_with_monitor.bat debug        # 显式用 Debug 版本
+#   .\run_with_monitor.bat              # 默认 Debug 版本
+#   .\run_with_monitor.bat release      # 显式用 Release 版本
 #   .\run_with_monitor.bat path\to\xxx.exe   # 指定 exe 路径
 
 param(
@@ -22,11 +22,11 @@ $debugExe = Join-Path $projectRoot "build\bin\Debug\RTSPAnalyzer.exe"
 $exePath = $null
 
 if ([string]::IsNullOrWhiteSpace($ExeArg)) {
-    if (Test-Path $releaseExe) {
-        $exePath = $releaseExe
-    } elseif (Test-Path $debugExe) {
+    if (Test-Path $debugExe) {
         $exePath = $debugExe
-        Write-Host "[INFO] Release 版本不存在，使用 Debug 版本" -ForegroundColor Yellow
+    } elseif (Test-Path $releaseExe) {
+        $exePath = $releaseExe
+        Write-Host "[INFO] Debug 版本不存在，使用 Release 版本" -ForegroundColor Yellow
     }
 } elseif ($ExeArg -eq "debug") {
     $exePath = $debugExe

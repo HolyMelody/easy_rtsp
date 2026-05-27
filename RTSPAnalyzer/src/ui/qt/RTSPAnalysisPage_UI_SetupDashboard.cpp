@@ -12,6 +12,7 @@
 #include <QScrollArea>
 #include <QSplitter>
 #include <QTextEdit>
+#include <QTime>
 #include <QVBoxLayout>
 
 #include "ui/qt/SequenceDiagramWidget.h"
@@ -70,6 +71,51 @@ void RTSPAnalysisPage::setupDashboardPage()
     envLayout->addWidget(refreshEnvBtn, 4, 0, 1, 2);
     layout->addWidget(envGroup);
 
+    auto* streamHealthGroup = new QFrame(contentWidget);
+    streamHealthGroup->setObjectName("dashboardCard");
+    auto* streamHealthLayout = new QVBoxLayout(streamHealthGroup);
+    streamHealthLayout->setContentsMargins(16, 16, 16, 16);
+    streamHealthLayout->setSpacing(12);
+    auto* streamHealthTitle = new QLabel("Stream Health Summary", streamHealthGroup);
+    streamHealthTitle->setObjectName("dashboardCardTitle");
+    auto* streamHealthHint = new QLabel("Single authoritative summary with runtime, jitter, bitrate, and packet loss.", streamHealthGroup);
+    streamHealthHint->setObjectName("dashboardCardHint");
+    streamHealthHint->setWordWrap(true);
+
+    auto* summaryGrid = new QGridLayout();
+    summaryGrid->setContentsMargins(0, 2, 0, 0);
+    summaryGrid->setHorizontalSpacing(12);
+    summaryGrid->setVerticalSpacing(8);
+
+    auto createSummaryRow = [streamHealthGroup](const QString& title) {
+        auto* label = new QLabel(streamHealthGroup);
+        label->setWordWrap(true);
+        label->setTextFormat(Qt::RichText);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        label->setStyleSheet("color:#0F172A;font-size:13px;line-height:1.5;");
+        label->setText(QString("<span style=\"color:#64748B;font-weight:700;\">%1:</span> <span>--</span>").arg(title));
+        return label;
+    };
+
+    m_probeSummaryRtspLabel = createSummaryRow("RTSP");
+    m_probeSummaryRuntimeLabel = createSummaryRow("Runtime");
+    m_probeSummaryTransportLabel = createSummaryRow("Transport");
+    m_probeSummaryBufferLabel = createSummaryRow("Buffer");
+
+    if (!m_probeInlineSummaryLabel) {
+        m_probeInlineSummaryLabel = new QLabel(streamHealthGroup);
+        m_probeInlineSummaryLabel->hide();
+    }
+
+    streamHealthLayout->addWidget(streamHealthTitle);
+    streamHealthLayout->addWidget(streamHealthHint);
+    summaryGrid->addWidget(m_probeSummaryRtspLabel, 0, 0);
+    summaryGrid->addWidget(m_probeSummaryRuntimeLabel, 1, 0);
+    summaryGrid->addWidget(m_probeSummaryTransportLabel, 2, 0);
+    summaryGrid->addWidget(m_probeSummaryBufferLabel, 3, 0);
+    streamHealthLayout->addLayout(summaryGrid);
+    layout->addWidget(streamHealthGroup);
+
     auto* controlGroup = new QFrame(contentWidget);
     controlGroup->setObjectName("dashboardCard");
     auto* controlLayout = new QVBoxLayout(controlGroup);
@@ -91,6 +137,7 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_enableRtpInventoryCheck = new QCheckBox("Show RTP Inventory", controlGroup);
     m_enableQosCheck = new QCheckBox("Show QoS charts", controlGroup);
     m_enableSdpCheck = new QCheckBox("Show SDP translation", controlGroup);
+    m_enableAudioCheck = new QCheckBox("Show audio analysis", controlGroup);
     m_enableAiCheck = new QCheckBox("Show AI analysis", controlGroup);
     m_hideKeepAliveCheck = new QCheckBox("Hide keep-alive packets", controlGroup);
 
@@ -102,6 +149,7 @@ void RTSPAnalysisPage::setupDashboardPage()
     m_enableRtpInventoryCheck->setChecked(false);
     m_enableQosCheck->setChecked(false);
     m_enableSdpCheck->setChecked(false);
+    m_enableAudioCheck->setChecked(false);
     m_enableAiCheck->setChecked(false);
     m_hideKeepAliveCheck->setChecked(false);
 
@@ -116,8 +164,9 @@ void RTSPAnalysisPage::setupDashboardPage()
     optionsGrid->addWidget(m_enableRtpInventoryCheck, 2, 1);
     optionsGrid->addWidget(m_enableQosCheck, 3, 0);
     optionsGrid->addWidget(m_enableSdpCheck, 3, 1);
-    optionsGrid->addWidget(m_enableAiCheck, 4, 0);
-    optionsGrid->addWidget(m_hideKeepAliveCheck, 4, 1);
+    optionsGrid->addWidget(m_enableAudioCheck, 4, 0);
+    optionsGrid->addWidget(m_enableAiCheck, 4, 1);
+    optionsGrid->addWidget(m_hideKeepAliveCheck, 5, 0);
     optionsGrid->setColumnStretch(0, 1);
     optionsGrid->setColumnStretch(1, 1);
     controlLayout->addLayout(optionsGrid);
@@ -161,6 +210,7 @@ void RTSPAnalysisPage::setupDashboardPage()
         m_enableRtpInventoryCheck->setChecked(true);
         m_enableQosCheck->setChecked(true);
         m_enableSdpCheck->setChecked(true);
+        m_enableAudioCheck->setChecked(true);
         m_enableAiCheck->setChecked(true);
     });
 
@@ -173,6 +223,7 @@ void RTSPAnalysisPage::setupDashboardPage()
         m_enableRtpInventoryCheck->setChecked(false);
         m_enableQosCheck->setChecked(false);
         m_enableSdpCheck->setChecked(false);
+        m_enableAudioCheck->setChecked(false);
         m_enableAiCheck->setChecked(false);
     });
 
@@ -191,6 +242,7 @@ void RTSPAnalysisPage::setupDashboardPage()
     connect(m_enableRtpInventoryCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableQosCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableSdpCheck, &QCheckBox::toggled, this, onCheckToggled);
+    connect(m_enableAudioCheck, &QCheckBox::toggled, this, onCheckToggled);
     connect(m_enableAiCheck, &QCheckBox::toggled, this, onCheckToggled);
 
     auto* probeGroup = new QFrame(contentWidget);
@@ -211,7 +263,6 @@ void RTSPAnalysisPage::setupDashboardPage()
     probeHeaderLayout->setContentsMargins(0, 0, 0, 0);
 
     m_probeConnectionStatus = new QLabel("Probe: disconnected", probeHeader);
-    m_probeSummaryLabel = new QLabel("Backend summary: waiting for data", probeHeader);
 
     m_probeLinkageToggle = new QPushButton("Enable Probe Linkage", probeHeader);
     m_probeLinkageToggle->setCheckable(true);
@@ -221,7 +272,6 @@ void RTSPAnalysisPage::setupDashboardPage()
 
     probeHeaderLayout->addWidget(m_probeConnectionStatus);
     probeHeaderLayout->addSpacing(12);
-    probeHeaderLayout->addWidget(m_probeSummaryLabel, 1);
     probeHeaderLayout->addWidget(m_probeLinkageToggle);
     probeLayout->addWidget(probeHeader);
 

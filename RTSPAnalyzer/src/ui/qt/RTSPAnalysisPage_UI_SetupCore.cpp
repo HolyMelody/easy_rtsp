@@ -276,12 +276,7 @@ void RTSPAnalysisPage::setupControlBar()
     m_statusLabel->setAlignment(Qt::AlignCenter);
     m_statusLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     m_probeInlineSummaryLabel = new QLabel("Waiting for probe data", m_controlPanel);
-    m_probeInlineSummaryLabel->setObjectName("metricKey");
-    m_probeInlineSummaryLabel->setMinimumWidth(220);
-    m_probeInlineSummaryLabel->setMaximumWidth(360);
-    m_probeInlineSummaryLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    m_probeInlineSummaryLabel->setWordWrap(false);
-    m_probeInlineSummaryLabel->setToolTip("Backend probe summary");
+    m_probeInlineSummaryLabel->hide();
 
     auto* mainRow = new QHBoxLayout();
     mainRow->setContentsMargins(0, 0, 0, 0);
@@ -305,52 +300,22 @@ void RTSPAnalysisPage::setupControlBar()
     settingsRow->addStretch();
     settingsRow->addWidget(liveTag);
     settingsRow->addWidget(m_statusLabel);
-    settingsRow->addSpacing(10);
-    settingsRow->addWidget(backendTag);
-    settingsRow->addWidget(m_probeInlineSummaryLabel);
     rootLayout->addLayout(settingsRow);
 
-    auto* metricsRow = new QHBoxLayout();
-    metricsRow->setContentsMargins(0, 0, 0, 0);
-    metricsRow->setSpacing(10);
-
-    m_ppsValLabel = new QLabel("0.0", m_controlPanel);
-    m_bitrateValLabel = new QLabel("0.0", m_controlPanel);
-    m_lossValLabel = new QLabel("0.0", m_controlPanel);
-    m_jitterValLabel = new QLabel("0.0", m_controlPanel);
     m_sessionRuntimeLabel = new QLabel("--:--", m_controlPanel);
-
-    auto addMetricPill = [&](const QString& labelText, QLabel* valueLabel, int minWidth = 132, int maxWidth = 168) {
-        auto* pill = new QFrame(m_controlPanel);
-        pill->setObjectName("metricPill");
-        pill->setMinimumWidth(minWidth);
-        pill->setMaximumWidth(maxWidth);
-        auto* pillLayout = new QHBoxLayout(pill);
-        pillLayout->setContentsMargins(12, 6, 12, 6);
-        pillLayout->setSpacing(8);
-
-        auto* keyLabel = new QLabel(labelText, pill);
-        keyLabel->setObjectName("metricKey");
-        keyLabel->setMinimumWidth(48);
-        valueLabel->setObjectName("metricValue");
-        valueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        valueLabel->setMinimumWidth(52);
-
-        pillLayout->addWidget(keyLabel);
-        pillLayout->addStretch();
-        pillLayout->addWidget(valueLabel, 0, Qt::AlignRight);
-        metricsRow->addWidget(pill);
-    };
-
-    addMetricPill("Runtime", m_sessionRuntimeLabel);
-    addMetricPill("Loss", m_lossValLabel);
-    addMetricPill("Bitrate", m_bitrateValLabel);
-    addMetricPill("Jitter", m_jitterValLabel);
-    metricsRow->addStretch();
-
-    rootLayout->addLayout(metricsRow);
+    m_sessionRuntimeLabel->setObjectName("metricValue");
+    m_sessionRuntimeLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    auto* runtimeRow = new QHBoxLayout();
+    runtimeRow->setContentsMargins(0, 0, 0, 0);
+    runtimeRow->setSpacing(12);
+    auto* runtimeTag = new QLabel("Runtime", m_controlPanel);
+    runtimeTag->setObjectName("controlCaption");
+    runtimeRow->addWidget(runtimeTag);
+    runtimeRow->addWidget(m_sessionRuntimeLabel);
+    runtimeRow->addStretch();
+    rootLayout->addLayout(runtimeRow);
     m_controlPanel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-    m_controlPanel->setMinimumHeight(qMax(190, rootLayout->sizeHint().height()));
+    m_controlPanel->setMinimumHeight(qMax(140, rootLayout->sizeHint().height()));
     m_controlPanel->updateGeometry();
 }
 

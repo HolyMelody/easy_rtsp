@@ -46,8 +46,8 @@ void RTSPAnalysisPage::updateEnvironmentStatus()
     setLabel(m_tsharkStatusLabel, status.tsharkAvailable, "Available", "Missing");
     setLabel(m_npcapStatusLabel, status.npcapAvailable, "Available", "Missing");
 
-    if (m_probeSummaryLabel) {
-        m_probeSummaryLabel->setText(status.isAdmin
+    if (m_probeInlineSummaryLabel) {
+        m_probeInlineSummaryLabel->setText(status.isAdmin
             ? "Admin privileges detected"
             : "Admin privileges are required for local capture");
     }
@@ -103,18 +103,25 @@ void RTSPAnalysisPage::copyDeductionsToClipboard()
     if (deductions.isEmpty()) {
         ScoresContext ctx;
         ctx.analyzer = m_analyzer;
-        ctx.complianceScorer = m_complianceScorer;
-        ctx.transportScorer = m_transportScorer;
-        ctx.codecScorer = m_codecScorer;
+        ctx.complianceScorer = m_complianceScorer.get();
+        ctx.transportScorer = m_transportScorer.get();
+        ctx.codecScorer = m_codecScorer.get();
         ctx.complianceTable = m_complianceTable;
         ctx.overallScoreLabel = m_overallScoreLabel;
         ctx.scoreCategoryLabel = m_scoreCategoryLabel;
         ctx.transportScoreLabel = m_transportScoreLabel;
         ctx.codecScoreLabel = m_codecScoreLabel;
         ctx.complianceScoreLabel = m_complianceScoreLabel;
+        ctx.audioScoreLabel = m_audioScoreLabel;
         ctx.qosSamples = &m_sessionStore.qosSamples();
         ctx.gopHistory = &m_sessionStore.naluHistory();
         ctx.lastSdpInfo = &m_lastSdpInfo;
+        ctx.audioStreamInfo = &m_currentAudioStreamInfo;
+        AudioVideoSyncMetrics audioSyncMetrics;
+        if (m_analyzer && m_analyzer->getAudioVideoSyncAnalyzer()) {
+            audioSyncMetrics = m_analyzer->getAudioVideoSyncAnalyzer()->getCurrentMetrics();
+            ctx.audioSyncMetrics = &audioSyncMetrics;
+        }
         const AssessmentSnapshot snapshot = buildAssessmentSnapshot(ctx);
         deductions = snapshot.compliance.deductionDetails;
     }
@@ -137,18 +144,25 @@ void RTSPAnalysisPage::exportDashboardMarkdown()
 
     ScoresContext ctx;
     ctx.analyzer = m_analyzer;
-    ctx.complianceScorer = m_complianceScorer;
-    ctx.transportScorer = m_transportScorer;
-    ctx.codecScorer = m_codecScorer;
+    ctx.complianceScorer = m_complianceScorer.get();
+    ctx.transportScorer = m_transportScorer.get();
+    ctx.codecScorer = m_codecScorer.get();
     ctx.complianceTable = m_complianceTable;
     ctx.overallScoreLabel = m_overallScoreLabel;
     ctx.scoreCategoryLabel = m_scoreCategoryLabel;
     ctx.transportScoreLabel = m_transportScoreLabel;
     ctx.codecScoreLabel = m_codecScoreLabel;
     ctx.complianceScoreLabel = m_complianceScoreLabel;
+    ctx.audioScoreLabel = m_audioScoreLabel;
     ctx.qosSamples = &m_sessionStore.qosSamples();
     ctx.gopHistory = &m_sessionStore.naluHistory();
     ctx.lastSdpInfo = &m_lastSdpInfo;
+    ctx.audioStreamInfo = &m_currentAudioStreamInfo;
+    AudioVideoSyncMetrics audioSyncMetrics;
+    if (m_analyzer && m_analyzer->getAudioVideoSyncAnalyzer()) {
+        audioSyncMetrics = m_analyzer->getAudioVideoSyncAnalyzer()->getCurrentMetrics();
+        ctx.audioSyncMetrics = &audioSyncMetrics;
+    }
     const AssessmentSnapshot snapshot = buildAssessmentSnapshot(ctx);
     QMap<QString, QString> deductions = collectDeductions(m_historicalDeductionKeys, m_historicalDeductionDetails);
     for (auto it = snapshot.compliance.deductionDetails.begin(); it != snapshot.compliance.deductionDetails.end(); ++it) {

@@ -34,7 +34,7 @@ private:
     QMutex m_pendingMutex;
     QTimer m_flushTimer;
     quint64 m_dropCount = 0;
-    int m_maxPendingPackets = 20000;
+    int m_maxPendingPackets = 5000;
     bool m_stopped = false;
 };
 

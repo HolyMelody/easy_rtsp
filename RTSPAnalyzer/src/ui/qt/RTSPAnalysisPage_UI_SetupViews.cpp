@@ -1,4 +1,4 @@
-#include "RTSPAnalysisPage.h"
+﻿#include "RTSPAnalysisPage.h"
 
 #include <algorithm>
 
@@ -33,7 +33,6 @@
 #include "ui/qt/AiChatDelegate.h"
 #include "ui/qt/AiChatModel.h"
 #include "ui/qt/ColorHintDelegate.h"
-#include "ui/qt/ThemeManager.h"
 #include "ui/qt/UiTheme.h"
 
 namespace nccs {
@@ -620,21 +619,11 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiStatusLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     m_aiStatusLabel->setMaximumWidth(280);
     m_aiStatusLabel->setMinimumWidth(0);
-    m_aiThemeToggleBtn = new QPushButton(header);
-    m_aiThemeToggleBtn->setObjectName("aiThemeToggle");
-    m_aiThemeToggleBtn->setCursor(Qt::PointingHandCursor);
-    m_aiThemeToggleBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    m_aiThemeToggleBtn->setText(ThemeManager::instance().mode() == ThemeManager::Mode::Dark
-                                    ? QStringLiteral("☾ Dark")
-                                    : QStringLiteral("☀ Light"));
     headerLayout->addWidget(title);
     headerLayout->addStretch(1);
     headerLayout->addWidget(m_aiStatusLabel);
-    headerLayout->addWidget(m_aiThemeToggleBtn);
     mainLayout->addWidget(header);
 
-    // Body: 2-pane splitter — chat (left, grows) | right rail tabs.
-    // Drops the old narrow sidebar so Model combo + form fields get full rail width.
     auto* body = new QWidget(page);
     auto* bodyLayout = new QHBoxLayout(body);
     bodyLayout->setContentsMargins(18, 14, 18, 14);
@@ -856,19 +845,24 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     auto* taskActions = new QHBoxLayout();
     m_aiRunBtn = new QPushButton("Send", inputBar);
     m_aiRunBtn->setObjectName("aiSendButton");
+    m_aiOpenWebChatBtn = new QPushButton("Open Web Chat", inputBar);
+    m_aiOpenWebChatBtn->setObjectName("aiGhostButton");
+    m_aiOpenWebChatBtn->setToolTip("Start or open the local browser chat server");
     m_aiCopyContextBtn = new QPushButton("Copy", inputBar);
     m_aiCopyContextBtn->setObjectName("aiGhostButton");
     m_aiCopyContextBtn->setToolTip("Copy AI context JSON");
     m_aiExportContextBtn = new QPushButton("Save", inputBar);
     m_aiExportContextBtn->setObjectName("aiGhostButton");
     m_aiExportContextBtn->setToolTip("Export AI context JSON to file");
-    for (auto* b : {m_aiCopyContextBtn, m_aiExportContextBtn, m_aiRunBtn}) {
+    for (auto* b : {m_aiOpenWebChatBtn, m_aiCopyContextBtn, m_aiExportContextBtn, m_aiRunBtn}) {
         b->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     }
     connect(m_aiRunBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiRunAnalysis);
+    connect(m_aiOpenWebChatBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiOpenWebChat);
     connect(m_aiCopyContextBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiCopyContext);
     connect(m_aiExportContextBtn, &QPushButton::clicked, this, &RTSPAnalysisPage::onAiExportContext);
     taskActions->addStretch(1);
+    taskActions->addWidget(m_aiOpenWebChatBtn);
     taskActions->addWidget(m_aiCopyContextBtn);
     taskActions->addWidget(m_aiExportContextBtn);
     taskActions->addWidget(m_aiRunBtn);

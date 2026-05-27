@@ -1,4 +1,4 @@
-#include "RTSPAnalysisPage.h"
+﻿#include "RTSPAnalysisPage.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -18,7 +18,6 @@
 #include "ui/qt/AiChatDelegate.h"
 #include "ui/qt/AiToolCardWidget.h"
 #include "ui/qt/PacketDetailPresenter.h"
-#include "ui/qt/ThemeManager.h"
 #include "ui/qt/UiTheme.h"
 
 #include <QAbstractItemView>
@@ -131,74 +130,6 @@ void RTSPAnalysisPage::setupConnections()
         return;
     }
     m_connectionsInitialized = true;
-
-    // Theme toggle — light/dark live switch confined to the AI Analysis tab.
-    if (m_aiThemeToggleBtn) {
-        connect(m_aiThemeToggleBtn, &QPushButton::clicked, this, [this]() {
-            ThemeManager::instance().toggle();
-        });
-        connect(&ThemeManager::instance(), &ThemeManager::unsupportedModeRequested, this,
-                [this](ThemeManager::Mode requested) {
-                    Q_UNUSED(requested);
-                    if (m_aiStatusLabel) {
-                        m_aiStatusLabel->setText("Theme switch unavailable");
-                        m_aiStatusLabel->setProperty("state", "error");
-                        m_aiStatusLabel->style()->unpolish(m_aiStatusLabel);
-                        m_aiStatusLabel->style()->polish(m_aiStatusLabel);
-                    }
-                });
-        connect(&ThemeManager::instance(), &ThemeManager::modeChanged, this,
-                [this](ThemeManager::Mode mode) {
-                    if (m_aiThemeToggleBtn) {
-                        m_aiThemeToggleBtn->setText(mode == ThemeManager::Mode::Dark
-                                                        ? QStringLiteral("☾ Dark")
-                                                        : QStringLiteral("☀ Light"));
-                    }
-                    // Re-apply the AI tab QSS to the page root so token-driven
-                    // backgrounds/borders flip with the theme.
-                    if (auto* root = findChild<QWidget*>("aiAnalysisRoot")) {
-                        root->setStyleSheet(nccs::theme::aiAnalysisPageStyle());
-                    }
-                    // Only the legacy QTextBrowser path needs a full rebuild here.
-                    if (!m_aiChatModel) {
-                        renderAiChatHistory();
-                    }
-                    // The chat delegate bakes role colors into a per-row
-                    // QTextDocument CSS; wipe the cache so the next paint picks
-                    // up the new palette.
-                    if (m_aiChatDelegate) {
-                        m_aiChatDelegate->invalidateCache();
-                    }
-                    if (m_aiChatListView) {
-                        m_aiChatListView->viewport()->update();
-                    }
-                    // Set QTextBrowser document backgrounds for dark mode.
-                    // QSS doesn't always cover the text document's default white background.
-                    if (m_aiResultView) {
-                        QPalette p = m_aiResultView->palette();
-                        if (mode == ThemeManager::Mode::Dark) {
-                            p.setColor(QPalette::Base, QColor("#252526"));
-                            p.setColor(QPalette::Text, QColor("#cccccc"));
-                        } else {
-                            p.setColor(QPalette::Base, QColor("#FFFFFF"));
-                            p.setColor(QPalette::Text, QColor("#0F172A"));
-                        }
-                        m_aiResultView->setPalette(p);
-                    }
-                    // Repaint every tool card widget in the side panel.
-                    if (m_aiToolCallList) {
-                        for (int i = 0; i < m_aiToolCallList->count(); ++i) {
-                            auto* item = m_aiToolCallList->item(i);
-                            if (!item) continue;
-                            if (auto* card = qobject_cast<nccs::AiToolCardWidget*>(
-                                    m_aiToolCallList->itemWidget(item))) {
-                                card->onThemeChanged();
-                            }
-                        }
-                        m_aiToolCallList->viewport()->update();
-                    }
-                });
-    }
 
     if (m_videoWidget && m_analyzer) {
         connect(m_videoWidget, &VideoRenderWidget::frameReceived, this,
@@ -645,6 +576,7 @@ void RTSPAnalysisPage::updateRefreshCountdown()
             m_sessionRuntimeLabel->setToolTip("No active RTSP session.");
         }
     }
+    updateStreamHealthSummary();
 
     if (m_probeCaptureArmed && !m_probeEmptyWatchdogRaised && m_isAnalyzing && m_probeClient && m_probeClient->isConnected()) {
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();

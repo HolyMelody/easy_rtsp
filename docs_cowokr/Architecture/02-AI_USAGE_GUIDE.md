@@ -40,9 +40,12 @@ Read these first, in this order:
 - `diagnostic_event_timeline` is now part of the compact AI context, and `diagnostic_event_window` is a bounded provider-backed tool for filtered event forensics.
 - `raw_evidence_index` in the compact context is a bounded availability map for cross-linked packet, NALU, signaling, SDP, and diagnostic evidence windows.
 - `raw_evidence_bundle` is the composite provider-backed tool for correlated packet, NALU, event, signaling, and SDP windows. It remains bounded and uses `include_sensitive` to gate raw excerpts.
+- The AI tab can expose a local browser chat entry over `127.0.0.1`, but the HTTP layer must remain a thin transport wrapper around the same page/session evidence and tool boundaries.
+- Browser chat should reuse the same bounded context snapshot and tool catalog as the Qt tab, and it should read back persisted messages through the local server instead of maintaining a second divergent prompt contract.
 - Audio sync evidence now flows through the same provider boundary: `buildAiEvidenceSnapshot()` passes page-owned `AudioStreamInfo` plus analyzer-backed `AudioVideoSyncMetrics` and `AudioVideoSyncHistory` into `AiEvidenceProvider`.
 - Compact context exposes `audio_video_sync_summary`, and `audio_video_sync_status` returns real `audio_stream`, `current_sync`, and bounded `historical_samples` instead of hard-coded placeholder audio metadata.
 - If runtime-only audio packet/jitter counters are not available from the current frontend session state, the provider must return them as unavailable/null rather than inventing values.
+- Assessment evidence includes an `audio` dimension when a real audio track exists. Local tools and compact summaries should surface `audio_score`, `audio_has_track`, and audio continuity/sync subfields alongside the existing compliance, transport, and codec scores.
 - GOP or bitstream questions should prefer `gop_nalu_window` first; reserve `diagnostic_event_window` for explicit event, severity, or timeline requests.
 - After local tool results are returned, the model must produce a final answer and must not stop at tool_calls-only output.
 - AI evidence stays bounded by default. Raw event excerpts, payload excerpts, and sensitive fields require explicit tool arguments plus `includeSensitive=true`.

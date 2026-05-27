@@ -4,6 +4,7 @@
 #include <QTableWidget>
 #include <QLabel>
 #include "analysis/RTSPDataModels.h"
+#include "analysis/AudioVideoSyncModels.h"
 #include "analysis/StandardsComplianceMatrix.h"
 
 namespace nccs {
@@ -17,6 +18,7 @@ struct AssessmentSnapshot {
     ComplianceScore compliance;
     TransportHealthScore transport;
     CodecScore codec;
+    AudioScore audio;
     QVector<ComplianceMatrixRow> matrixRows;
     double overallScore = 0.0;
     QString category = "Critical";
@@ -28,15 +30,19 @@ struct ScoresContext {
     ComplianceScorer* complianceScorer = nullptr;
     TransportHealthScorer* transportScorer = nullptr;
     CodecScorer* codecScorer = nullptr;
+    AudioScore* audioScore = nullptr;
     QTableWidget* complianceTable = nullptr;
     QLabel* overallScoreLabel = nullptr;
     QLabel* scoreCategoryLabel = nullptr;
     QLabel* transportScoreLabel = nullptr;
     QLabel* codecScoreLabel = nullptr;
     QLabel* complianceScoreLabel = nullptr;
+    QLabel* audioScoreLabel = nullptr;
     const QVector<RTPStats>* qosSamples = nullptr;
     const QVector<NALUInfo>* gopHistory = nullptr;
     const SDPInfo* lastSdpInfo = nullptr;
+    const AudioStreamInfo* audioStreamInfo = nullptr;
+    const AudioVideoSyncMetrics* audioSyncMetrics = nullptr;
 };
 
 AssessmentSnapshot buildAssessmentSnapshot(const ScoresContext& ctx);

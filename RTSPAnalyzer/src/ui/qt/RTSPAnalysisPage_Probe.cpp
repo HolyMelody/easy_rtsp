@@ -1,6 +1,7 @@
 #include "RTSPAnalysisPage.h"
 
 #include <QDateTime>
+#include <QTime>
 #include <QUrl>
 
 #include "ui/qt/PacketDetailPresenter.h"
@@ -16,6 +17,22 @@ QString backendProbeSummaryText(const ProbeSummary& summary)
         .arg(QString::number(summary.bitrateKbps, 'f', 1))
         .arg(QString::number(summary.packetLossRate, 'f', 2))
         .arg(QString::number(summary.jitterMs, 'f', 1));
+}
+
+QString formatRuntimeText(qint64 sessionStartTimeMs, bool isAnalyzing)
+{
+    if (!isAnalyzing || sessionStartTimeMs <= 0) {
+        return QStringLiteral("--:--");
+    }
+
+    const qint64 elapsedMs = qMax<qint64>(0, QDateTime::currentMSecsSinceEpoch() - sessionStartTimeMs);
+    const qint64 totalSeconds = elapsedMs / 1000;
+    const qint64 hours = totalSeconds / 3600;
+    const qint64 minutes = (totalSeconds % 3600) / 60;
+    const qint64 seconds = totalSeconds % 60;
+    return hours > 0
+        ? QString("%1:%2:%3").arg(hours).arg(minutes, 2, 10, QLatin1Char('0')).arg(seconds, 2, 10, QLatin1Char('0'))
+        : QString("%1:%2").arg(minutes, 2, 10, QLatin1Char('0')).arg(seconds, 2, 10, QLatin1Char('0'));
 }
 
 }
@@ -88,6 +105,8 @@ void RTSPAnalysisPage::onProbeSummaryReceived(const ProbeSummary& summary)
 {
     m_lastBackendDataTime = QDateTime::currentMSecsSinceEpoch();
     m_useBackendTruth = true;
+    m_lastProbeSummary = summary;
+    m_hasProbeSummary = true;
 
     if (summary.hasSignalingError || summary.hasHighLatency || summary.packetLossRate > 5.0 || summary.jitterMs > 120.0) {
         recordDiagnosticEvent("PROBE",
@@ -105,28 +124,7 @@ void RTSPAnalysisPage::onProbeSummaryReceived(const ProbeSummary& summary)
                                   .arg(summary.bufferUnderflows));
     }
 
-    if (m_ppsValLabel) {
-        m_ppsValLabel->setText(QString::number(summary.pps, 'f', 1));
-    }
-    if (m_bitrateValLabel) {
-        m_bitrateValLabel->setText(QString::number(summary.bitrateKbps, 'f', 1));
-    }
-    if (m_lossValLabel) {
-        m_lossValLabel->setText(QString::number(summary.packetLossRate, 'f', 2));
-    }
-    if (m_jitterValLabel) {
-        m_jitterValLabel->setText(QString::number(summary.jitterMs, 'f', 1));
-    }
-    if (m_probeSummaryLabel) {
-        m_probeSummaryLabel->setText(backendProbeSummaryText(summary));
-    }
-    if (m_probeInlineSummaryLabel) {
-        m_probeInlineSummaryLabel->setText(backendProbeSummaryText(summary));
-        m_probeInlineSummaryLabel->setToolTip(QString("Backend probe transport summary\nBuffer %1 ms | Overflow %2 | Underflow %3")
-            .arg(QString::number(summary.bufferWatermark, 'f', 1))
-            .arg(summary.bufferOverflows)
-            .arg(summary.bufferUnderflows));
-    }
+    updateStreamHealthSummary();
 }
 
 } // namespace nccs

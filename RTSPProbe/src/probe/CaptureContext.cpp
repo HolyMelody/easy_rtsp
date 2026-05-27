@@ -143,8 +143,8 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
             else if (jitter < 200) m_latencyBuckets[4]++;
             else m_latencyBuckets[5]++;
 
-            if (packet.rawDetails.contains("rtp_payload")) {
-                QByteArray rtpPayload = QByteArray::fromHex(packet.rawDetails.value("rtp_payload").toString().toUtf8());
+            if (!packet.rtpPayloadHex.isEmpty()) {
+                QByteArray rtpPayload = QByteArray::fromHex(packet.rtpPayloadHex.toUtf8().replace(":", ""));
                 nccs::NALUInfo nalu;
                 if (m_isH265) {
                     nalu = m_naluParser.parseH265(reinterpret_cast<const uint8_t*>(rtpPayload.constData()), rtpPayload.size(), false, 0);
@@ -212,45 +212,28 @@ void CaptureContext::onPacketReceived(const nccs::TSharkPacket& packet) {
 
     // 瀛樺偍鎶ユ枃璇︽儏鍒伴珮鎬ц兘纾佺洏绯荤粺
     // 鏅鸿兘瑁佸壀锛欻ex瀛楁(鍚啋鍙峰垎闅旂)淇濈暀鏇村鏁版嵁浠ヤ究鍓嶇灞曠ず锛屾枃鏈瓧娈典繚鎸佺煭闄愬埗
-    auto slimValue = [](const QString& str) -> QString {
-        bool isHexField = str.contains(':') && (str.length() < 1 || QString(str[0]).toUpper() >= '0' && QString(str[0]).toUpper() <= 'F');
-        // Hex 瀛楁锛氫繚鐣?2048 瀛楃 (~680 瀛楄妭鍘熷鏁版嵁锛岃冻澶熷睍绀哄畬鏁?RTP/RTCP 鍖?
-        // 鏂囨湰瀛楁锛氫繚鐣?512 瀛楃
-        int limit = isHexField ? 2048 : 512;
-        if (str.length() > limit) {
-            int omittedBytes = isHexField ? (str.length() - limit) / 3 : str.length() - limit;
-            return str.left(limit) + "... [Omitted " + QString::number(omittedBytes) + " bytes]";
+    // Build minimal JSON for disk storage (rawDetails is stripped in pipeline)
+    {
+        QJsonObject detail;
+        detail["frame"] = packet.frameNumber;
+        detail["time"] = packet.relativeTime;
+        detail["protocol"] = packet.protocol;
+        detail["src"] = packet.source;
+        detail["dst"] = packet.destination;
+        detail["len"] = static_cast<int>(packet.length);
+        detail["info"] = packet.info;
+        if (packet.hasRtp) {
+            detail["rtp_seq"] = static_cast<int>(packet.rtpSeq);
+            detail["rtp_ssrc"] = QString::number(packet.rtpSsrc, 16);
+            detail["rtp_ts"] = static_cast<double>(packet.rtpTimestamp);
         }
-        return str;
-    };
-
-    QJsonObject slimDetails = packet.rawDetails;
-    auto keys = slimDetails.keys();
-    for (const QString& key : keys) {
-        QJsonValue val = slimDetails.value(key);
-        if (val.isString()) {
-            QString str = val.toString();
-            if (str.length() > 512) {
-                slimDetails.insert(key, slimValue(str));
-            }
-        } else if (val.isObject()) {
-            // 閫掑綊澶勭悊宓屽瀵硅薄 (濡?data 鑺傜偣涓嬬殑瀛楁)
-            QJsonObject subObj = val.toObject();
-            auto subKeys = subObj.keys();
-            bool modified = false;
-            for (const QString& sk : subKeys) {
-                if (subObj.value(sk).isString() && subObj.value(sk).toString().length() > 512) {
-                    QString s = subObj.value(sk).toString();
-                    subObj.insert(sk, slimValue(s));
-                    modified = true;
-                }
-            }
-            if (modified) slimDetails.insert(key, subObj);
+        if (packet.isLoss) detail["loss"] = true;
+        if (packet.isDisorder) detail["disorder"] = true;
+        if (!packet.rtpPayloadHex.isEmpty()) {
+            detail["rtp_payload"] = packet.rtpPayloadHex.left(4096);
         }
-    }
 
-    QJsonDocument doc(slimDetails);
-    if (!doc.isNull()) {
+        QJsonDocument doc(detail);
         m_indexer.appendPacket(static_cast<quint64>(packet.frameNumber), doc.toJson(QJsonDocument::Compact));
     }
 
@@ -370,36 +353,15 @@ void CaptureContext::analyzeSpsPpsH265(const QByteArray& vps, const QByteArray& 
 }
 
 void CaptureContext::detectCodecFromRtsp(const nccs::TSharkPacket& packet) {
-    // Auto-detect H.265 from SDP in RTSP DESCRIBE response
+    // Auto-detect H.265 from protocol or info field (rawDetails is stripped in pipeline)
     if (m_isH265) return; // Already detected
-    
-    // Check rawDetails for H265/HEVC in rtpmap
-    if (packet.rawDetails.contains("rtpmap")) {
-        QString rtpmap = packet.rawDetails.value("rtpmap").toString();
-        if (rtpmap.contains("H265", Qt::CaseInsensitive) || rtpmap.contains("HEVC", Qt::CaseInsensitive)) {
-            m_isH265 = true;
-            qInfo() << "[CaptureContext] Auto-detected H.265/HEVC codec from SDP";
-        }
-    }
-    
-    // Also check info field for H265
-    if (packet.info.contains("H265", Qt::CaseInsensitive) || packet.info.contains("HEVC", Qt::CaseInsensitive)) {
+
+    if (packet.protocol.contains("H265", Qt::CaseInsensitive) ||
+        packet.protocol.contains("HEVC", Qt::CaseInsensitive) ||
+        packet.info.contains("H265", Qt::CaseInsensitive) ||
+        packet.info.contains("HEVC", Qt::CaseInsensitive)) {
         m_isH265 = true;
-        qInfo() << "[CaptureContext] Auto-detected H.265/HEVC codec from RTSP info";
-    }
-    
-    // Check rawDetails for sdp-related fields
-    auto keys = packet.rawDetails.keys();
-    for (const QString& key : keys) {
-        QString val;
-        QJsonValue jv = packet.rawDetails.value(key);
-        if (jv.isString()) val = jv.toString();
-        else if (jv.isObject()) val = QJsonDocument(jv.toObject()).toJson(QJsonDocument::Compact);
-        if (val.contains("H265", Qt::CaseInsensitive) || val.contains("HEVC", Qt::CaseInsensitive)) {
-            m_isH265 = true;
-            qInfo() << "[CaptureContext] Auto-detected H.265/HEVC from field:" << key;
-            break;
-        }
+        qInfo() << "[CaptureContext] Auto-detected H.265/HEVC codec";
     }
 }
 

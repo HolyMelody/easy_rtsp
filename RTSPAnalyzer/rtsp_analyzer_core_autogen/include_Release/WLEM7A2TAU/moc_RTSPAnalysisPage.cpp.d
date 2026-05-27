@@ -1,5 +1,7 @@
 D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/rtsp_analyzer_core_autogen/include_Release/WLEM7A2TAU/moc_RTSPAnalysisPage.cpp: D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/AnalysisSessionStore.h \
+  D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/AudioVideoSyncAnalyzer.h \
+  D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/AudioVideoSyncModels.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/CodecScorer.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/ComplianceScorer.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/analysis/MermaidGenerator.h \
@@ -12,6 +14,7 @@ D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/rtsp_analyzer_core_auto
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/infrastructure/network/ProbeClient.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/infrastructure/network/TSharkProcess.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/ui/qt/AiEvidenceProvider.h \
+  D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/ui/qt/AudioAnalysisWidget.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/ui/qt/DiagnosticTimelineWidget.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/ui/qt/ExpertTableModel.h \
   D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/src/ui/qt/GopBarWidget.h \
@@ -274,6 +277,7 @@ D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/RTSPAnalyzer/rtsp_analyzer_core_auto
   E:/QT/6.11.0/msvc2022_64/include/QtNetwork/qtnetworkglobal.h \
   E:/QT/6.11.0/msvc2022_64/include/QtWidgets/QCheckBox \
   E:/QT/6.11.0/msvc2022_64/include/QtWidgets/QComboBox \
+  E:/QT/6.11.0/msvc2022_64/include/QtWidgets/QFrame \
   E:/QT/6.11.0/msvc2022_64/include/QtWidgets/QGridLayout \
   E:/QT/6.11.0/msvc2022_64/include/QtWidgets/QGroupBox \
   E:/QT/6.11.0/msvc2022_64/include/QtWidgets/QHBoxLayout \

@@ -12,6 +12,7 @@
 #include <QStyleOptionViewItem>
 #include <QModelIndex>
 #include <QPalette>
+#include <QRegularExpression>
 #include <QVariantList>
 #include <QElapsedTimer>
 #include <QDebug>
@@ -95,6 +96,141 @@ QFont monoFont(int pixelSize, bool bold = false)
     return f;
 }
 
+// Escape HTML special characters.
+static QString escapeHtml(const QString& s)
+{
+    QString out;
+    out.reserve(s.size());
+    for (QChar c : s) {
+        switch (c.unicode()) {
+        case '&':  out += QStringLiteral("&amp;"); break;
+        case '<':  out += QStringLiteral("&lt;"); break;
+        case '>':  out += QStringLiteral("&gt;"); break;
+        case '"':  out += QStringLiteral("&quot;"); break;
+        default:   out += c;
+        }
+    }
+    return out;
+}
+
+// Apply inline markdown transforms to an already-HTML-escaped string.
+// Handles **bold**, *italic*, `inline code`, ~~strikethrough~~.
+static QString inlineMarkdown(const QString& escaped)
+{
+    QString s = escaped;
+
+    // Inline code: `text`
+    s.replace(QRegularExpression(QStringLiteral("`([^`]+)`")),
+              QStringLiteral("<code style='background:#F1F5F9;border-radius:3px;padding:1px 4px;font-family:Consolas,monospace;'>\\1</code>"));
+
+    // Bold: **text**
+    s.replace(QRegularExpression(QStringLiteral("\\*\\*(.+?)\\*\\*")),
+              QStringLiteral("<b>\\1</b>"));
+
+    // Italic: *text* (but not ** which is bold)
+    s.replace(QRegularExpression(QStringLiteral("(?<!\\*)\\*(?!\\*)(.+?)(?<!\\*)\\*(?!\\*)")),
+              QStringLiteral("<i>\\1</i>"));
+
+    // Strikethrough: ~~text~~
+    s.replace(QRegularExpression(QStringLiteral("~~(.+?)~~")),
+              QStringLiteral("<s>\\1</s>"));
+
+    return s;
+}
+
+// Convert a subset of Markdown to HTML for QTextDocument rendering.
+// Handles: **bold**, *italic*, `code`, ```code blocks```, headers (#),
+// unordered lists (- / *), and paragraphs.
+static QString markdownToHtml(const QString& markdown)
+{
+    QStringList lines = markdown.split('\n');
+    QString html;
+    bool inCodeBlock = false;
+    bool inList = false;
+
+    for (int i = 0; i < lines.size(); ++i) {
+        QString line = lines.at(i);
+
+        // Fenced code block toggle
+        if (line.trimmed().startsWith(QStringLiteral("```"))) {
+            if (inCodeBlock) {
+                html += QStringLiteral("</pre>");
+                inCodeBlock = false;
+            } else {
+                if (inList) { html += QStringLiteral("</ul>"); inList = false; }
+                html += QStringLiteral("<pre style='background:#F1F5F9;border-radius:6px;padding:10px;font-family:Consolas,monospace;font-size:12px;'>");
+                inCodeBlock = true;
+            }
+            continue;
+        }
+
+        if (inCodeBlock) {
+            html += escapeHtml(line) + QStringLiteral("\n");
+            continue;
+        }
+
+        // Empty line → paragraph break
+        if (line.trimmed().isEmpty()) {
+            if (inList) { html += QStringLiteral("</ul>"); inList = false; }
+            html += QStringLiteral("<br>");
+            continue;
+        }
+
+        // Headers
+        if (line.startsWith(QStringLiteral("### "))) {
+            if (inList) { html += QStringLiteral("</ul>"); inList = false; }
+            html += QStringLiteral("<b style='font-size:13px;'>") + inlineMarkdown(escapeHtml(line.mid(4))) + QStringLiteral("</b><br>");
+            continue;
+        }
+        if (line.startsWith(QStringLiteral("## "))) {
+            if (inList) { html += QStringLiteral("</ul>"); inList = false; }
+            html += QStringLiteral("<b style='font-size:14px;'>") + inlineMarkdown(escapeHtml(line.mid(3))) + QStringLiteral("</b><br>");
+            continue;
+        }
+        if (line.startsWith(QStringLiteral("# "))) {
+            if (inList) { html += QStringLiteral("</ul>"); inList = false; }
+            html += QStringLiteral("<b style='font-size:15px;'>") + inlineMarkdown(escapeHtml(line.mid(2))) + QStringLiteral("</b><br>");
+            continue;
+        }
+
+        // Horizontal rule
+        if (line.trimmed() == QStringLiteral("---") || line.trimmed() == QStringLiteral("***")) {
+            if (inList) { html += QStringLiteral("</ul>"); inList = false; }
+            html += QStringLiteral("<hr style='border:none;border-top:1px solid #E2E8F0;margin:8px 0;'>");
+            continue;
+        }
+
+        // Unordered list items
+        if (line.trimmed().startsWith(QStringLiteral("- "))
+            || line.trimmed().startsWith(QStringLiteral("* "))) {
+            if (!inList) { html += QStringLiteral("<ul style='margin:4px 0;padding-left:20px;'>"); inList = true; }
+            QString item = line.trimmed().mid(2);
+            html += QStringLiteral("<li>") + inlineMarkdown(escapeHtml(item)) + QStringLiteral("</li>");
+            continue;
+        }
+
+        // Ordered list items (1. 2. etc.)
+        {
+            static QRegularExpression rxOL(R"(^\s*\d+\.\s+)");
+            auto match = rxOL.match(line);
+            if (match.hasMatch()) {
+                if (!inList) { html += QStringLiteral("<ul style='margin:4px 0;padding-left:20px;list-style-type:decimal;'>"); inList = true; }
+                QString item = line.mid(match.capturedLength());
+                html += QStringLiteral("<li>") + inlineMarkdown(escapeHtml(item)) + QStringLiteral("</li>");
+                continue;
+            }
+        }
+
+        // Regular paragraph line
+        if (inList) { html += QStringLiteral("</ul>"); inList = false; }
+        html += inlineMarkdown(escapeHtml(line)) + QStringLiteral("<br>");
+    }
+
+    if (inCodeBlock) html += QStringLiteral("</pre>");
+    if (inList) html += QStringLiteral("</ul>");
+    return html;
+}
+
 // Build a configured QTextDocument used both for measurement and paint.
 // Markdown for assistant, plain text for everyone else.
 std::unique_ptr<QTextDocument> makeBodyDoc(const QString& role,
@@ -112,7 +248,8 @@ std::unique_ptr<QTextDocument> makeBodyDoc(const QString& role,
             .arg(bodyColor.name()));
 
     if (role == "assistant") {
-        doc->setMarkdown(content);
+        const QString html = markdownToHtml(content);
+        doc->setHtml(html);
     } else {
         doc->setPlainText(content);
     }

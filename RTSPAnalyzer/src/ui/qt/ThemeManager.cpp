@@ -48,13 +48,8 @@ void ThemeManager::setMode(Mode mode) {
 }
 
 void ThemeManager::loadFromSettings() {
-    QSettings settings(kOrganization, kApplication);
-    const QString value = settings.value(kModeKey, QString(kLightValue)).toString();
-    if (value.compare(kDarkValue, Qt::CaseInsensitive) == 0) {
-        m_mode = Mode::Dark;
-    } else {
-        m_mode = Mode::Light;
-    }
+    // Force Light theme - dark theme only applies to AI Analysis tab
+    m_mode = Mode::Light;
 }
 
 void ThemeManager::saveToSettings() const {

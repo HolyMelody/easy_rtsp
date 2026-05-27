@@ -19,6 +19,7 @@
 
 #include "ui/qt/RTSPAnalysisPage.h"
 #include "ui/qt/UiTheme.h"
+#include "ui/qt/ThemeManager.h"
 #include "infrastructure/network/TSharkProcess.h"
 #include "analysis/RTSPDataModels.h"
 #include "analysis/NALUParser.h"
@@ -151,6 +152,11 @@ int main(int argc, char* argv[])
 
     // Apply Fluent x Apple hybrid theme (Fusion style + global QSS + token font).
     nccs::theme::applyGlobal(&app);
+
+    // Reapply global theme when mode changes
+    QObject::connect(&ThemeManager::instance(), &ThemeManager::modeChanged, &app, [&app](ThemeManager::Mode) {
+        nccs::theme::applyGlobal(&app);
+    });
 
     // Create and show main window
     RTSPAnalysisPage analysisPage;

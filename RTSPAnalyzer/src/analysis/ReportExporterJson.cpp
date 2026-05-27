@@ -1,5 +1,6 @@
 ﻿#include "ReportExporterJson.h"
 #include <QJsonDocument>
+#include "analysis/ScoresUpdater.h"
 #include <QFile>
 #include <QTextStream>
 #include <QDateTime>
@@ -175,7 +176,7 @@ QJsonArray ReportExporterJson::exportAnomalies(const QVector<Anomaly>& anomalies
     return array;
 }
 
-QJsonObject ReportExporterJson::exportScores(const ComplianceScore& compliance, const TransportHealthScore& transport, const CodecScore& codec)
+QJsonObject ReportExporterJson::exportScores(const ComplianceScore& compliance, const TransportHealthScore& transport, const CodecScore& codec, const AudioScore& audio)
 {
     QJsonObject scores;
     
@@ -198,9 +199,24 @@ QJsonObject ReportExporterJson::exportScores(const ComplianceScore& compliance, 
         {"iToPRatio", codec.iToPRatio},
         {"missingSpsPpsCount", codec.missingSpsPpsCount}
     });
+    scores["audio"] = QJsonObject({
+        {"streamIntegrity", audio.streamIntegrity},
+        {"syncAlignment", audio.syncAlignment},
+        {"continuity", audio.continuity},
+        {"overallScore", audio.overallScore},
+        {"packetLossRate", audio.packetLossRate},
+        {"jitterMs", audio.jitterMs},
+        {"delayMs", audio.delayMs},
+        {"decodedFrames", QString::number(audio.decodedFrames)},
+        {"droppedBytes", QString::number(audio.droppedBytes)},
+        {"backpressureEvents", QString::number(audio.backpressureEvents)},
+        {"hasAudioTrack", audio.hasAudioTrack}
+    });
     
-    // Calculate overall score (simple average)
-    double overallScore = (compliance.overallScore + transport.overallScore + codec.overallScore) / 3.0;
+    // Calculate overall score (audio is included only when a real track exists)
+    const double overallScore = audio.hasAudioTrack
+        ? (compliance.overallScore + transport.overallScore + codec.overallScore + audio.overallScore) / 4.0
+        : (compliance.overallScore + transport.overallScore + codec.overallScore) / 3.0;
     scores["overall"] = QJsonObject({
         {"score", overallScore},
         {"grade", overallScore >= 90 ? "A" : overallScore >= 80 ? "B" : overallScore >= 70 ? "C" : overallScore >= 60 ? "D" : "F"},

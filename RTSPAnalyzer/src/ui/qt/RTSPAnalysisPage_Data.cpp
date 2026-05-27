@@ -102,6 +102,49 @@ QString displayProtocolBucket(const PacketSummary& packet)
     return proto.isEmpty() ? QString("Other") : proto;
 }
 
+QString mediaStreamSignature(const SDPMediaDesc& media)
+{
+    QStringList parts;
+    parts.reserve(12 + media.attributes.size() * 2);
+    parts << media.mediaType
+          << QString::number(media.port)
+          << media.transport
+          << QString::number(media.payloadType)
+          << media.codec
+          << QString::number(media.clockRate)
+          << media.profileLevelId
+          << media.controlUrl
+          << media.spropParameterSets;
+
+    for (auto it = media.attributes.constBegin(); it != media.attributes.constEnd(); ++it) {
+        parts << it.key() << it.value();
+    }
+
+    return parts.join('|');
+}
+
+void dedupeMediaStreams(SDPInfo& info)
+{
+    if (info.mediaStreams.size() < 2) {
+        return;
+    }
+
+    QVector<SDPMediaDesc> uniqueStreams;
+    uniqueStreams.reserve(info.mediaStreams.size());
+    QSet<QString> seen;
+    for (const auto& media : info.mediaStreams) {
+        const QString signature = mediaStreamSignature(media);
+        if (seen.contains(signature)) {
+            continue;
+        }
+        seen.insert(signature);
+        uniqueStreams.append(media);
+    }
+
+    if (uniqueStreams.size() != info.mediaStreams.size()) {
+        info.mediaStreams = uniqueStreams;
+    }
+}
 
 AudioStreamInfo buildAudioStreamInfoFromSdp(const SDPInfo& sdpInfo)
 {
@@ -563,6 +606,7 @@ void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
         }
     }
 
+    dedupeMediaStreams(merged);
     m_lastSdpInfo = merged;
     m_currentAudioStreamInfo = buildAudioStreamInfoFromSdp(merged);
     m_sessionStore.updateRtpStreamSdpInfo(merged);
@@ -646,6 +690,25 @@ void RTSPAnalysisPage::onRtpStatsUpdated(const RTPStats& stats)
                                   .arg(effectiveStats.corruptPackets));
     }
     markAiContextDirty();
+}
+
+void RTSPAnalysisPage::syncAudioStreamRuntimeStats()
+{
+    if (!m_videoWidget || !m_videoWidget->getPlayer()) {
+        return;
+    }
+
+    const auto playerStats = m_videoWidget->getPlayer()->getStreamStats();
+    m_currentAudioStreamInfo.packetsReceived = static_cast<quint64>(qMax<qint64>(0, playerStats.packetsReceived));
+    m_currentAudioStreamInfo.packetsLost = static_cast<quint64>(qMax<qint64>(0, playerStats.packetsLost));
+    m_currentAudioStreamInfo.sinkWrites = static_cast<quint64>(qMax<qint64>(0, playerStats.audioSinkWrites));
+    m_currentAudioStreamInfo.partialWrites = static_cast<quint64>(qMax<qint64>(0, playerStats.audioPartialWrites));
+    m_currentAudioStreamInfo.droppedBytes = static_cast<quint64>(qMax<qint64>(0, playerStats.audioDroppedBytes));
+    m_currentAudioStreamInfo.backpressureEvents = static_cast<quint64>(qMax<qint64>(0, playerStats.audioBackpressureEvents));
+
+    if (m_audioAnalysisWidget) {
+        m_audioAnalysisWidget->setAudioStreamInfo(m_currentAudioStreamInfo);
+    }
 }
 
 void RTSPAnalysisPage::onNaluCaptured(const NALUInfo& info)
@@ -786,6 +849,10 @@ void RTSPAnalysisPage::onConnectionStatusChanged(const QString& status)
 
 void RTSPAnalysisPage::onErrorOccurred(const QString& error)
 {
+    if (isAuthenticationFailure(error)) {
+        handlePlaybackErrorText(error);
+        return;
+    }
     if (m_statusLabel) {
         m_statusLabel->setText(QString("Error: %1").arg(error));
     }
@@ -1043,9 +1110,10 @@ void RTSPAnalysisPage::onProbeConnectionChanged(bool connected)
         m_probeInlineSummaryLabel->setText("Waiting for probe data");
         m_probeInlineSummaryLabel->setToolTip("Backend probe is disconnected");
     }
-    if (m_probeSummaryLabel && !connected) {
-        m_probeSummaryLabel->setText("Backend summary: waiting for data");
+    if (!connected) {
+        m_hasProbeSummary = false;
     }
+    updateStreamHealthSummary();
 
     if (connected) {
         if (m_probeClient) {
@@ -1143,6 +1211,51 @@ void RTSPAnalysisPage::updateQoSDisplay(const RTPStats& stats)
     widgets.lossValLabel = m_lossValLabel;
     widgets.useBackendTruth = m_useBackendTruth;
     nccs::updateQoSDisplay(stats, widgets);
+    updateStreamHealthSummary();
+}
+
+void RTSPAnalysisPage::updateStreamHealthSummary()
+{
+    if (!m_probeSummaryRtspLabel || !m_probeSummaryRuntimeLabel || !m_probeSummaryTransportLabel || !m_probeSummaryBufferLabel) {
+        return;
+    }
+
+    const QString runtimeText = m_sessionRuntimeLabel
+        ? m_sessionRuntimeLabel->text().trimmed()
+        : QStringLiteral("--:--");
+    const QString urlText = redactRtspUrl(m_activeSessionUrl.isEmpty()
+        ? (m_urlInput ? m_urlInput->text().trimmed() : QString())
+        : m_activeSessionUrl);
+    const auto lineHtml = [](const QString& label, const QString& value) {
+        return QString("<span style=\"color:#64748B;font-weight:700;\">%1:</span> <span>%2</span>")
+            .arg(label, value.toHtmlEscaped());
+    };
+
+    if (!m_hasProbeSummary) {
+        m_probeSummaryRtspLabel->setText(QString("<div>%1</div>").arg(lineHtml("RTSP", urlText)));
+        m_probeSummaryRuntimeLabel->setText(QString("<div>%1</div>").arg(lineHtml("Runtime", runtimeText)));
+        m_probeSummaryTransportLabel->setText("<div><span style=\"color:#64748B;font-weight:700;\">Transport:</span> <span>waiting for data</span></div>");
+        m_probeSummaryBufferLabel->setText("<div><span style=\"color:#64748B;font-weight:700;\">Buffer:</span> <span>waiting for data</span></div>");
+        m_probeSummaryRtspLabel->setToolTip("Stream Health Summary");
+        return;
+    }
+
+    const QString transportLine = QString("PPS %1 | Bitrate %2 kbps | Loss %3% | Jitter %4 ms")
+        .arg(QString::number(m_lastProbeSummary.pps, 'f', 1))
+        .arg(QString::number(m_lastProbeSummary.bitrateKbps, 'f', 1))
+        .arg(QString::number(m_lastProbeSummary.packetLossRate, 'f', 2))
+        .arg(QString::number(m_lastProbeSummary.jitterMs, 'f', 1));
+
+    const QString bufferLine = QString("Buffer %1 ms | Overflow %2 | Underflow %3")
+        .arg(QString::number(m_lastProbeSummary.bufferWatermark, 'f', 1))
+        .arg(m_lastProbeSummary.bufferOverflows)
+        .arg(m_lastProbeSummary.bufferUnderflows);
+
+    m_probeSummaryRtspLabel->setText(QString("<div>%1</div>").arg(lineHtml("RTSP", urlText)));
+    m_probeSummaryRuntimeLabel->setText(QString("<div>%1</div>").arg(lineHtml("Runtime", runtimeText)));
+    m_probeSummaryTransportLabel->setText(QString("<div>%1</div>").arg(lineHtml("Transport", transportLine)));
+    m_probeSummaryBufferLabel->setText(QString("<div>%1</div>").arg(lineHtml("Buffer", bufferLine)));
+    m_probeSummaryRtspLabel->setToolTip(QString("Backend probe transport summary\n%1").arg(bufferLine));
 }
 
 void RTSPAnalysisPage::updateLossLabels(const RTPStats& stats)
@@ -1202,18 +1315,25 @@ void RTSPAnalysisPage::updateScores()
 
     ScoresContext ctx;
     ctx.analyzer = m_analyzer;
-    ctx.complianceScorer = m_complianceScorer;
-    ctx.transportScorer = m_transportScorer;
-    ctx.codecScorer = m_codecScorer;
+    ctx.complianceScorer = m_complianceScorer.get();
+    ctx.transportScorer = m_transportScorer.get();
+    ctx.codecScorer = m_codecScorer.get();
     ctx.complianceTable = m_complianceTable;
     ctx.overallScoreLabel = m_overallScoreLabel;
     ctx.scoreCategoryLabel = m_scoreCategoryLabel;
     ctx.transportScoreLabel = m_transportScoreLabel;
     ctx.codecScoreLabel = m_codecScoreLabel;
     ctx.complianceScoreLabel = m_complianceScoreLabel;
+    ctx.audioScoreLabel = m_audioScoreLabel;
     ctx.qosSamples = &m_sessionStore.qosSamples();
     ctx.gopHistory = &m_sessionStore.naluHistory();
     ctx.lastSdpInfo = &m_lastSdpInfo;
+    ctx.audioStreamInfo = &m_currentAudioStreamInfo;
+    AudioVideoSyncMetrics audioSyncMetrics;
+    if (m_analyzer && m_analyzer->getAudioVideoSyncAnalyzer()) {
+        audioSyncMetrics = m_analyzer->getAudioVideoSyncAnalyzer()->getCurrentMetrics();
+        ctx.audioSyncMetrics = &audioSyncMetrics;
+    }
     const AssessmentSnapshot snapshot = nccs::buildAssessmentSnapshot(ctx);
     setDeductions(snapshot.compliance.deductionDetails);
     nccs::applyAssessmentSnapshot(ctx, snapshot);
@@ -1314,7 +1434,7 @@ void RTSPAnalysisPage::markTabRefreshDirty(QWidget* tabWidget)
     if (tabWidget) {
         m_dirtyTabs.insert(tabWidget);
         if (m_uiRefreshTimer && !m_uiRefreshTimer->isActive()) {
-            m_uiRefreshTimer->start(33);
+            m_uiRefreshTimer->start(100);
         }
     }
 }
@@ -1351,7 +1471,7 @@ void RTSPAnalysisPage::processDeferredUiRefresh()
     // Only keep draining when the active tab is still dirty after a refresh pass.
     QWidget* active = m_analysisTabs->currentWidget();
     if (m_uiRefreshTimer && active && m_dirtyTabs.contains(active)) {
-        m_uiRefreshTimer->start(33);
+        m_uiRefreshTimer->start(100);
     }
 
     if (m_analysisTabs->currentWidget() == m_aiAnalysisWidget) {
