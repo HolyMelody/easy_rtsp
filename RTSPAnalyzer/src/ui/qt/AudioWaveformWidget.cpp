@@ -215,11 +215,13 @@ void AudioWaveformWidget::paintEvent(QPaintEvent* event) {
     painter.fillRect(canvasRect, m_colorBackground);
 
     if (m_pcmData.isEmpty()) {
-        // Draw "no data" message
+        // Draw "no data" message with more emphasis
         painter.setPen(m_colorText);
-        painter.setFont(font());
+        QFont font = this->font();
+        font.setPointSize(font.pointSize() + 2);
+        painter.setFont(font);
         painter.drawText(canvasRect, Qt::AlignCenter,
-                        tr("No audio data available"));
+                        tr("⚠ No Audio Data\n\nRun RTSP analysis to capture audio stream data"));
         return;
     }
 
@@ -338,10 +340,10 @@ void AudioWaveformWidget::renderWaveform() {
     // Draw time axis labels
     painter.setPen(m_colorText);
     painter.setFont(QFont("Arial", 9));
-    int timeStep = qMax(1, static_cast<int>(leftChannel.size() / (4 * m_sampleRate))); // 4 labels
-    for (int i = 0; i <= 4 && timeStep > 0; ++i) {
+    double displayDuration = static_cast<double>(leftChannel.size()) / m_sampleRate;
+    for (int i = 0; i <= 4; ++i) {
         int x = (i * canvasRect.width()) / 4;
-        double time = (startSample + i * timeStep * m_sampleRate) / static_cast<double>(m_sampleRate);
+        double time = startSample / static_cast<double>(m_sampleRate) + i * displayDuration / 4.0;
         QString timeStr = QString::asprintf("%.1fs", time);
         painter.drawText(x - 15, canvasRect.height() - 5, 30, 15, Qt::AlignHCenter, timeStr);
     }
@@ -476,13 +478,14 @@ void AudioWaveformWidget::drawWaveformChannel(QPainter& painter, const QRect& re
 
     int downsample = calculateDownsampleFactor(channelData.size(), rect.width());
     int centerY = rect.top() + rect.height() / 2;
+    int totalSamples = channelData.size();
 
     QPainterPath path;
     bool firstPoint = true;
 
-    for (int i = 0; i < channelData.size(); i += downsample) {
+    for (int i = 0; i < totalSamples; i += downsample) {
         double normalized = channelData[i] / 32768.0;  // Normalize to [-1, 1]
-        int x = rect.left() + (i / downsample) * rect.width() / (channelData.size() / downsample);
+        int x = rect.left() + static_cast<long long>(i) * rect.width() / totalSamples;
         int y = centerY - normalized * rect.height() / 2;
 
         if (firstPoint) {
@@ -491,6 +494,14 @@ void AudioWaveformWidget::drawWaveformChannel(QPainter& painter, const QRect& re
         } else {
             path.lineTo(x, y);
         }
+    }
+
+    // Extend to right edge to ensure full-width coverage
+    int lastX = rect.left() + static_cast<long long>(totalSamples - 1) * rect.width() / totalSamples;
+    if (lastX < rect.right()) {
+        double normalized = channelData[totalSamples - 1] / 32768.0;
+        int y = centerY - normalized * rect.height() / 2;
+        path.lineTo(rect.right(), y);
     }
 
     painter.setPen(QPen(m_colorWaveform, 1));
@@ -518,6 +529,56 @@ QVector<qint16> AudioWaveformWidget::extractChannel(int channelIndex, int downsa
     return result;
 }
 
+// Cooley-Tukey radix-2 in-place FFT (decimation-in-time)
+static void fftInPlace(QVector<float>& re, QVector<float>& im) {
+    const int n = re.size();
+
+    // Bit-reversal permutation
+    for (int i = 1, j = 0; i < n; ++i) {
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) {
+            j ^= bit;
+        }
+        j ^= bit;
+        if (i < j) {
+            std::swap(re[i], re[j]);
+            std::swap(im[i], im[j]);
+        }
+    }
+
+    // Cooley-Tukey butterfly stages
+    for (int len = 2; len <= n; len <<= 1) {
+        const float angle = -2.0f * static_cast<float>(M_PI) / static_cast<float>(len);
+        const float wlenRe = std::cos(angle);
+        const float wlenIm = std::sin(angle);
+
+        for (int i = 0; i < n; i += len) {
+            float wRe = 1.0f;
+            float wIm = 0.0f;
+            for (int j = 0; j < len / 2; ++j) {
+                const float uRe = re[i + j];
+                const float uIm = im[i + j];
+                const float vRe = re[i + j + len / 2] * wRe - im[i + j + len / 2] * wIm;
+                const float vIm = re[i + j + len / 2] * wIm + im[i + j + len / 2] * wRe;
+                re[i + j] = uRe + vRe;
+                im[i + j] = uIm + vIm;
+                re[i + j + len / 2] = uRe - vRe;
+                im[i + j + len / 2] = uIm - vIm;
+                const float newWRe = wRe * wlenRe - wIm * wlenIm;
+                const float newWIm = wRe * wlenIm + wIm * wlenRe;
+                wRe = newWRe;
+                wIm = newWIm;
+            }
+        }
+    }
+}
+
+static int nextPowerOf2(int n) {
+    int p = 1;
+    while (p < n) p <<= 1;
+    return p;
+}
+
 void AudioWaveformWidget::computeSpectrum(const QVector<qint16>& channelData,
                                           QVector<float>& output) {
     if (channelData.isEmpty()) {
@@ -525,38 +586,39 @@ void AudioWaveformWidget::computeSpectrum(const QVector<qint16>& channelData,
         return;
     }
 
-    // Simple DFT-based spectrum analysis
-    // For production, consider using FFTW or Qt's built-in FFT
-    int bins = m_spectrumBins;
+    const int bins = m_spectrumBins;
+    const int rawSize = qMin(4096, static_cast<int>(channelData.size()));
+    const int fftSize = nextPowerOf2(rawSize);
+
+    // Use thread-local buffers to avoid per-frame allocation
+    thread_local QVector<float> reBuf;
+    thread_local QVector<float> imBuf;
+    reBuf.resize(fftSize);
+    imBuf.resize(fftSize);
+
+    // Copy with Hann window and normalization
+    const float norm = 1.0f / 32768.0f;
+    const float windowScale = 2.0f / static_cast<float>(rawSize - 1);
+    for (int i = 0; i < rawSize; ++i) {
+        const float w = 0.5f * (1.0f - std::cos(static_cast<float>(M_PI) * i * windowScale));
+        reBuf[i] = static_cast<float>(channelData[i]) * norm * w;
+        imBuf[i] = 0.0f;
+    }
+    for (int i = rawSize; i < fftSize; ++i) {
+        reBuf[i] = 0.0f;
+        imBuf[i] = 0.0f;
+    }
+
+    // In-place FFT: O(N log N) instead of O(N*K)
+    fftInPlace(reBuf, imBuf);
+
+    // Extract magnitude spectrum for requested bins
     output.resize(bins);
-
-    // Limit to a reasonable window size
-    int windowSize = qMin(4096, static_cast<int>(channelData.size()));
-    QVector<float> window(windowSize);
-
-    for (int i = 0; i < windowSize; ++i) {
-        window[i] = channelData[i] / 32768.0f;  // Normalize
-    }
-
-    // Hann window for spectral analysis
-    for (int i = 0; i < windowSize; ++i) {
-        float hanningCoeff = 0.5f * (1.0f - std::cos(2.0f * M_PI * i / (windowSize - 1)));
-        window[i] *= hanningCoeff;
-    }
-
-    // Simple power spectrum (magnitude)
+    const int halfFft = fftSize / 2;
     for (int k = 0; k < bins; ++k) {
-        float realPart = 0.0f;
-        float imagPart = 0.0f;
-
-        for (int n = 0; n < windowSize; ++n) {
-            float angle = -2.0f * M_PI * k * n / windowSize;
-            realPart += window[n] * std::cos(angle);
-            imagPart += window[n] * std::sin(angle);
-        }
-
-        float magnitude = std::sqrt(realPart * realPart + imagPart * imagPart);
-        output[k] = toDb(magnitude);
+        const int idx = (k * halfFft) / bins;
+        const float mag = std::sqrt(reBuf[idx] * reBuf[idx] + imBuf[idx] * imBuf[idx]);
+        output[k] = toDb(mag);
     }
 }
 
