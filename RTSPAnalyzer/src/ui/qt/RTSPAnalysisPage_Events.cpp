@@ -143,12 +143,32 @@ void RTSPAnalysisPage::enterSilentMode()
 {
     m_silentMode = true;
     qDebug() << "[PERF][SILENT] enter silent mode";
+
+    // Pause all UI update timers to save CPU when minimized/hidden
+    if (m_uiRefreshTimer) m_uiRefreshTimer->stop();
+    if (m_naluBatchTimer) m_naluBatchTimer->stop();
+    if (m_refreshCountdownTimer) m_refreshCountdownTimer->stop();
+    if (m_periodicUpdateTimer) m_periodicUpdateTimer->stop();
+    if (m_logFileTailer) m_logFileTailer->stop();
+
+    // Pause video rendering
+    if (m_videoWidget) m_videoWidget->setPreviewSuspended(true);
 }
 
 void RTSPAnalysisPage::exitSilentMode()
 {
     m_silentMode = false;
     qDebug() << "[PERF][SILENT] exit silent mode";
+
+    // Resume all UI update timers
+    if (m_uiRefreshTimer) m_uiRefreshTimer->start(100);
+    if (m_naluBatchTimer) m_naluBatchTimer->start(200);
+    if (m_refreshCountdownTimer) m_refreshCountdownTimer->start(200);
+    if (m_periodicUpdateTimer) m_periodicUpdateTimer->start(2000);
+    if (m_logFileTailer) m_logFileTailer->start(500);
+
+    // Resume video rendering
+    if (m_videoWidget) m_videoWidget->setPreviewSuspended(false);
 }
 
 void RTSPAnalysisPage::applyModernStyle()
