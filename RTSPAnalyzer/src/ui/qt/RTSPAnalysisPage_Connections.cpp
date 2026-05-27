@@ -14,6 +14,7 @@
 
 #include "ModernMessageDialog.h"
 #include "analysis/TabVisibilityUpdater.h"
+#include "application/controllers/RTSPPlayerController.h"
 #include "ui/qt/AiChatDelegate.h"
 #include "ui/qt/AiToolCardWidget.h"
 #include "ui/qt/PacketDetailPresenter.h"
@@ -158,8 +159,10 @@ void RTSPAnalysisPage::setupConnections()
                     if (auto* root = findChild<QWidget*>("aiAnalysisRoot")) {
                         root->setStyleSheet(nccs::theme::aiAnalysisPageStyle());
                     }
-                    // Regenerate chat history HTML with correct theme colors
-                    renderAiChatHistory();
+                    // Only the legacy QTextBrowser path needs a full rebuild here.
+                    if (!m_aiChatModel) {
+                        renderAiChatHistory();
+                    }
                     // The chat delegate bakes role colors into a per-row
                     // QTextDocument CSS; wipe the cache so the next paint picks
                     // up the new palette.
@@ -202,6 +205,18 @@ void RTSPAnalysisPage::setupConnections()
                 [this](const QByteArray&, int, int, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize) {
                     if (m_analyzer) {
                         m_analyzer->recordFrameData(bitstreamSize, pts, isAudio, isKeyFrame, pictType);
+                    }
+                });
+        connect(m_videoWidget, &VideoRenderWidget::audioFrameStatsReceived, this,
+                [this](qint64 pts, int bitstreamSize, int, int sampleRate, int) {
+                    if (m_analyzer) {
+                        m_analyzer->recordFrameData(bitstreamSize, pts, true, false, 0, 0, false, sampleRate);
+                    }
+                });
+        connect(m_videoWidget, &VideoRenderWidget::audioPcmReceived, this,
+                [this](int, const QByteArray& pcmData, int sampleRate, int channels) {
+                    if (m_audioAnalysisWidget) {
+                        m_audioAnalysisWidget->setAudioPcmData(pcmData, sampleRate, channels);
                     }
                 });
 
@@ -685,6 +700,10 @@ void RTSPAnalysisPage::onAudioVideoSyncUpdated(const AudioVideoSyncMetrics& metr
 {
     if (m_audioAnalysisWidget) {
         m_audioAnalysisWidget->setSyncMetrics(metrics);
+        if (m_analyzer && m_analyzer->getAudioVideoSyncAnalyzer()) {
+            m_audioAnalysisWidget->updateHistoricalSamples(
+                m_analyzer->getAudioVideoSyncAnalyzer()->getHistoricalSamples());
+        }
     }
 }
 

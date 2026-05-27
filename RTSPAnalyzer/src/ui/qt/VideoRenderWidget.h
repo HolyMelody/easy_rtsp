@@ -36,14 +36,12 @@ private slots:
 
 signals:
     void frameReceived(const QByteArray& frameData, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize);
+    void audioFrameStatsReceived(qint64 pts, int bitstreamSize, int pcmSize, int sampleRate, int channels);
+    void audioPcmReceived(int channelId, const QByteArray& pcmData, int sampleRate, int channels);
     void metadataReceived(int channelId, const nccs::StreamMetadata& metadata);
     void sdpInfoReceived(int channelId, const nccs::SDPInfo& sdpInfo);
     void playbackStatusText(const QString& text);
     void playbackErrorText(const QString& text);
-
-private:
-    void resetMetadataOverlay();
-    void positionMetadataOverlay();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -51,7 +49,6 @@ protected:
 private:
     int m_index;
     QLabel* m_videoContainer;
-    QLabel* m_metadataLabel;
     RTSPPlayerController* m_player;
     QImage m_currentFrame;
     QTimer* m_updateTimer;

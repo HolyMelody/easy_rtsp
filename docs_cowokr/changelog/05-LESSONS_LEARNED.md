@@ -27,6 +27,21 @@
 - Related Commit(s): pending
 
 ---
+- Lesson ID: LL-20260527-003
+- Date: 2026-05-27
+- Task/Scope: AI audio evidence handoff completion
+- Symptom: AI Analysis had audio sync structures in its snapshot/tool contract, but `buildAiEvidenceSnapshot()` did not populate them and `audio_video_sync_status` returned hard-coded audio stream metadata.
+- Root Cause: audio metadata lived only in the page-to-widget SDP update path, while AI evidence wiring only pulled generic session data and left audio-specific fields disconnected.
+- Fix: promoted SDP-derived `AudioStreamInfo` to page-owned session state, populated provider snapshots with analyzer-backed sync metrics/history, added `audio_video_sync_summary` to compact AI context, and replaced placeholder tool output with real snapshot-backed audio fields plus explicit unavailable markers for missing runtime-only counters.
+- New Guardrail Added: when AI evidence needs audio metadata, reuse page/analyzer/session-owned state and return null/unavailable for unknown audio runtime fields instead of fabricating values.
+- Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/AiEvidenceProvider.h; RTSPAnalyzer/src/ui/qt/AiEvidenceProvider.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage.h; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Data.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Session.cpp; docs_cowokr/Architecture/02-AI_USAGE_GUIDE.md; docs_cowokr/Architecture/16-Device-Side-Encoding-Diagnostic-Data-Contract.md
+- Agent Tool-Call Notes: kept the change inside AI evidence/session wiring only; no theme, video freeze, or audio playback optimization work was touched.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if richer audio runtime counters are needed later, add them to page/analyzer session state first and then extend `AiEvidenceProvider`; do not patch provider output with guessed values.
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260526-RTSPPROBE-BOUNDED-CACHES
 - Date: 2026-05-26
 - Task/Scope: RTSPProbe long-run memory growth stabilization
@@ -102,6 +117,21 @@
 - Related Commit(s): pending
 
 ---
+- Lesson ID: LL-20260527-AUDIO-VISUAL-DUAL-VIEWS
+- Date: 2026-05-27
+- Task/Scope: Audio Analysis dual-visual enhancement with sync chart and real PCM waveform
+- Symptom: the Audio Analysis tab exposed text-only sync metrics, but users could not quickly judge A/V drift trend or whether the audio track was continuous, silent, or bursty.
+- Root Cause: `AudioVideoSyncChartWidget` and `AudioWaveformWidget` existed in the repo, but neither was mounted into the main Audio Analysis page, and no UI-facing PCM signal carried real resampled audio into the waveform widget.
+- Fix: rebuilt `AudioAnalysisWidget` into an upper visualization band plus lower info panels, mounted `AudioVideoSyncChartWidget` as the primary view, mounted `AudioWaveformWidget` as the auxiliary view, fed sync history from `AudioVideoSyncAnalyzer`, and forwarded post-resampler `S16` PCM from `RTSPPlayerController` through `VideoRenderWidget` into the audio page.
+- New Guardrail Added: when Audio Analysis needs “is it in sync?” and “is audio alive?” on the same page, use sync history as the primary diagnostic view and real PCM waveform as an auxiliary continuity view; do not substitute waveform-only data for A/V delay evidence.
+- Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/AudioAnalysisWidget.h; RTSPAnalyzer/src/ui/qt/AudioAnalysisWidget.cpp; RTSPAnalyzer/src/ui/qt/AudioVideoSyncChartWidget.cpp; RTSPAnalyzer/src/application/controllers/RTSPPlayerController.cpp; RTSPAnalyzer/src/ui/qt/VideoRenderWidget.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Connections.cpp
+- Agent Tool-Call Notes: kept the work scoped to Audio Analysis visualization wiring and minimal PCM delivery; theme, video freeze, AI completion, and performance tuning paths were left unchanged.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if Audio Analysis loses one of the two visuals again, check three links separately: sync analyzer history -> chart widget, post-resampler PCM -> waveform widget, and page session reset -> audio widget clear.
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260522-003
 - Date: 2026-05-22
 - Task/Scope: frontend/backend rename and root-build consolidation
@@ -174,6 +204,21 @@
 - Environment Judgment: DEV_LOCAL
 - Production Risk Decision: Low
 - Reuse Instruction for Next Agent: if a turn ends with tool protocol payload, add one forced final-answer round before surfacing retry guidance.
+- Related Commit(s): pending
+
+---
+- Lesson ID: LL-20260527-001
+- Date: 2026-05-27
+- Task/Scope: RTSPAnalyzer audio decode and sync-analysis chain
+- Symptom: streams with negotiated audio tracks still played silently, and Audio Analysis stayed in `WAITING_FOR_DATA` with no live audio samples.
+- Root Cause: the player-side stream probe could find an audio stream, but local SDP reconstruction only emitted video media and `RTSPPlayerController::readLoop()` dropped all non-video packets before they reached audio decode or `RTSPAnalyzerThread::recordFrameData(..., isAudio=true)`.
+- Fix: added audio media reconstruction to the player-generated SDP, opened the FFmpeg audio decoder and resampler, routed audio packets through the read loop into PCM output, and emitted live audio frame callbacks so sync metrics and Audio Analysis receive real audio timing.
+- New Guardrail Added: when a new stream type is discovered in `AVFormatContext`, verify both metadata export and runtime packet handling paths are implemented; identifying a stream in SDP alone is not enough.
+- Verification Evidence (paths): RTSPAnalyzer/src/application/controllers/RTSPPlayerController.cpp; RTSPAnalyzer/src/application/controllers/RTSPPlayerController.h; RTSPAnalyzer/src/analysis/RTSPAnalyzerThread.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Data.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Connections.cpp
+- Agent Tool-Call Notes: kept the fix scoped to audio recognition, decode delivery, sync analysis, and Audio Analysis UI injection; did not touch theme or video freeze work.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if audio disappears again, trace the path in this order: player SDP export, audio stream index discovery, audio packet branch in `readLoop()`, `recordFrameData(..., isAudio=true)`, then `AudioAnalysisWidget`.
 - Related Commit(s): pending
 
 ---
@@ -1130,4 +1175,34 @@
 - Environment Judgment: DEV_LOCAL
 - Production Risk Decision: Medium
 - Reuse Instruction for Next Agent: if probe tabs go empty again, check the play entry path and the connected callback before adding any new reconnect loop.
+- Related Commit(s): pending
+
+---
+- Lesson ID: LL-20260527-001
+- Date: 2026-05-27
+- Task/Scope: audio stutter reduction after enabling playback audio
+- Symptom: enabling audio made playback and analysis feel choppy even though basic audio decode succeeded.
+- Root Cause: compressed audio packets were routed through the video preview callback path (`QByteArray` resize/memcpy plus queued UI signal) just to reach analysis, while the decode thread also allocated/free'd a fresh resample buffer for each audio frame and could block on `QAudioSink` backpressure.
+- Fix: split audio analysis into a lightweight timestamp/size/sample-rate callback, kept video preview bytes on the video-only path, reused the PCM resample buffer across frames, and limited audio writes to the sink's free space so decode does not stall on every congested write.
+- New Guardrail Added: audio sync analysis must consume lightweight timing/stat events, not video preview frame payload signals; per-frame PCM alloc/free in the decode loop should be treated as a performance bug unless there is no reusable buffer option.
+- Verification Evidence (paths): RTSPAnalyzer/src/application/controllers/RTSPPlayerController.cpp; RTSPAnalyzer/src/application/controllers/RTSPPlayerController.h; RTSPAnalyzer/src/ui/qt/VideoRenderWidget.cpp; RTSPAnalyzer/src/ui/qt/VideoRenderWidget.h; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Connections.cpp; RTSPAnalyzer/src/analysis/RTSPAnalyzerThread.cpp; RTSPAnalyzer/src/analysis/RTSPAnalyzerThread.h; docs_cowokr/Architecture/16-Device-Side-Encoding-Diagnostic-Data-Contract.md
+- Agent Tool-Call Notes: kept the fix local to the audio decode/output and analysis callback boundary; did not alter theme, video freeze handling, or add new audio charts.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if audio stutter persists, profile the actual `QAudioSink` backend latency and packet cadence first; do not reintroduce audio payload copies into UI signals to patch missing analyzer data.
+- Related Commit(s): pending
+
+---
+- Lesson ID: LL-20260527-004
+- Date: 2026-05-27
+- Task/Scope: second-pass audio stutter control on output hot path
+- Symptom: after removing compressed-audio UI copies, audio enablement could still feel uneven because the decode loop wrote directly into `QAudioSink`, and the waveform helper still depended on high-frequency PCM UI payloads.
+- Root Cause: sink backpressure and waveform forwarding were still coupled to the decode path; even partial/non-blocking writes kept per-frame output logic on the hot path, and full-rate PCM snapshots could recreate UI churn.
+- Fix: added a small software PCM backlog plus `drainAudioOutput()` path, bounded backlog growth with drop accounting, exported audio backpressure/drop counters in `StreamStats`, and reduced waveform PCM delivery to low-frequency bounded snapshots instead of every written chunk.
+- New Guardrail Added: keep device-output PCM and waveform-helper PCM as separate concerns; drain real output from a bounded backlog and rate-limit any UI PCM snapshots.
+- Verification Evidence (paths): RTSPAnalyzer/src/application/controllers/RTSPPlayerController.cpp; RTSPAnalyzer/src/application/controllers/RTSPPlayerController.h; docs_cowokr/Architecture/16-Device-Side-Encoding-Diagnostic-Data-Contract.md
+- Agent Tool-Call Notes: kept this pass focused on audio output pacing and diagnostics; no new charts, theme edits, or video path changes were introduced.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if this still stutters, capture backlog size, partial-write count, and dropped-byte count during a real session before considering a separate audio thread.
 - Related Commit(s): pending

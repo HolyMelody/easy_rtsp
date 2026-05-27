@@ -15,7 +15,6 @@ VideoRenderWidget::VideoRenderWidget(QWidget* parent, int index)
     : QWidget(parent)
     , m_index(index)
     , m_videoContainer(nullptr)
-    , m_metadataLabel(nullptr)
     , m_player(nullptr)
     , m_updateTimer(nullptr)
 {
@@ -32,14 +31,6 @@ VideoRenderWidget::VideoRenderWidget(QWidget* parent, int index)
         m_videoContainer->setScaledContents(true);
         
         layout->addWidget(m_videoContainer);
-
-        // Metadata overlay label
-        m_metadataLabel = new QLabel(this);
-        m_metadataLabel->setStyleSheet("background-color: rgba(255, 255, 255, 230); color: #0F172A; padding: 5px; border: 1px solid #D0D7E2; border-radius: 3px; font-family: 'Consolas'; font-size: 11px;");
-        m_metadataLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-        m_metadataLabel->setText("SPS Metadata: Waiting...");
-        m_metadataLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-        m_metadataLabel->hide(); // Hide initially
         
         // Don't initialize player here - do it lazily when play is called
         // This avoids potential FFmpeg initialization issues during UI construction
@@ -50,8 +41,8 @@ VideoRenderWidget::VideoRenderWidget(QWidget* parent, int index)
         m_updateTimer->start(33); // Poll cheaply; repaint only when a fresh frame arrives.
         
         // Connect frame signal to slot
-        connect(this, &VideoRenderWidget::frameReceived, this, &VideoRenderWidget::handleFrameReceived);
-        connect(this, &VideoRenderWidget::metadataReceived, this, &VideoRenderWidget::handleMetadataReceived);
+        connect(this, &VideoRenderWidget::frameReceived, this, &VideoRenderWidget::handleFrameReceived, Qt::QueuedConnection);
+        connect(this, &VideoRenderWidget::metadataReceived, this, &VideoRenderWidget::handleMetadataReceived, Qt::QueuedConnection);
         
         LOG_INFO("VideoRenderWidget constructor completed successfully");
     } catch (const std::exception& e) {
@@ -93,8 +84,6 @@ void VideoRenderWidget::play(const QString& url)
     LOG_INFO(std::string("VideoRenderWidget::play() called with URL: ") + url.toStdString());
     
     try {
-        resetMetadataOverlay();
-
         // Lazy initialization - create player only when needed
         if (!m_player) {
             LOG_INFO("Creating RTSPPlayerController...");
@@ -110,12 +99,22 @@ void VideoRenderWidget::play(const QString& url)
             // Setup callbacks - use Qt signal for thread-safe frame delivery
             m_player->setVideoFrameCallback([this](int channelId, const char* data, int rgbSize, int width, int height, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, int bitstreamSize) {
                 try {
+                    if (isAudio) {
+                        return;
+                    }
                     if (data && rgbSize > 0 && width > 0 && height > 0) {
                         // Copy data to QByteArray for safe cross-thread delivery
                         QByteArray frameData;
                         frameData.resize(rgbSize);
                         memcpy(frameData.data(), data, rgbSize);
-                        emit frameReceived(frameData, width, height, pts, isAudio, isKeyFrame, pictType, bitstreamSize);
+                        emit frameReceived(frameData,
+                                           width,
+                                           height,
+                                           pts,
+                                           false,
+                                           isKeyFrame,
+                                           pictType,
+                                           bitstreamSize);
                     }
                 } catch (...) {
                     // Ignore frame callback errors
@@ -125,17 +124,31 @@ void VideoRenderWidget::play(const QString& url)
             m_player->setMetadataCallback([this](int channelId, const StreamMetadata& metadata) {
                 emit metadataReceived(channelId, metadata);
             });
+
+            m_player->setAudioFrameStatsCallback([this](int, qint64 pts, int bitstreamSize, int pcmSize, int sampleRate, int channels) {
+                emit audioFrameStatsReceived(pts, bitstreamSize, pcmSize, sampleRate, channels);
+            });
+
+            connect(m_player, &RTSPPlayerController::audioPcmReady, this,
+                    [this](int channelId, const QByteArray& pcmData, int sampleRate, int channels) {
+                        emit audioPcmReceived(channelId, pcmData, sampleRate, channels);
+                    },
+                    Qt::QueuedConnection);
             
             m_player->setSdpInfoCallback([this](int channelId, const SDPInfo& sdpInfo) {
                 emit sdpInfoReceived(channelId, sdpInfo);
             });
             
             m_player->setStatusCallback([this](const std::string& status) {
-                onStatusChanged(status);
+                QMetaObject::invokeMethod(this, [this, status]() {
+                    onStatusChanged(status);
+                }, Qt::QueuedConnection);
             });
             
             m_player->setErrorCallback([this](const std::string& error) {
-                onErrorOccurred(error);
+                QMetaObject::invokeMethod(this, [this, error]() {
+                    onErrorOccurred(error);
+                }, Qt::QueuedConnection);
             });
         }
         
@@ -166,7 +179,6 @@ void VideoRenderWidget::stop()
     } catch (...) {
         // Ignore stop exceptions
     }
-    resetMetadataOverlay();
     m_videoContainer->setText(QString("Video Channel %1\nStopped").arg(m_index));
     m_currentFrame = QImage();
 }
@@ -230,29 +242,7 @@ void VideoRenderWidget::handleFrameReceived(const QByteArray& frameData, int wid
 void VideoRenderWidget::handleMetadataReceived(int channelId, const nccs::StreamMetadata& metadata)
 {
     if (channelId != m_index) return;
-    if (!m_metadataLabel) return;
-
-    if (metadata.codec.trimmed().isEmpty() && metadata.width <= 0 && metadata.height <= 0) {
-        resetMetadataOverlay();
-        return;
-    }
-    
-    QString text = QString("<b>[Live SPS Stats]</b><br/>"
-                           "Codec: %1<br/>"
-                           "Profile: %2<br/>"
-                           "Level: %3<br/>"
-                           "Resolution: %4x%5<br/>"
-                           "Ref Frames: %6")
-            .arg(metadata.codec)
-            .arg(metadata.profile)
-            .arg(QString::number(metadata.level / 10.0, 'f', 1))
-            .arg(metadata.width)
-            .arg(metadata.height)
-            .arg(metadata.extra.value("max_num_ref_frames", "N/A"));
-    
-    m_metadataLabel->setText(text);
-    m_metadataLabel->show();
-    positionMetadataOverlay();
+    Q_UNUSED(metadata);
 }
 
 void VideoRenderWidget::updateFrame()
@@ -289,36 +279,13 @@ void VideoRenderWidget::onErrorOccurred(const std::string& error)
     const QString text = QString::fromStdString(error);
     qDebug() << "[VideoRenderWidget] error:" << text;
     emit playbackErrorText(text);
-    resetMetadataOverlay();
     m_videoContainer->setText(QString("Error: %1").arg(text));
-}
-
-void VideoRenderWidget::resetMetadataOverlay()
-{
-    if (!m_metadataLabel) {
-        return;
-    }
-
-    m_metadataLabel->hide();
-    m_metadataLabel->clear();
-}
-
-void VideoRenderWidget::positionMetadataOverlay()
-{
-    if (!m_metadataLabel || !m_metadataLabel->isVisible()) {
-        return;
-    }
-
-    m_metadataLabel->adjustSize();
-    m_metadataLabel->raise();
-    m_metadataLabel->move(10, 10);
 }
 
 void VideoRenderWidget::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
     m_frameDirty = true;
-    positionMetadataOverlay();
 }
 
 } // namespace nccs

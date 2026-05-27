@@ -113,6 +113,8 @@ void RTSPAnalyzerThread::startAnalysis(const QString& url)
         m_videoFrameCounter = 0;
         m_currentGopIndex = 0;
         m_gopMetrics = GOPMetrics();
+        m_audioClockRateHz = 48000;
+        m_audioFrameCounter = 0;
 
         // Reset audio-video sync analyzer for new session
         if (m_audioVideoSync) {
@@ -155,11 +157,12 @@ void RTSPAnalyzerThread::updateSDPInfo(const SDPInfo& sdpInfo) {
     {
         QMutexLocker locker(&m_mutex);
         m_sdpInfo = sdpInfo;
-        // Also update video codec from SDP
+        // Also update video/audio stream hints from SDP.
         for (const auto& media : m_sdpInfo.mediaStreams) {
             if (media.mediaType == "video") {
                 m_videoCodec = media.codec;
-                break;
+            } else if (media.mediaType == "audio" && media.clockRate > 0) {
+                m_audioClockRateHz = media.clockRate;
             }
         }
         infoCopy = m_sdpInfo;
@@ -209,7 +212,7 @@ void RTSPAnalyzerThread::run()
     m_running = false;
 }
 
-void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, uint16_t rtpSeq, bool hasRtpSeq)
+void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, bool isKeyFrame, int pictType, uint16_t rtpSeq, bool hasRtpSeq, int audioClockRateHz)
 {
     qint64 now = QDateTime::currentMSecsSinceEpoch();
     QMutexLocker locker(&m_mutex);
@@ -222,16 +225,19 @@ void RTSPAnalyzerThread::recordFrameData(int size, qint64 pts, bool isAudio, boo
     }
 
     if (isAudio) {
+        if (audioClockRateHz > 0) {
+            m_audioClockRateHz = audioClockRateHz;
+        }
         m_rtpStats.lastAudioPTS = pts;
+        m_rtpStats.totalPackets++;
+        m_rtpStats.totalBytes += static_cast<quint64>(qMax(size, 0));
 
         // [NEW] Add audio frame timestamp to audio-video sync analyzer
-        if (m_audioVideoSync) {
-            // Convert PTS to microseconds (pts is in milliseconds from recordFrameData)
-            qint64 timestampUs = pts * 1000;  // pts is already in ms
-            // Use rtpSeq as frame number if available, otherwise use a counter
-            static int audioFrameCounter = 0;
-            audioFrameCounter++;
-            m_audioVideoSync->addAudioFrameTimestamp(timestampUs, audioFrameCounter);
+        if (m_audioVideoSync && pts >= 0) {
+            // PTS is in milliseconds from the player callback; sync analyzer expects microseconds.
+            const qint64 timestampUs = pts * 1000;
+            m_audioFrameCounter++;
+            m_audioVideoSync->addAudioFrameTimestamp(timestampUs, m_audioFrameCounter, m_audioClockRateHz);
         }
     } else {
         // 1. RTP Sequence Analysis (New in Sprint 3)

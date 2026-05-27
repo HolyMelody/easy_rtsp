@@ -5,6 +5,10 @@
 #include "analysis/SDPParser.h"
 #include "analysis/NALUParser.h"
 #include <QDateTime>
+#include <QAudioSink>
+#include <QAudioFormat>
+#include <QMediaDevices>
+#include <QIODevice>
 
 #include <iostream>
 #include <memory>
@@ -16,6 +20,7 @@
 #include <atomic>
 #include <algorithm>
 #include <cctype>
+#include <vector>
 
 // Windows includes for D3D (winsock2.h must be before windows.h)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -31,6 +36,9 @@ extern "C" {
 #include <libavutil/avutil.h>
 #include <libavutil/dict.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/channel_layout.h>
+#include <libavutil/samplefmt.h>
+#include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 }
 
@@ -48,6 +56,55 @@ bool isRtspAuthFailureMessage(const std::string& text)
         || lowered.find("authorization") != std::string::npos
         || lowered.find("authentication") != std::string::npos;
 }
+
+int defaultPayloadTypeForCodec(AVCodecID codecId)
+{
+    switch (codecId) {
+    case AV_CODEC_ID_PCM_MULAW:
+        return 0;
+    case AV_CODEC_ID_PCM_ALAW:
+        return 8;
+    case AV_CODEC_ID_ADPCM_G722:
+        return 9;
+    case AV_CODEC_ID_PCM_S16BE:
+        return 10;
+    case AV_CODEC_ID_AAC:
+    case AV_CODEC_ID_AAC_LATM:
+        return 97;
+    case AV_CODEC_ID_OPUS:
+        return 111;
+    default:
+        return 96;
+    }
+}
+
+QString audioCodecNameForStream(const AVCodecParameters* codecpar)
+{
+    if (!codecpar) {
+        return QStringLiteral("audio");
+    }
+
+    switch (codecpar->codec_id) {
+    case AV_CODEC_ID_PCM_MULAW:
+        return QStringLiteral("PCMU");
+    case AV_CODEC_ID_PCM_ALAW:
+        return QStringLiteral("PCMA");
+    case AV_CODEC_ID_ADPCM_G722:
+        return QStringLiteral("G722");
+    case AV_CODEC_ID_PCM_S16BE:
+        return QStringLiteral("L16");
+    case AV_CODEC_ID_AAC:
+    case AV_CODEC_ID_AAC_LATM:
+        return QStringLiteral("AAC");
+    case AV_CODEC_ID_OPUS:
+        return QStringLiteral("OPUS");
+    default:
+        return QString::fromUtf8(avcodec_get_name(codecpar->codec_id));
+    }
+}
+
+constexpr int kAudioPcmUiEmitIntervalMs = 120;
+constexpr int kMaxAudioBacklogMs = 250;
 
 } // namespace
 
@@ -68,7 +125,9 @@ struct RTSPPlayerController::Impl
     // FFmpeg context
     AVFormatContext* formatCtx{nullptr};
     AVCodecContext* codecCtx{nullptr};
+    AVCodecContext* audioCodecCtx{nullptr};
     SwsContext* swsCtx{nullptr};
+    SwrContext* audioSwrCtx{nullptr};
     uint8_t* rgbBuffer{nullptr};
     int rgbBufferSize{0};
     int swsSrcWidth{0};
@@ -76,15 +135,32 @@ struct RTSPPlayerController::Impl
     AVPixelFormat swsSrcFormat{AV_PIX_FMT_NONE};
     std::chrono::steady_clock::time_point lastFrameDeliveryTime{};
     int targetRenderIntervalMs{66};
+    int audioStreamIndex{-1};
+    QAudioSink* audioSink{nullptr};
+    QIODevice* audioDevice{nullptr};
+    std::vector<uint8_t> audioPcmBuffer;
+    std::vector<uint8_t> audioOutputBacklog;
+    int audioPcmLineSize{0};
+    qint64 lastAudioStatsPtsMs{-1};
+    qint64 lastAudioBackpressureLogMs{0};
+    qint64 lastAudioPcmUiEmitMs{0};
+    int audioBytesPerFrame{0};
+
+    std::atomic<int64_t> audioSinkWrites{0};
+    std::atomic<int64_t> audioPartialWrites{0};
+    std::atomic<int64_t> audioDroppedBytes{0};
+    std::atomic<int64_t> audioBackpressureEvents{0};
     
     // Thread
     std::unique_ptr<std::thread> readThread;
     std::mutex mutex;
     std::mutex playStopMutex;
     std::atomic<bool> shouldStop{false};
+    std::atomic<bool> connectPhase{false};
     
     // Callbacks
     VideoFrameCallback videoFrameCallback;
+    AudioFrameStatsCallback audioFrameStatsCallback;
     MetadataCallback metadataCallback;
     SdpInfoCallback sdpInfoCallback;
     StatusCallback statusCallback;
@@ -164,16 +240,43 @@ void RTSPPlayerController::cleanup()
         sws_freeContext(m_impl->swsCtx);
         m_impl->swsCtx = nullptr;
     }
-    if (m_impl->rgbBuffer) {
-        av_free(m_impl->rgbBuffer);
-        m_impl->rgbBuffer = nullptr;
-        m_impl->rgbBufferSize = 0;
-    }
+        if (m_impl->rgbBuffer) {
+            av_free(m_impl->rgbBuffer);
+            m_impl->rgbBuffer = nullptr;
+            m_impl->rgbBufferSize = 0;
+        }
+        if (m_impl->audioDevice) {
+            m_impl->audioDevice->close();
+            m_impl->audioDevice = nullptr;
+        }
+        if (m_impl->audioSink) {
+            m_impl->audioSink->stop();
+            delete m_impl->audioSink;
+            m_impl->audioSink = nullptr;
+        }
+        if (m_impl->audioSwrCtx) {
+            swr_free(&m_impl->audioSwrCtx);
+        }
+        if (m_impl->audioCodecCtx) {
+            avcodec_free_context(&m_impl->audioCodecCtx);
+            m_impl->audioCodecCtx = nullptr;
+        }
+        m_impl->audioPcmBuffer.clear();
+        m_impl->audioOutputBacklog.clear();
+        m_impl->audioPcmLineSize = 0;
+        m_impl->lastAudioStatsPtsMs = -1;
+        m_impl->lastAudioBackpressureLogMs = 0;
+        m_impl->lastAudioPcmUiEmitMs = 0;
+        m_impl->audioBytesPerFrame = 0;
+        m_impl->audioSinkWrites.store(0, std::memory_order_relaxed);
+        m_impl->audioPartialWrites.store(0, std::memory_order_relaxed);
+        m_impl->audioDroppedBytes.store(0, std::memory_order_relaxed);
+        m_impl->audioBackpressureEvents.store(0, std::memory_order_relaxed);
     
-    if (m_impl->codecCtx) {
-        LOG_INFO("Freeing codec context");
-        avcodec_free_context(&m_impl->codecCtx);
-        m_impl->codecCtx = nullptr;
+        if (m_impl->codecCtx) {
+            LOG_INFO("Freeing codec context");
+            avcodec_free_context(&m_impl->codecCtx);
+            m_impl->codecCtx = nullptr;
     }
     
     if (m_impl->formatCtx) {
@@ -231,6 +334,7 @@ bool RTSPPlayerController::stop(int channelId)
 
     {
         std::lock_guard<std::mutex> lock(m_impl->mutex);
+        m_impl->connectPhase = false;
 
         const bool hasJoinableThread = m_impl->readThread && m_impl->readThread->joinable();
         if (!m_impl->isPlaying && !hasJoinableThread) {
@@ -244,10 +348,15 @@ bool RTSPPlayerController::stop(int channelId)
 
     // Join thread outside the lock to avoid deadlock
     if (m_impl->readThread && m_impl->readThread->joinable()) {
+        if (std::this_thread::get_id() == m_impl->readThread->get_id()) {
+            std::cout << "[RTSPController] Stop called from read thread, skipping self-join" << std::endl;
+            return true;
+        } else {
         std::cout << "[RTSPController] Joining read thread..." << std::endl;
         m_impl->readThread->join();
         m_impl->readThread.reset();
         std::cout << "[RTSPController] Read thread joined" << std::endl;
+        }
     }
 
     {
@@ -265,6 +374,22 @@ bool RTSPPlayerController::stop(int channelId)
             avcodec_free_context(&m_impl->codecCtx);
             m_impl->codecCtx = nullptr;
         }
+        if (m_impl->audioDevice) {
+            m_impl->audioDevice->close();
+            m_impl->audioDevice = nullptr;
+        }
+        if (m_impl->audioSink) {
+            m_impl->audioSink->stop();
+            delete m_impl->audioSink;
+            m_impl->audioSink = nullptr;
+        }
+        if (m_impl->audioSwrCtx) {
+            swr_free(&m_impl->audioSwrCtx);
+        }
+        if (m_impl->audioCodecCtx) {
+            avcodec_free_context(&m_impl->audioCodecCtx);
+            m_impl->audioCodecCtx = nullptr;
+        }
 
         if (m_impl->swsCtx) {
             std::cout << "[RTSPController] Cleaning up SWScale context" << std::endl;
@@ -276,6 +401,17 @@ bool RTSPPlayerController::stop(int channelId)
             m_impl->rgbBuffer = nullptr;
             m_impl->rgbBufferSize = 0;
         }
+        m_impl->audioPcmBuffer.clear();
+        m_impl->audioOutputBacklog.clear();
+        m_impl->audioPcmLineSize = 0;
+        m_impl->lastAudioStatsPtsMs = -1;
+        m_impl->lastAudioBackpressureLogMs = 0;
+        m_impl->lastAudioPcmUiEmitMs = 0;
+        m_impl->audioBytesPerFrame = 0;
+        m_impl->audioSinkWrites.store(0, std::memory_order_relaxed);
+        m_impl->audioPartialWrites.store(0, std::memory_order_relaxed);
+        m_impl->audioDroppedBytes.store(0, std::memory_order_relaxed);
+        m_impl->audioBackpressureEvents.store(0, std::memory_order_relaxed);
 
         m_impl->isPlaying = false;
         m_impl->shouldStop = false;
@@ -302,6 +438,12 @@ void RTSPPlayerController::setVideoFrameCallback(VideoFrameCallback callback)
 {
     std::lock_guard<std::mutex> lock(m_impl->mutex);
     m_impl->videoFrameCallback = callback;
+}
+
+void RTSPPlayerController::setAudioFrameStatsCallback(AudioFrameStatsCallback callback)
+{
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    m_impl->audioFrameStatsCallback = callback;
 }
 
 void RTSPPlayerController::setMetadataCallback(MetadataCallback callback)
@@ -422,7 +564,60 @@ RTSPPlayerController::StreamStats RTSPPlayerController::getStreamStats() const
     stats.packetsDisordered = 0; // TODO: implement disordered packet tracking
     stats.bytesReceived = m_impl->totalBytes.load(std::memory_order_relaxed);
     stats.frameCount = static_cast<int>(m_impl->decodedFrames.load(std::memory_order_relaxed));
+    stats.audioSinkWrites = m_impl->audioSinkWrites.load(std::memory_order_relaxed);
+    stats.audioPartialWrites = m_impl->audioPartialWrites.load(std::memory_order_relaxed);
+    stats.audioDroppedBytes = m_impl->audioDroppedBytes.load(std::memory_order_relaxed);
+    stats.audioBackpressureEvents = m_impl->audioBackpressureEvents.load(std::memory_order_relaxed);
     return stats;
+}
+
+void RTSPPlayerController::drainAudioOutput()
+{
+    if (!m_impl->audioSink || !m_impl->audioDevice || !m_impl->audioDevice->isOpen()) {
+        return;
+    }
+
+    if (m_impl->audioOutputBacklog.empty()) {
+        return;
+    }
+
+    const qint64 bytesFree = m_impl->audioSink->bytesFree();
+    if (bytesFree <= 0) {
+        m_impl->audioBackpressureEvents.fetch_add(1, std::memory_order_relaxed);
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (nowMs - m_impl->lastAudioBackpressureLogMs >= 1000) {
+            std::cout << "[RTSP] audio sink backpressure, backlog bytes="
+                      << m_impl->audioOutputBacklog.size() << std::endl;
+            m_impl->lastAudioBackpressureLogMs = nowMs;
+        }
+        return;
+    }
+
+    const qint64 bytesToWrite = qMin<qint64>(bytesFree, static_cast<qint64>(m_impl->audioOutputBacklog.size()));
+    if (bytesToWrite <= 0) {
+        return;
+    }
+
+    const qint64 written = m_impl->audioDevice->write(
+        reinterpret_cast<const char*>(m_impl->audioOutputBacklog.data()),
+        bytesToWrite);
+    if (written <= 0) {
+        m_impl->audioBackpressureEvents.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+
+    m_impl->audioSinkWrites.fetch_add(1, std::memory_order_relaxed);
+    if (written < static_cast<qint64>(m_impl->audioOutputBacklog.size())) {
+        m_impl->audioPartialWrites.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    if (written >= static_cast<qint64>(m_impl->audioOutputBacklog.size())) {
+        m_impl->audioOutputBacklog.clear();
+    } else {
+        m_impl->audioOutputBacklog.erase(
+            m_impl->audioOutputBacklog.begin(),
+            m_impl->audioOutputBacklog.begin() + static_cast<std::ptrdiff_t>(written));
+    }
 }
 
 // ...
@@ -473,23 +668,29 @@ bool RTSPPlayerController::playSelfResearch()
         struct InterruptCtx {
             std::chrono::steady_clock::time_point* startTime;
             std::atomic<bool>* shouldStop;
+            std::atomic<bool>* connectPhase;
             int timeoutSec;
         };
         static thread_local InterruptCtx interruptCtx;
         interruptCtx.startTime = &connectStartTime;
         interruptCtx.shouldStop = &m_impl->shouldStop;
+        interruptCtx.connectPhase = &m_impl->connectPhase;
         interruptCtx.timeoutSec = connectTimeoutSec;
-        
+
         m_impl->formatCtx->interrupt_callback.opaque = &interruptCtx;
         m_impl->formatCtx->interrupt_callback.callback = [](void* opaque) -> int {
             auto* ctx = static_cast<InterruptCtx*>(opaque);
             if (ctx->shouldStop->load(std::memory_order_relaxed)) {
                 return 1;
             }
-            auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
-                std::chrono::steady_clock::now() - *ctx->startTime).count();
-            return (elapsed >= ctx->timeoutSec) ? 1 : 0;
+            if (ctx->connectPhase->load(std::memory_order_relaxed)) {
+                auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+                    std::chrono::steady_clock::now() - *ctx->startTime).count();
+                return (elapsed >= ctx->timeoutSec) ? 1 : 0;
+            }
+            return 0;
         };
+        m_impl->connectPhase = true;
 
         // [FIX] On Windows, FFmpeg's interrupt callback is not called during TCP connect()
         // causing avformat_open_input to hang indefinitely on unreachable hosts.
@@ -522,6 +723,7 @@ bool RTSPPlayerController::playSelfResearch()
                 m_impl->formatCtx = nullptr;
             }
             m_impl->shouldStop = false;
+            m_impl->connectPhase = false;
             outRet = AVERROR_EXIT;
             LOG_ERROR("[RTSP] avformat_open_input hard timeout, resources released");
             return false;
@@ -536,10 +738,8 @@ bool RTSPPlayerController::playSelfResearch()
             av_strerror(outRet, errBuf, sizeof(errBuf));
             LOG_ERROR(std::string("[RTSP] avformat_open_input failed: ") + errBuf);
         } else {
-            // [FIX] Clear interrupt callback after successful connect, otherwise callback still returns 1 after timeout
-            // causing all av_read_frame calls to receive AVERROR_EXIT ("Immediate exit requested")
-            m_impl->formatCtx->interrupt_callback.callback = nullptr;
-            m_impl->formatCtx->interrupt_callback.opaque = nullptr;
+            // Keep the interrupt callback active after connect so stop() can interrupt av_read_frame().
+            // The callback only enforces the connection timeout while connectPhase is true.
         }
         
         return outRet >= 0;
@@ -609,6 +809,7 @@ bool RTSPPlayerController::playSelfResearch()
             avformat_free_context(m_impl->formatCtx);
             m_impl->formatCtx = nullptr;
         }
+        m_impl->connectPhase = false;
         m_impl->isPlaying = false;  // Reset playback flag
         
         return false;
@@ -617,15 +818,14 @@ bool RTSPPlayerController::playSelfResearch()
     LOG_INFO("[RTSP] Stream opened successfully");
     std::cout << "[RTSP] Stream opened successfully" << std::endl;
     
-    // [FIX] After successful connect, disable interrupt callback: set connectStartTime to max
-    // so all internal connections (AVIO/RTSP control connection) callbacks always return 0.
-    // Otherwise callback returns 1 after 5s, causing RTSP keep-alive and other internal ops to be aborted with AVERROR_EXIT.
-    connectStartTime = (std::chrono::steady_clock::time_point::max)();
-    std::cout << "[RTSP] Interrupt callback disabled (connectStartTime set to max)" << std::endl;
-    
+    // Connection timeout is only enforced while connectPhase is true.
+    // After stream info is available, keep the callback alive so stop() can interrupt read_frame().
+    std::cout << "[RTSP] Connection phase complete; runtime stop remains interruptible" << std::endl;
+
     LOG_INFO("[RTSP] Calling avformat_find_stream_info...");
     ret = avformat_find_stream_info(m_impl->formatCtx, nullptr);
     LOG_INFO(std::string("[RTSP] avformat_find_stream_info returned: ") + std::to_string(ret));
+    m_impl->connectPhase = false;
     
     if (ret < 0) {
         char errBuf[128];
@@ -640,6 +840,7 @@ bool RTSPPlayerController::playSelfResearch()
         
         avformat_close_input(&m_impl->formatCtx);
         m_impl->formatCtx = nullptr;
+        m_impl->connectPhase = false;
         m_impl->isPlaying = false;  // Reset playback flag
         
         return false;
@@ -648,12 +849,12 @@ bool RTSPPlayerController::playSelfResearch()
     LOG_INFO(std::string("[RTSP] Found ") + std::to_string(m_impl->formatCtx->nb_streams) + " streams");
     std::cout << "[RTSP] Found " << m_impl->formatCtx->nb_streams << " streams" << std::endl;
     
-    // Find video stream
+    // Find video stream.
     LOG_INFO("[RTSP] Finding video stream...");
     int videoStreamIndex = -1;
     for (unsigned int i = 0; i < m_impl->formatCtx->nb_streams; i++) {
         if (m_impl->formatCtx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
-            videoStreamIndex = i;
+            videoStreamIndex = static_cast<int>(i);
             break;
         }
     }
@@ -669,6 +870,7 @@ bool RTSPPlayerController::playSelfResearch()
         
         avformat_close_input(&m_impl->formatCtx);
         m_impl->formatCtx = nullptr;
+        m_impl->connectPhase = false;
         m_impl->isPlaying = false;  // Reset playback flag
         
         return false;
@@ -850,10 +1052,19 @@ bool RTSPPlayerController::playSelfResearch()
                 media.mediaType = "audio";
                 media.port = 0;
                 media.transport = "RTP/AVP";
-                media.payloadType = 97;
-                media.clockRate = 8000;
-                media.codec = avcodec_get_name(stream->codecpar->codec_id);
-                media.controlUrl = "trackID=2";
+                media.payloadType = defaultPayloadTypeForCodec(stream->codecpar->codec_id);
+                media.codec = audioCodecNameForStream(stream->codecpar);
+                media.clockRate = stream->codecpar->sample_rate > 0 ? stream->codecpar->sample_rate : 48000;
+                media.controlUrl = QString("trackID=%1").arg(i + 1);
+
+                const int channels = stream->codecpar->ch_layout.nb_channels;
+                if (channels > 0) {
+                    media.attributes["channels"] = QString::number(channels);
+                }
+                if (stream->codecpar->bit_rate > 0) {
+                    media.attributes["bitrate-bps"] = QString::number(stream->codecpar->bit_rate);
+                }
+
                 sdpInfo.mediaStreams.append(media);
             }
         }
@@ -975,6 +1186,7 @@ bool RTSPPlayerController::playSelfResearch()
         m_impl->codecCtx = nullptr;
         avformat_close_input(&m_impl->formatCtx);
         m_impl->formatCtx = nullptr;
+        m_impl->connectPhase = false;
         m_impl->isPlaying = false;  // Reset playback flag
         
         return false;
@@ -985,28 +1197,93 @@ bool RTSPPlayerController::playSelfResearch()
     LOG_INFO(std::string("[RTSP] Stream resolution: ") + std::to_string(m_impl->codecCtx->width) + "x" + std::to_string(m_impl->codecCtx->height));
     std::cout << "[RTSP][DIAG] Stream resolution: " << m_impl->codecCtx->width << "x" << m_impl->codecCtx->height << std::endl;
     
-    // Find video stream
+    // Find video and audio streams.
+    int audioStreamIndex = -1;
     videoStreamIndex = -1;
     for (unsigned int i = 0; i < m_impl->formatCtx->nb_streams; i++) {
-        if (m_impl->formatCtx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
-            videoStreamIndex = i;
-            break;
+        const auto type = m_impl->formatCtx->streams[i]->codecpar->codec_type;
+        if (type == AVMEDIA_TYPE_VIDEO && videoStreamIndex == -1) {
+            videoStreamIndex = static_cast<int>(i);
+        } else if (type == AVMEDIA_TYPE_AUDIO && audioStreamIndex == -1) {
+            audioStreamIndex = static_cast<int>(i);
         }
     }
-    
+
     if (videoStreamIndex == -1) {
         std::cout << "[RTSP] ERROR: No video stream found!" << std::endl;
         avformat_close_input(&m_impl->formatCtx);
         m_impl->formatCtx = nullptr;
+        m_impl->connectPhase = false;
         m_impl->isPlaying = false;
         return false;
     }
 
     std::cout << "[RTSP] Found video stream at index: " << videoStreamIndex << std::endl;
 
-    // codecpar and codec already declared above (line 785/790)
-    // Re-use the same variables - they are in the same function scope
-    
+    m_impl->audioStreamIndex = audioStreamIndex;
+    if (audioStreamIndex >= 0) {
+        const AVStream* audioStream = m_impl->formatCtx->streams[audioStreamIndex];
+        const AVCodecParameters* audioCodecpar = audioStream->codecpar;
+        const AVCodec* audioCodec = avcodec_find_decoder(audioCodecpar->codec_id);
+        if (audioCodec) {
+            m_impl->audioCodecCtx = avcodec_alloc_context3(audioCodec);
+            if (m_impl->audioCodecCtx && avcodec_parameters_to_context(m_impl->audioCodecCtx, audioCodecpar) >= 0) {
+                if (m_impl->audioCodecCtx->sample_rate <= 0) {
+                    m_impl->audioCodecCtx->sample_rate = audioCodecpar->sample_rate > 0 ? audioCodecpar->sample_rate : 48000;
+                }
+                if (m_impl->audioCodecCtx->ch_layout.nb_channels <= 0) {
+                    av_channel_layout_default(&m_impl->audioCodecCtx->ch_layout,
+                                              audioCodecpar->ch_layout.nb_channels > 0 ? audioCodecpar->ch_layout.nb_channels : 2);
+                }
+                if (avcodec_open2(m_impl->audioCodecCtx, audioCodec, nullptr) >= 0) {
+                    QAudioFormat audioFormat;
+                    audioFormat.setSampleRate(m_impl->audioCodecCtx->sample_rate > 0 ? m_impl->audioCodecCtx->sample_rate : 48000);
+                    audioFormat.setChannelCount(m_impl->audioCodecCtx->ch_layout.nb_channels > 0 ? m_impl->audioCodecCtx->ch_layout.nb_channels : 2);
+                    audioFormat.setSampleFormat(QAudioFormat::Int16);
+
+                    if (audioFormat.isValid()) {
+                        const QAudioDevice outputDevice = QMediaDevices::defaultAudioOutput();
+                        m_impl->audioSink = new QAudioSink(outputDevice, audioFormat);
+                        m_impl->audioSink->setBufferSize(qMax(4096, audioFormat.sampleRate() * audioFormat.channelCount() * 2 / 2));
+                        m_impl->audioDevice = m_impl->audioSink->start();
+                        m_impl->audioBytesPerFrame = qMax(1, audioFormat.channelCount() * 2);
+                        m_impl->audioOutputBacklog.clear();
+
+                        AVChannelLayout outLayout;
+                        av_channel_layout_default(&outLayout, audioFormat.channelCount());
+                        if (swr_alloc_set_opts2(&m_impl->audioSwrCtx,
+                                                &outLayout,
+                                                AV_SAMPLE_FMT_S16,
+                                                audioFormat.sampleRate(),
+                                                &m_impl->audioCodecCtx->ch_layout,
+                                                m_impl->audioCodecCtx->sample_fmt,
+                                                m_impl->audioCodecCtx->sample_rate,
+                                                0,
+                                                nullptr) >= 0
+                            && swr_init(m_impl->audioSwrCtx) >= 0) {
+                            std::cout << "[RTSP] Audio output initialized: "
+                                      << audioFormat.sampleRate() << " Hz, "
+                                      << audioFormat.channelCount() << " ch" << std::endl;
+                        } else {
+                            std::cout << "[RTSP] WARNING: audio resampler init failed, audio playback disabled" << std::endl;
+                            if (m_impl->audioSwrCtx) {
+                                swr_free(&m_impl->audioSwrCtx);
+                            }
+                        }
+                        av_channel_layout_uninit(&outLayout);
+                    } else {
+                        std::cout << "[RTSP] WARNING: invalid audio format, audio playback disabled" << std::endl;
+                    }
+                } else {
+                    std::cout << "[RTSP] WARNING: failed to open audio codec, playback disabled" << std::endl;
+                    if (m_impl->audioCodecCtx) {
+                        avcodec_free_context(&m_impl->audioCodecCtx);
+                    }
+                }
+            }
+        }
+    }
+
     m_impl->isPlaying = true;
     m_impl->shouldStop = false;
     m_impl->status = "Playing";
@@ -1017,12 +1294,12 @@ bool RTSPPlayerController::playSelfResearch()
     
     // playSelfResearch() 
     std::cout << "[RTSP] Starting readLoop (already in background thread)..." << std::endl;
-    readLoop(videoStreamIndex);
+    readLoop(videoStreamIndex, audioStreamIndex);
     
     return true;
 }
 
-void RTSPPlayerController::readLoop(int videoStreamIndex)
+void RTSPPlayerController::readLoop(int videoStreamIndex, int audioStreamIndex)
 {
     std::cout << "[RTSP] >>> readLoop EXECUTING <<<" << std::endl;
     AVPacket* packet = av_packet_alloc();
@@ -1033,6 +1310,10 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
 
     int frameReadCount = 0;
     while (!m_impl->shouldStop && m_impl->formatCtx) {
+        if (m_impl->shouldStop.load(std::memory_order_relaxed)) {
+            break;
+        }
+
         int ret = av_read_frame(m_impl->formatCtx, packet);
         if (ret < 0) {
             consecutiveErrors++;
@@ -1058,7 +1339,156 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
         }
         consecutiveErrors = 0; // Reset on successful read
         
-        if (packet->stream_index == videoStreamIndex) {
+        if (packet->stream_index == audioStreamIndex) {
+            m_impl->demuxedPackets.fetch_add(1, std::memory_order_relaxed);
+            m_impl->totalBytes.fetch_add(packet->size, std::memory_order_relaxed);
+
+            if (m_impl->audioCodecCtx) {
+                ret = avcodec_send_packet(m_impl->audioCodecCtx, packet);
+                if (ret < 0) {
+                    char errBuf[128] = {0};
+                    av_strerror(ret, errBuf, sizeof(errBuf));
+                    std::cout << "[RTSP] audio avcodec_send_packet failed: code=" << ret
+                              << " (" << errBuf << ")" << std::endl;
+                    av_packet_unref(packet);
+                    continue;
+                }
+
+                while (ret >= 0) {
+                    if (m_impl->shouldStop.load(std::memory_order_relaxed)) {
+                        break;
+                    }
+
+                    ret = avcodec_receive_frame(m_impl->audioCodecCtx, frame);
+                    if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
+                        break;
+                    }
+                    if (ret < 0) {
+                        char errBuf[128] = {0};
+                        av_strerror(ret, errBuf, sizeof(errBuf));
+                        std::cout << "[RTSP] audio avcodec_receive_frame failed: code=" << ret
+                                  << " (" << errBuf << ")" << std::endl;
+                        break;
+                    }
+
+                    int pcmSize = 0;
+                    int outChannels = 0;
+                    int outSampleRate = 0;
+                    if (m_impl->audioSwrCtx && m_impl->audioSink && m_impl->audioDevice) {
+                        outChannels = qMax(1, m_impl->audioSink->format().channelCount());
+                        outSampleRate = qMax(1, m_impl->audioSink->format().sampleRate());
+                        const int srcSampleRate = frame->sample_rate > 0
+                            ? frame->sample_rate
+                            : qMax(1, m_impl->audioCodecCtx->sample_rate);
+                        const int maxOutSamples = av_rescale_rnd(
+                            swr_get_delay(m_impl->audioSwrCtx, srcSampleRate) + frame->nb_samples,
+                            outSampleRate,
+                            srcSampleRate,
+                            AV_ROUND_UP);
+
+                        if (maxOutSamples > 0) {
+                            const int requiredPcmSize = av_samples_get_buffer_size(
+                                &m_impl->audioPcmLineSize,
+                                outChannels,
+                                maxOutSamples,
+                                AV_SAMPLE_FMT_S16,
+                                1);
+                            if (requiredPcmSize > 0) {
+                                if (static_cast<int>(m_impl->audioPcmBuffer.size()) < requiredPcmSize) {
+                                    m_impl->audioPcmBuffer.resize(requiredPcmSize);
+                                }
+                                uint8_t* outputData = m_impl->audioPcmBuffer.data();
+                                int outputLineSize = m_impl->audioPcmLineSize;
+                                const int converted = swr_convert(
+                                    m_impl->audioSwrCtx,
+                                    &outputData,
+                                    maxOutSamples,
+                                    const_cast<const uint8_t**>(frame->extended_data),
+                                    frame->nb_samples);
+                                if (converted > 0) {
+                                    pcmSize = av_samples_get_buffer_size(
+                                        &outputLineSize,
+                                        outChannels,
+                                        converted,
+                                        AV_SAMPLE_FMT_S16,
+                                        1);
+                                    if (pcmSize > 0 && m_impl->audioDevice->isOpen()) {
+                                        // Keep the decode loop append-only; audio device writes are drained separately
+                                        // so sink backpressure does not turn every frame into a blocking write path.
+                                        const size_t oldBacklogSize = m_impl->audioOutputBacklog.size();
+                                        m_impl->audioOutputBacklog.insert(
+                                            m_impl->audioOutputBacklog.end(),
+                                            m_impl->audioPcmBuffer.begin(),
+                                            m_impl->audioPcmBuffer.begin() + pcmSize);
+
+                                        const int bytesPerSecond = qMax(1, outSampleRate * outChannels * 2);
+                                        const size_t maxBacklogBytes = static_cast<size_t>(
+                                            qMax(bytesPerSecond / 8, (bytesPerSecond * kMaxAudioBacklogMs) / 1000));
+                                        if (m_impl->audioOutputBacklog.size() > maxBacklogBytes) {
+                                            const size_t overflow = m_impl->audioOutputBacklog.size() - maxBacklogBytes;
+                                            m_impl->audioOutputBacklog.erase(
+                                                m_impl->audioOutputBacklog.begin(),
+                                                m_impl->audioOutputBacklog.begin() + static_cast<std::ptrdiff_t>(overflow));
+                                            m_impl->audioDroppedBytes.fetch_add(static_cast<int64_t>(overflow), std::memory_order_relaxed);
+                                            m_impl->audioBackpressureEvents.fetch_add(1, std::memory_order_relaxed);
+                                            const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+                                            if (nowMs - m_impl->lastAudioBackpressureLogMs >= 1000) {
+                                                std::cout << "[RTSP] audio backlog overflow, dropped bytes="
+                                                          << overflow << " backlog=" << m_impl->audioOutputBacklog.size() << std::endl;
+                                                m_impl->lastAudioBackpressureLogMs = nowMs;
+                                            }
+                                        } else if (oldBacklogSize > 0) {
+                                            m_impl->audioBackpressureEvents.fetch_add(1, std::memory_order_relaxed);
+                                        }
+
+                                        drainAudioOutput();
+
+                                        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+                                        if (nowMs - m_impl->lastAudioPcmUiEmitMs >= kAudioPcmUiEmitIntervalMs) {
+                                            m_impl->lastAudioPcmUiEmitMs = nowMs;
+                                            const int snapshotBytes = qMin(pcmSize, bytesPerSecond / 10);
+                                            if (snapshotBytes > 0) {
+                                                const QByteArray pcmBytes(
+                                                    reinterpret_cast<const char*>(m_impl->audioPcmBuffer.data()),
+                                                    snapshotBytes);
+                                                emit audioPcmReady(m_impl->channelId,
+                                                                   pcmBytes,
+                                                                   outSampleRate,
+                                                                   outChannels);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (m_impl->audioFrameStatsCallback) {
+                        const AVRational timeBase = m_impl->formatCtx->streams[audioStreamIndex]->time_base;
+                        const qint64 ptsMs = frame->pts != AV_NOPTS_VALUE
+                            ? av_rescale_q(frame->pts, timeBase, AVRational{1, 1000})
+                            : (packet->pts != AV_NOPTS_VALUE
+                                ? av_rescale_q(packet->pts, timeBase, AVRational{1, 1000})
+                                : -1);
+                        const bool shouldEmitAudioStats =
+                            ptsMs >= 0
+                            && (m_impl->lastAudioStatsPtsMs < 0 || (ptsMs - m_impl->lastAudioStatsPtsMs) >= 15);
+                        if (shouldEmitAudioStats) {
+                            m_impl->lastAudioStatsPtsMs = ptsMs;
+                            m_impl->audioFrameStatsCallback(
+                                m_impl->channelId,
+                                ptsMs,
+                                packet->size,
+                                pcmSize,
+                                outSampleRate,
+                                outChannels);
+                        }
+                    }
+
+                    av_frame_unref(frame);
+                }
+            }
+        } else if (packet->stream_index == videoStreamIndex) {
             frameReadCount++;
             m_impl->demuxedPackets.fetch_add(1, std::memory_order_relaxed);
             m_impl->totalBytes.fetch_add(packet->size, std::memory_order_relaxed);
@@ -1071,14 +1501,27 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
             }
             ret = avcodec_send_packet(m_impl->codecCtx, packet);
             if (ret < 0) {
+                char errBuf[128] = {0};
+                av_strerror(ret, errBuf, sizeof(errBuf));
+                std::cout << "[RTSP] avcodec_send_packet failed: code=" << ret
+                          << " (" << errBuf << ")" << std::endl;
                 av_packet_unref(packet);
                 continue;
             }
 
             while (ret >= 0) {
+                if (m_impl->shouldStop.load(std::memory_order_relaxed)) {
+                    break;
+                }
                 ret = avcodec_receive_frame(m_impl->codecCtx, frame);
                 if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) break;
-                else if (ret < 0) break;
+                else if (ret < 0) {
+                    char errBuf[128] = {0};
+                    av_strerror(ret, errBuf, sizeof(errBuf));
+                    std::cout << "[RTSP] avcodec_receive_frame failed: code=" << ret
+                              << " (" << errBuf << ")" << std::endl;
+                    break;
+                }
 
                 static int decodedCount = 0;
                 decodedCount++;
@@ -1140,8 +1583,11 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
                         sws_scale(m_impl->swsCtx, frame->data, frame->linesize, 0, srcHeight, dstData, dstLinesize);
 
                         m_impl->lastFrameDeliveryTime = std::chrono::steady_clock::now();
+                        const qint64 ptsMs = frame->pts != AV_NOPTS_VALUE
+                            ? av_rescale_q(frame->pts, m_impl->formatCtx->streams[videoStreamIndex]->time_base, AVRational{1, 1000})
+                            : -1;
                         m_impl->videoFrameCallback(m_impl->channelId, reinterpret_cast<const char*>(m_impl->rgbBuffer), rgbSize,
-                            srcWidth, srcHeight, frame->pts, false,
+                            srcWidth, srcHeight, ptsMs, false,
                             (frame->flags & AV_FRAME_FLAG_KEY) != 0, frame->pict_type, packet->size);
                     }
                 }
@@ -1149,6 +1595,9 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
             }
         }
         av_packet_unref(packet);
+        if (!m_impl->audioOutputBacklog.empty()) {
+            drainAudioOutput();
+        }
     }
     
     av_frame_free(&frame);
@@ -1172,6 +1621,7 @@ void RTSPPlayerController::readLoop(int videoStreamIndex)
         avformat_close_input(&m_impl->formatCtx);
         m_impl->formatCtx = nullptr;
     }
+    m_impl->connectPhase = false;
     m_impl->isPlaying = false;
     m_impl->status = "Stopped";
     std::cout << "[RTSP] readLoop EXITING: shouldStop=" << m_impl->shouldStop.load()

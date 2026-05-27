@@ -64,7 +64,7 @@ public:
     void updateSDPInfo(const SDPInfo& sdpInfo);
 
     // Called by video player to report frame data for QoS estimation
-    void recordFrameData(int size, qint64 pts = -1, bool isAudio = false, bool isKeyFrame = false, int pictType = 0, uint16_t rtpSeq = 0, bool hasRtpSeq = false);
+    void recordFrameData(int size, qint64 pts = -1, bool isAudio = false, bool isKeyFrame = false, int pictType = 0, uint16_t rtpSeq = 0, bool hasRtpSeq = false, int audioClockRateHz = 0);
 
 signals:
     // Analysis started
@@ -194,6 +194,8 @@ private:
 
     // Audio-Video Sync Analysis (Phase 3)
     AudioVideoSyncAnalyzer* m_audioVideoSync = nullptr;
+    int m_audioClockRateHz{48000};
+    int m_audioFrameCounter{0};
 
     // [NEW] Compliance tracking state
     bool m_hasSeenSps{false};

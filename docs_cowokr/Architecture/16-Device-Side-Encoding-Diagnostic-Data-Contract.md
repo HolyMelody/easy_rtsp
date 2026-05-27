@@ -13,6 +13,7 @@
 - GOP summary aggregation has a single owner: `AnalysisSessionStore`. Page code may retain temporary NALU lists for legacy scoring/export paths, but must not maintain a second GOP summary cache or rebuild GOP summary items before rendering.
 - QoS samples, NALU/GOP history, and anomaly snapshots are store-owned SSOT data. `RTSPAnalysisPage` should write these streams into `AnalysisSessionStore` and route assessment/export/AI evidence reads back through the store.
 - Forensic Timeline is a UI-only consumer of `AnalysisSessionStore::diagnosticEvents()`. It renders bounded session events through the tab dirty/visible refresh boundary and does not add AI tools, probe protocol fields, or RTP inventory logic.
+- Audio Analysis now has one primary visualization contract and one auxiliary visualization contract: `AudioVideoSyncChartWidget` is the main A/V alignment view driven by `AudioVideoSyncAnalyzer::getCurrentMetrics()` plus `getHistoricalSamples()`, while `AudioWaveformWidget` is a helper view driven by real post-resampler `S16` PCM and only shows the latest 1 second window.
 
 ## 1. Purpose
 - Define what the client can realistically collect for device-side encoding diagnosis.
@@ -94,6 +95,9 @@ Available local tools:
 - `event_timeline`
   - Input: `max_events`, `include_sensitive`, `reason`
   - Output: bounded session event timeline and warnings
+- `audio_video_sync_status`
+  - Input: `sample_limit`, `include_waveform_stats`, `include_sensitive`, `reason`
+  - Output: real `audio_stream` metadata from page/session state, analyzer-backed `current_sync`, and bounded `historical_samples`
 
 Trigger guidance:
 - Use `signaling_window` when the RTSP handshake or status transitions need proof.
@@ -112,6 +116,8 @@ Forward path:
 ## 6. Client-Collectable Facts
 - RTSP signaling facts: method, status, latency, state transitions, keepalive, retry, timeout.
 - SDP facts: media type, codec, payload type, clock rate, control URL, fmtp fields, warnings.
+- Audio sync facts: SDP-derived audio codec/sample-rate/channel/bitrate metadata, current A/V delay/status/issues, and bounded sync history samples from `AudioVideoSyncAnalyzer`.
+- Audio sync ingestion must stay decoupled from the video preview byte path: analyzer updates should use lightweight audio timestamp/size/sample-rate events instead of routing compressed audio payload through `VideoRenderWidget::frameReceived`.
 - Live bitstream facts: SPS/PPS/VPS fingerprint, change type, parsed resolution, profile, level, SDP match.
 - Live fingerprint UI may show an SDP reference fingerprint when no in-stream SPS/PPS/VPS has been captured yet; keep that label distinct from the live in-stream fingerprint.
 - Packet and transport facts: loss, disorder, sequence gaps, jitter, RTT, bitrate trend.
@@ -150,6 +156,8 @@ Forward path:
 - Keep raw data as evidence, not as the main presentation layer.
 - Data aggregation belongs in `analysis` store classes; UI pages may format or batch-render results, but should not own new cross-tab query logic.
 - AI evidence aggregation belongs in `AiEvidenceProvider`, using page/session-owned analysis state as input. New AI tools should extend the provider boundary first, then update the tool catalog.
+- Audio stream metadata used by AI should come from page/session-owned state such as SDP-derived `AudioStreamInfo`; do not hard-code codec/sample-rate/channel/bitrate placeholders inside provider tools.
+- If audio runtime counters such as packet totals, silence frames, or jitter do not exist in the current page/analyzer state, expose them as unavailable in the AI contract instead of mapping unrelated whole-stream counters into audio-only fields.
 - The provider owns evidence formatting such as SDP summary text, live fingerprint fallback wording, protocol evidence lists, and bounded excerpts; the page should not duplicate those builders.
 - `packetsUpdated` should update the active packet view and lightweight counters only. Background tabs must query bounded store windows on activation instead of forcing model/layout repaint chains.
 - New diagnostics tabs should depend on store APIs such as `packetCount()`, `packetWindow()`, `protocolDistribution()`, `gopSummary()`, and `naluSummary()` so tab work can be developed independently from page-owned widgets.
@@ -192,6 +200,8 @@ Forward path:
 - Tab descriptors own view registration and optional tab-entry refresh callbacks; shared diagnostic facts must stay queryable without depending on a concrete tab widget.
 - Packet updates may mark affected tabs dirty, but only the active dirty tab should run its view-local refresh callback.
 - Diagnostic frame ingestion must not be throttled by the render loop; UI repaint can downsample, but GOP detection and keyframe classification must see every decoded frame.
+- Audio analysis events should carry timing/stat fields only. Do not reuse the video preview signal path for compressed audio buffers, and do not require every audio frame to allocate a fresh PCM buffer before reaching analysis.
+- If a waveform helper is present, it should consume bounded PCM snapshots at a reduced UI cadence. Continuous device-output PCM should stay behind a small output backlog/drain path instead of becoming a per-frame queued UI payload.
 - Frame-expand mode should allow a higher zoom ceiling for inspection, and IDR frames should receive stronger visual emphasis than dependent frames when zoomed in.
 - Frame-expand mode should keep the frame number tag separate from the bottom health ribbon so the `#frame` marker never overlaps the `OK` / loss status text.
 
