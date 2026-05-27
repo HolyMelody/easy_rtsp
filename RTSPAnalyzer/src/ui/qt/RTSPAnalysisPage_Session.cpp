@@ -488,6 +488,7 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
     }
     resetProbeCaptureState();
     m_lastSdpInfo = SDPInfo();
+    m_currentAudioStreamInfo = AudioStreamInfo();
     m_localGopIndex = 0;
     m_naluPendingQueue.clear();
     m_historicalDeductionKeys.clear();
@@ -1769,6 +1770,12 @@ AiEvidenceProvider::SessionSnapshot RTSPAnalysisPage::buildAiEvidenceSnapshot() 
     snapshot.anomalySnapshots = m_sessionStore.anomalySnapshots();
     snapshot.diagnosticEvents = m_sessionStore.diagnosticEvents();
     snapshot.contextEvents = m_aiState.contextEvents;
+    snapshot.audioStreamInfo = m_currentAudioStreamInfo;
+    if (m_analyzer && m_analyzer->getAudioVideoSyncAnalyzer()) {
+        auto* syncAnalyzer = m_analyzer->getAudioVideoSyncAnalyzer();
+        snapshot.audioVideoSyncMetrics = syncAnalyzer->getCurrentMetrics();
+        snapshot.audioVideoSyncHistory = syncAnalyzer->getHistoricalSamples();
+    }
     return snapshot;
 }
 

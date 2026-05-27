@@ -49,6 +49,7 @@ public:
         QVector<QString> anomalySnapshots;
         QVector<DiagnosticEvent> diagnosticEvents;
         QVariantList contextEvents;
+        AudioStreamInfo audioStreamInfo;
         AudioVideoSyncMetrics audioVideoSyncMetrics;
         QVector<AudioVideoSyncSample> audioVideoSyncHistory;
     };

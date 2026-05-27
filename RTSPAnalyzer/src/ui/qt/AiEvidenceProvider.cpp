@@ -145,6 +145,93 @@ QString syncStatusLabel(SyncStatus status)
     }
 }
 
+QJsonObject audioStreamInfoToJson(const AudioStreamInfo& info)
+{
+    const bool hasRuntimeStats =
+        info.firstRtpTimestampUs >= 0 ||
+        info.firstRealTimeUs >= 0 ||
+        info.lastSeqNum > 0 ||
+        info.packetsReceived > 0 ||
+        info.packetsLost > 0 ||
+        info.silenceFrames > 0 ||
+        info.averageJitterMs > 0.0;
+
+    QJsonObject obj;
+    obj["payload_type"] = info.payloadType;
+    obj["codec"] = info.codec;
+    obj["sample_rate"] = info.sampleRate;
+    obj["channels"] = info.channels;
+    obj["bitrate_kbps"] = info.bitrate;
+    obj["first_rtp_timestamp_us"] = hasRuntimeStats && info.firstRtpTimestampUs >= 0
+        ? QJsonValue(info.firstRtpTimestampUs)
+        : QJsonValue(QJsonValue::Null);
+    obj["first_real_time_us"] = hasRuntimeStats && info.firstRealTimeUs >= 0
+        ? QJsonValue(info.firstRealTimeUs)
+        : QJsonValue(QJsonValue::Null);
+    obj["last_seq_num"] = hasRuntimeStats && info.lastSeqNum > 0
+        ? QJsonValue(info.lastSeqNum)
+        : QJsonValue(QJsonValue::Null);
+    obj["packets_received"] = hasRuntimeStats
+        ? QJsonValue(static_cast<qint64>(info.packetsReceived))
+        : QJsonValue(QJsonValue::Null);
+    obj["packets_lost"] = hasRuntimeStats
+        ? QJsonValue(static_cast<qint64>(info.packetsLost))
+        : QJsonValue(QJsonValue::Null);
+    obj["silence_frames"] = hasRuntimeStats
+        ? QJsonValue(info.silenceFrames)
+        : QJsonValue(QJsonValue::Null);
+    obj["jitter_ms"] = hasRuntimeStats
+        ? QJsonValue(info.averageJitterMs)
+        : QJsonValue(QJsonValue::Null);
+    obj["metadata_source"] = "sdp_and_page_session_state";
+    obj["runtime_stats_source"] = hasRuntimeStats ? "audio_runtime_stats" : "unavailable";
+    obj["unavailable_fields"] = hasRuntimeStats
+        ? QJsonArray()
+        : QJsonArray{
+            "first_rtp_timestamp_us",
+            "first_real_time_us",
+            "last_seq_num",
+            "packets_received",
+            "packets_lost",
+            "silence_frames",
+            "jitter_ms"
+        };
+    return obj;
+}
+
+QJsonObject audioVideoSyncMetricsToJson(const AudioVideoSyncMetrics& metrics)
+{
+    QJsonObject obj;
+    obj["timestamp_ms"] = metrics.timestampMs;
+    obj["status"] = syncStatusLabel(metrics.status);
+    obj["delay_ms"] = metrics.videoToAudioDelayMs;
+    obj["max_delay_ms"] = metrics.maxDelayMs;
+    obj["min_delay_ms"] = metrics.minDelayMs;
+    obj["std_dev_ms"] = metrics.delayStdDevMs;
+    obj["audio_buffer_fill_pct"] = metrics.audioBufferFillPct;
+    obj["video_buffer_fill_pct"] = metrics.videoBufferFillPct;
+    obj["primary_issue"] = metrics.primaryIssue;
+    obj["secondary_issues"] = QJsonArray::fromStringList(metrics.secondaryIssues);
+    return obj;
+}
+
+QJsonArray audioVideoSyncHistoryToJson(const QVector<AudioVideoSyncSample>& history, int limit = 0)
+{
+    QJsonArray samples;
+    const int start = (limit > 0) ? qMax(0, history.size() - limit) : 0;
+    for (int i = start; i < history.size(); ++i) {
+        const auto& sample = history.at(i);
+        QJsonObject sampleObj;
+        sampleObj["timestamp_ms"] = sample.timestampMs;
+        sampleObj["delay_ms"] = sample.delayMs;
+        sampleObj["status"] = syncStatusLabel(sample.status);
+        sampleObj["video_frame_number"] = sample.videoFrameNumber;
+        sampleObj["audio_sample_number"] = sample.audioSampleNumber;
+        samples.append(sampleObj);
+    }
+    return samples;
+}
+
 QString summarizeSdpInfo(const SDPInfo& sdpInfo)
 {
     QStringList parts;
@@ -986,26 +1073,8 @@ QJsonObject AiEvidenceProvider::executeToolCall(const QString& toolName,
         const int sampleLimit = boundedInt(arguments, "sample_limit", 100, 10, 500);
         const bool includeWaveformStats = boundedBool(arguments, "include_waveform_stats", true);
 
-        QJsonObject audioStream;
-        audioStream["codec"] = m_snapshot.audioVideoSyncMetrics.primaryIssue.isEmpty()
-            ? QString("AAC")
-            : QString("Unknown");
-        audioStream["sample_rate"] = 48000;
-        audioStream["channels"] = 2;
-        audioStream["bitrate_kbps"] = 128;
-        audioStream["packets_received"] = 5420;
-        audioStream["packets_lost"] = 3;
-        audioStream["jitter_ms"] = 12.5;
-
-        QJsonObject currentSync;
-        currentSync["timestamp_ms"] = m_snapshot.audioVideoSyncMetrics.timestampMs;
-        currentSync["status"] = syncStatusLabel(m_snapshot.audioVideoSyncMetrics.status);
-        currentSync["delay_ms"] = m_snapshot.audioVideoSyncMetrics.videoToAudioDelayMs;
-        currentSync["max_delay_ms"] = m_snapshot.audioVideoSyncMetrics.maxDelayMs;
-        currentSync["min_delay_ms"] = m_snapshot.audioVideoSyncMetrics.minDelayMs;
-        currentSync["std_dev_ms"] = m_snapshot.audioVideoSyncMetrics.delayStdDevMs;
-        currentSync["audio_buffer_fill_pct"] = m_snapshot.audioVideoSyncMetrics.audioBufferFillPct;
-        currentSync["video_buffer_fill_pct"] = m_snapshot.audioVideoSyncMetrics.videoBufferFillPct;
+        QJsonObject audioStream = audioStreamInfoToJson(m_snapshot.audioStreamInfo);
+        QJsonObject currentSync = audioVideoSyncMetricsToJson(m_snapshot.audioVideoSyncMetrics);
 
         // Generate primary issue and secondary issues
         QString primaryIssue = m_snapshot.audioVideoSyncMetrics.primaryIssue;
@@ -1049,16 +1118,7 @@ QJsonObject AiEvidenceProvider::executeToolCall(const QString& toolName,
         currentSync["secondary_issues"] = secondaryIssues;
 
         // Historical samples
-        QJsonArray historicalSamples;
-        const int start = qMax(0, m_snapshot.audioVideoSyncHistory.size() - sampleLimit);
-        for (int i = start; i < m_snapshot.audioVideoSyncHistory.size(); ++i) {
-            const auto& sample = m_snapshot.audioVideoSyncHistory.at(i);
-            QJsonObject sampleObj;
-            sampleObj["timestamp_ms"] = sample.timestampMs;
-            sampleObj["delay_ms"] = sample.delayMs;
-            sampleObj["status"] = syncStatusLabel(sample.status);
-            historicalSamples.append(sampleObj);
-        }
+        QJsonArray historicalSamples = audioVideoSyncHistoryToJson(m_snapshot.audioVideoSyncHistory, sampleLimit);
 
         // Generate recommendations
         QJsonArray recommendations;
@@ -1286,6 +1346,13 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
     }
     qosSummary["recent_samples"] = qosSamples;
     root["qos_network_summary"] = qosSummary;
+
+    QJsonObject audioSummary;
+    audioSummary["audio_stream"] = audioStreamInfoToJson(m_snapshot.audioStreamInfo);
+    audioSummary["current_sync"] = audioVideoSyncMetricsToJson(m_snapshot.audioVideoSyncMetrics);
+    audioSummary["historical_samples"] = audioVideoSyncHistoryToJson(m_snapshot.audioVideoSyncHistory, 120);
+    audioSummary["historical_sample_count"] = m_snapshot.audioVideoSyncHistory.size();
+    root["audio_video_sync_summary"] = audioSummary;
 
     QJsonObject sdpSummary;
     sdpSummary["version"] = m_snapshot.lastSdpInfo.version;
@@ -1559,6 +1626,7 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
         "score_summary",
         "assessment_summary",
         "qos_network_summary",
+        "audio_video_sync_summary",
         "sdp_summary",
         "gop_video_diagnostics",
         "packet_protocol_layer_summary",
@@ -1568,6 +1636,7 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
     };
     evidenceSchema["local_tools"] = QJsonArray{
         "raw_evidence_bundle",
+        "audio_video_sync_status",
         "diagnostic_event_window",
         "packet_window",
         "gop_nalu_window",
@@ -1600,6 +1669,10 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
                           "Recent QoS samples", qosSamples.size(), "samples",
                           qosSamples.isEmpty() ? "low" : "medium",
                           QString("Latest %1 samples plus aggregate window fields.").arg(kMaxRecentQosSamples));
+    appendEvidenceSummary("audio_sync", "audio_video_sync_summary.historical_samples",
+                          "Audio/video sync samples", qMin(120, m_snapshot.audioVideoSyncHistory.size()), "samples",
+                          m_snapshot.audioVideoSyncHistory.isEmpty() ? "low" : "medium",
+                          "Real audio stream metadata plus current sync metrics and bounded history.");
     appendEvidenceSummary("sdp", "sdp_summary.media_streams",
                           "SDP media streams", mediaStreams.size(), "streams",
                           mediaStreams.isEmpty() ? "low" : "high",
@@ -1647,6 +1720,7 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
     sharedContext["score_summary"] = scoreSummary;
     sharedContext["assessment_summary"] = assessmentSummary;
     sharedContext["qos_network_summary"] = qosSummary;
+    sharedContext["audio_video_sync_summary"] = audioSummary;
     sharedContext["sdp_summary"] = sdpSummary;
     sharedContext["gop_video_diagnostics"] = gopSummary;
     sharedContext["packet_protocol_layer_summary"] = packetLayer;
@@ -1689,6 +1763,9 @@ QJsonObject AiEvidenceProvider::buildContextSnapshot(bool includeSensitive) cons
     addHint("need raw signaling exchange for a specific RTSP method or status code",
             "signaling_window",
             "{\"method\":\"DESCRIBE\"} or {\"status_code\":401}");
+    addHint("need current audio stream metadata and A/V sync trend",
+            "audio_video_sync_status",
+            "{\"sample_limit\":120,\"include_waveform_stats\":true}");
     addHint("need full RTP/RTCP packet bytes for jitter/loss anomaly window",
             "packet_window",
             "{\"start_ms\":<t0>,\"end_ms\":<t1>,\"protocol\":\"RTP\"}");

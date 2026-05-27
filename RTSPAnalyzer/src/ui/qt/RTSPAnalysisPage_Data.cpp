@@ -102,6 +102,61 @@ QString displayProtocolBucket(const PacketSummary& packet)
     return proto.isEmpty() ? QString("Other") : proto;
 }
 
+
+AudioStreamInfo buildAudioStreamInfoFromSdp(const SDPInfo& sdpInfo)
+{
+    AudioStreamInfo info;
+    const SDPMediaDesc* audioMedia = nullptr;
+    for (const auto& media : sdpInfo.mediaStreams) {
+        if (media.mediaType.compare("audio", Qt::CaseInsensitive) == 0) {
+            audioMedia = &media;
+            break;
+        }
+    }
+
+    if (!audioMedia) {
+        info.codec = "No audio stream";
+        return info;
+    }
+
+    info.payloadType = audioMedia->payloadType;
+    info.codec = audioMedia->codec.isEmpty() ? QStringLiteral("audio") : audioMedia->codec;
+    info.sampleRate = audioMedia->clockRate > 0 ? audioMedia->clockRate : 48000;
+
+    const QString codecUpper = info.codec.trimmed().toUpper();
+    if (codecUpper.contains("OPUS") || codecUpper.contains("AAC")) {
+        info.channels = 2;
+    } else if (codecUpper.contains("L16")) {
+        bool ok = false;
+        const int parsedChannels = audioMedia->attributes.value("channels").toInt(&ok);
+        info.channels = ok && parsedChannels > 0 ? parsedChannels : 2;
+    } else {
+        bool ok = false;
+        const int parsedChannels = audioMedia->attributes.value("channels").toInt(&ok);
+        info.channels = ok && parsedChannels > 0 ? parsedChannels : 1;
+    }
+
+    if (audioMedia->attributes.contains("bitrate-bps")) {
+        bool ok = false;
+        const int bitrateBps = audioMedia->attributes.value("bitrate-bps").toInt(&ok);
+        if (ok && bitrateBps > 0) {
+            info.bitrate = qMax(1, bitrateBps / 1000);
+        }
+    }
+
+    if (info.bitrate <= 0) {
+        if (codecUpper.contains("OPUS") || codecUpper.contains("AAC")) {
+            info.bitrate = 128;
+        } else if (codecUpper.contains("PCMU") || codecUpper.contains("PCMA") || codecUpper.contains("G722")) {
+            info.bitrate = 64;
+        } else if (codecUpper.contains("L16")) {
+            info.bitrate = qMax(1, info.sampleRate * qMax(info.channels, 1) * 16 / 1000);
+        }
+    }
+
+    return info;
+}
+
 bool isBenignShutdownError(const QString& error)
 {
     const QString lowered = error.toLower();
@@ -509,9 +564,18 @@ void RTSPAnalysisPage::onSdpParsed(const SDPInfo& sdpInfo)
     }
 
     m_lastSdpInfo = merged;
+    m_currentAudioStreamInfo = buildAudioStreamInfoFromSdp(merged);
     m_sessionStore.updateRtpStreamSdpInfo(merged);
     updateSDPTranslation(merged);
     updateLiveFingerprint(merged);
+    if (m_audioAnalysisWidget) {
+        m_audioAnalysisWidget->setAudioStreamInfo(m_currentAudioStreamInfo);
+        if (m_analyzer && m_analyzer->getAudioVideoSyncAnalyzer()) {
+            auto* syncAnalyzer = m_analyzer->getAudioVideoSyncAnalyzer();
+            m_audioAnalysisWidget->setSyncMetrics(syncAnalyzer->getCurrentMetrics());
+            m_audioAnalysisWidget->updateHistoricalSamples(syncAnalyzer->getHistoricalSamples());
+        }
+    }
     markTabRefreshDirty(m_rtpInventoryWidget);
     if (merged.mediaStreams.isEmpty()) {
         recordDiagnosticEvent("SDP",

@@ -331,6 +331,7 @@ private:
     qint64 m_lastBackendDataTime = 0;
     double m_lastRealPacketTimestamp = 0.0;
     SDPInfo m_lastSdpInfo;
+    AudioStreamInfo m_currentAudioStreamInfo;
 
     // Core Components
     RTSPAnalyzerThread* m_analyzer = nullptr;
