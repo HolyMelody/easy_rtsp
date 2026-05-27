@@ -227,9 +227,16 @@ void RTSPAnalysisPage::setupDeepDiagnosisArea()
         }
     };
 
-    connect(m_filterSource, &QLineEdit::textChanged, this, onFilterChanged);
-    connect(m_filterDest, &QLineEdit::textChanged, this, onFilterChanged);
-    connect(m_filterProtocol, &QLineEdit::textChanged, this, onFilterChanged);
+    // Debounce filter: 300ms delay avoids full table scan on every keystroke
+    m_filterDebounceTimer = new QTimer(this);
+    m_filterDebounceTimer->setSingleShot(true);
+    m_filterDebounceTimer->setInterval(300);
+    connect(m_filterDebounceTimer, &QTimer::timeout, this, onFilterChanged);
+
+    auto debounceFilter = [this]() { m_filterDebounceTimer->start(); };
+    connect(m_filterSource, &QLineEdit::textChanged, this, debounceFilter);
+    connect(m_filterDest, &QLineEdit::textChanged, this, debounceFilter);
+    connect(m_filterProtocol, &QLineEdit::textChanged, this, debounceFilter);
 
     auto treeItemDepth = [](QTreeWidgetItem* item) -> int {
         int depth = 0;

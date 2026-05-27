@@ -505,6 +505,7 @@ private:
     QLineEdit* m_filterSource = nullptr;
     QLineEdit* m_filterDest = nullptr;
     QLineEdit* m_filterProtocol = nullptr;
+    QTimer* m_filterDebounceTimer = nullptr;
 
     // Data Storage
     AnalysisSessionStore m_sessionStore;
