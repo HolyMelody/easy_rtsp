@@ -227,12 +227,9 @@ bool RTSPPlayerController::initialize()
 void RTSPPlayerController::cleanup()
 {
     LOG_INFO("RTSPPlayerController::cleanup() called");
-    
-    stopAll();
-    
-    // Wait for any background threads to finish
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    
+
+    stopAll(); // stopAll() already joins the read thread
+
     std::lock_guard<std::mutex> lock(m_impl->mutex);
     
     // Cleanup FFmpeg
