@@ -1,6 +1,7 @@
 #include "RTSPAnalysisPage.h"
 
 #include <QUrl>
+#include <QDateTime>
 #include <QFile>
 #include <QFileDialog>
 #include <QJsonDocument>
@@ -402,7 +403,7 @@ QString diagnosisCardHtml(const QVariantMap& metadata)
         }
         if (sources.size() > maxSources) {
             html += QString("<div style='font-size:11px;color:#64748B;margin-top:4px;'>"
-                            "Showing %1 of %2 sources here — the AI received the full list.</div>")
+                            "Showing %1 of %2 sources here -- the AI received the full list.</div>")
                 .arg(maxSources)
                 .arg(sources.size());
         }
@@ -493,6 +494,9 @@ void RTSPAnalysisPage::proceedWithPlay(const QString& url, const QString& select
     m_naluPendingQueue.clear();
     m_historicalDeductionKeys.clear();
     m_historicalDeductionDetails.clear();
+    if (m_audioAnalysisWidget) {
+        m_audioAnalysisWidget->clear();
+    }
 
     if (m_packetManager) {
         m_packetManager->clear();
@@ -747,6 +751,151 @@ void RTSPAnalysisPage::saveAiChatHistory() const
     settings.setValue("ai/chat_history_json", QJsonDocument(messages).toJson(QJsonDocument::Compact));
 }
 
+void RTSPAnalysisPage::loadAiConversations()
+{
+    QSettings settings("NCCS", "RTSPAnalyzer");
+    const QByteArray raw = settings.value("ai/conversations_json").toByteArray();
+    m_aiState.conversations.clear();
+    m_aiState.activeConversationId.clear();
+
+    if (!raw.isEmpty()) {
+        const QJsonDocument doc = QJsonDocument::fromJson(raw);
+        if (doc.isArray()) {
+            for (const QJsonValue& val : doc.array()) {
+                const QJsonObject obj = val.toObject();
+                if (obj.contains("id") && obj.contains("messages")) {
+                    m_aiState.conversations.append(obj.toVariantMap());
+                }
+            }
+        }
+    }
+
+    // Migration: if old single-history exists but no conversations, create one
+    if (m_aiState.conversations.isEmpty() && !m_aiState.chatMessages.isEmpty()) {
+        QVariantMap conv;
+        conv["id"] = QString("conv_%1").arg(QDateTime::currentMSecsSinceEpoch());
+        conv["title"] = QStringLiteral("Migrated Conversation");
+        conv["createdAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+        conv["updatedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+        conv["messages"] = m_aiState.chatMessages;
+        m_aiState.conversations.append(conv);
+        saveAiConversations();
+    }
+
+    // Ensure at least one conversation exists
+    if (m_aiState.conversations.isEmpty()) {
+        QVariantMap conv;
+        conv["id"] = QString("conv_%1").arg(QDateTime::currentMSecsSinceEpoch());
+        conv["title"] = QStringLiteral("New Conversation");
+        conv["createdAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+        conv["updatedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+        conv["messages"] = QVariantList();
+        m_aiState.conversations.append(conv);
+        saveAiConversations();
+    }
+
+    // Activate the most recent conversation
+    m_aiState.activeConversationId = m_aiState.conversations.last()
+        .toMap().value("id").toString();
+    const QVariantList msgs = m_aiState.conversations.last()
+        .toMap().value("messages").toList();
+    m_aiState.chatMessages = msgs;
+}
+
+void RTSPAnalysisPage::saveAiConversations() const
+{
+    QJsonArray arr;
+    for (const QVariant& v : m_aiState.conversations) {
+        const QVariantMap conv = v.toMap();
+        QJsonObject obj;
+        obj["id"] = conv.value("id").toString();
+        obj["title"] = conv.value("title").toString();
+        obj["createdAt"] = conv.value("createdAt").toString();
+        obj["updatedAt"] = conv.value("updatedAt").toString();
+
+        QJsonArray msgs;
+        for (const QVariant& mv : conv.value("messages").toList()) {
+            const QVariantMap message = mv.toMap();
+            QJsonObject mObj;
+            mObj["role"] = message.value("role").toString();
+            mObj["content"] = message.value("content").toString();
+            mObj["timestamp"] = message.value("timestamp").toString();
+            const QVariantMap metadata = message.value("metadata").toMap();
+            if (!metadata.isEmpty()) {
+                mObj["metadata"] = QJsonObject::fromVariantMap(metadata);
+            }
+            msgs.append(mObj);
+        }
+        obj["messages"] = msgs;
+        arr.append(obj);
+    }
+
+    QSettings settings("NCCS", "RTSPAnalyzer");
+    settings.setValue("ai/conversations_json",
+                      QJsonDocument(arr).toJson(QJsonDocument::Compact));
+}
+
+void RTSPAnalysisPage::saveCurrentConversation()
+{
+    if (m_aiState.activeConversationId.isEmpty()) {
+        return;
+    }
+    for (int i = 0; i < m_aiState.conversations.size(); ++i) {
+        QVariantMap conv = m_aiState.conversations[i].toMap();
+        if (conv.value("id").toString() == m_aiState.activeConversationId) {
+            conv["messages"] = m_aiState.chatMessages;
+            conv["updatedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+
+            // Auto-title from first user message if still "New Conversation"
+            if (conv.value("title").toString() == QStringLiteral("New Conversation")) {
+                for (const QVariant& mv : m_aiState.chatMessages) {
+                    const QVariantMap msg = mv.toMap();
+                    if (msg.value("role").toString() == "user") {
+                        QString text = msg.value("content").toString().simplified();
+                        if (text.size() > 50) text = text.left(50) + QStringLiteral("...");
+                        conv["title"] = text;
+                        break;
+                    }
+                }
+            }
+            m_aiState.conversations[i] = conv;
+            break;
+        }
+    }
+    saveAiConversations();
+}
+
+void RTSPAnalysisPage::refreshAiConversationSidebar()
+{
+    if (!m_aiConversationList) return;
+
+    m_aiConversationList->blockSignals(true);
+    m_aiConversationList->clear();
+
+    // Show conversations in reverse order (newest first)
+    for (int i = m_aiState.conversations.size() - 1; i >= 0; --i) {
+        const QVariantMap conv = m_aiState.conversations.at(i).toMap();
+        const QString title = conv.value("title").toString();
+        const QString updated = conv.value("updatedAt").toString();
+        QDateTime dt = QDateTime::fromString(updated, Qt::ISODate);
+        QString timeStr;
+        if (dt.isValid()) {
+            timeStr = dt.toLocalTime().toString("MM-dd hh:mm");
+        }
+
+        auto* item = new QListWidgetItem();
+        item->setData(Qt::UserRole, conv.value("id").toString());
+        item->setText(title);
+        item->setToolTip(QString("%1\n%2").arg(title, timeStr));
+        m_aiConversationList->addItem(item);
+
+        if (conv.value("id").toString() == m_aiState.activeConversationId) {
+            m_aiConversationList->setCurrentItem(item);
+        }
+    }
+    m_aiConversationList->blockSignals(false);
+}
+
 namespace {
 
 // Populate the evidence + tool-call side panels from current chat state.
@@ -841,6 +990,8 @@ void RTSPAnalysisPage::appendAiChatMessage(const QString& role,
 
     if (persist) {
         saveAiChatHistory();
+        saveCurrentConversation();
+        refreshAiConversationSidebar();
     }
 }
 
@@ -1318,7 +1469,7 @@ void RTSPAnalysisPage::onAiTestToolCall()
                          m_aiEvidenceList, m_aiToolCallList);
 
     appendAiChatMessage("assistant",
-                        "**Tool call test**: Retrieved stream statistics via `get_stats` tool. Check the Tools panel on the right →",
+                        "**Tool call test**: Retrieved stream statistics via `get_stats` tool. Check the Tools panel on the right ->",
                         false);
     appendAiContextEvent("ai_test_tool_call", "ai",
                         "Test tool call injected for UI verification",
@@ -1759,9 +1910,9 @@ AiEvidenceProvider::SessionSnapshot RTSPAnalysisPage::buildAiEvidenceSnapshot() 
     snapshot.activeProviderIndex = m_aiState.activeProviderIndex;
     snapshot.chatMessageCount = m_aiState.chatMessages.size();
     snapshot.analyzer = m_analyzer;
-    snapshot.complianceScorer = m_complianceScorer;
-    snapshot.transportScorer = m_transportScorer;
-    snapshot.codecScorer = m_codecScorer;
+    snapshot.complianceScorer = m_complianceScorer.get();
+    snapshot.transportScorer = m_transportScorer.get();
+    snapshot.codecScorer = m_codecScorer.get();
     snapshot.packetManager = m_packetManager;
     snapshot.qosSamples = m_sessionStore.qosSamples();
     snapshot.gopHistory = m_sessionStore.naluHistory();
@@ -1969,7 +2120,7 @@ void RTSPAnalysisPage::markAiContextDirty()
 {
     m_aiState.contextDirty = true;
     if (m_uiRefreshTimer && !m_uiRefreshTimer->isActive()) {
-        m_uiRefreshTimer->start(33);
+        m_uiRefreshTimer->start(100);
     }
 }
 
@@ -2138,7 +2289,9 @@ void RTSPAnalysisPage::onAiClearChatHistory()
 {
     m_aiState.chatMessages.clear();
     saveAiChatHistory();
+    saveCurrentConversation();
     renderAiChatHistory();
+    refreshAiConversationSidebar();
     if (m_aiStatusLabel) {
         m_aiStatusLabel->setText("Chat history cleared");
     }
@@ -2146,16 +2299,7 @@ void RTSPAnalysisPage::onAiClearChatHistory()
 
 void RTSPAnalysisPage::onAiNewChat()
 {
-    m_aiState.chatMessages.clear();
-    saveAiChatHistory();
-    renderAiChatHistory();
-    if (m_aiQuestionInput) {
-        m_aiQuestionInput->clear();
-        m_aiQuestionInput->setFocus();
-    }
-    if (m_aiStatusLabel) {
-        m_aiStatusLabel->setText("New chat started");
-    }
+    onAiNewConversation();
 }
 
 void RTSPAnalysisPage::onAiToggleImmersiveChat()
@@ -2183,6 +2327,107 @@ void RTSPAnalysisPage::applyAiChatImmersiveMode(bool enabled)
     }
     if (m_mainSplitter) {
         m_mainSplitter->setSizes(enabled ? QList<int>{0, 1} : QList<int>{900, 900});
+    }
+}
+
+void RTSPAnalysisPage::onAiNewConversation()
+{
+    // Save current conversation first
+    saveCurrentConversation();
+
+    // Create a new conversation
+    const QString newId = QString("conv_%1").arg(QDateTime::currentMSecsSinceEpoch());
+    QVariantMap conv;
+    conv["id"] = newId;
+    conv["title"] = QStringLiteral("New Conversation");
+    conv["createdAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    conv["updatedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    conv["messages"] = QVariantList();
+    m_aiState.conversations.append(conv);
+
+    // Activate the new conversation
+    m_aiState.activeConversationId = newId;
+    m_aiState.chatMessages.clear();
+
+    saveAiConversations();
+    renderAiChatHistory();
+    refreshAiConversationSidebar();
+
+    if (m_aiQuestionInput) {
+        m_aiQuestionInput->clear();
+        m_aiQuestionInput->setFocus();
+    }
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText("New conversation started");
+    }
+}
+
+void RTSPAnalysisPage::onAiSelectConversation(int row)
+{
+    if (row < 0 || row >= m_aiConversationList->count()) return;
+
+    const QString convId = m_aiConversationList->item(row)->data(Qt::UserRole).toString();
+    if (convId == m_aiState.activeConversationId) return;
+
+    // Save current conversation
+    saveCurrentConversation();
+
+    // Find and load the selected conversation
+    for (const QVariant& v : m_aiState.conversations) {
+        const QVariantMap conv = v.toMap();
+        if (conv.value("id").toString() == convId) {
+            m_aiState.activeConversationId = convId;
+            m_aiState.chatMessages = conv.value("messages").toList();
+            break;
+        }
+    }
+
+    renderAiChatHistory();
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText("Conversation loaded");
+    }
+}
+
+void RTSPAnalysisPage::onAiDeleteConversation()
+{
+    if (!m_aiConversationList || m_aiConversationList->currentRow() < 0) return;
+
+    const int row = m_aiConversationList->currentRow();
+    // Map sidebar row (reversed order) to conversations index
+    const int convIdx = m_aiState.conversations.size() - 1 - row;
+    if (convIdx < 0 || convIdx >= m_aiState.conversations.size()) return;
+
+    const QString deletedId = m_aiState.conversations.at(convIdx).toMap().value("id").toString();
+    m_aiState.conversations.removeAt(convIdx);
+    saveAiConversations();
+
+    // If we deleted the active conversation, switch to another or create new
+    if (deletedId == m_aiState.activeConversationId) {
+        if (!m_aiState.conversations.isEmpty()) {
+            // Switch to the last (most recent) conversation
+            const QVariantMap conv = m_aiState.conversations.last().toMap();
+            m_aiState.activeConversationId = conv.value("id").toString();
+            m_aiState.chatMessages = conv.value("messages").toList();
+        } else {
+            // Create a fresh conversation
+            const QString newId = QString("conv_%1").arg(QDateTime::currentMSecsSinceEpoch());
+            QVariantMap conv;
+            conv["id"] = newId;
+            conv["title"] = QStringLiteral("New Conversation");
+            conv["createdAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+            conv["updatedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+            conv["messages"] = QVariantList();
+            m_aiState.conversations.append(conv);
+            m_aiState.activeConversationId = newId;
+            m_aiState.chatMessages.clear();
+            saveAiConversations();
+        }
+        renderAiChatHistory();
+    }
+
+    refreshAiConversationSidebar();
+    if (m_aiStatusLabel) {
+        m_aiStatusLabel->setText("Conversation deleted");
     }
 }
 
