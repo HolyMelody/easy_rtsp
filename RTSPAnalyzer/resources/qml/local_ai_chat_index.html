@@ -153,6 +153,40 @@ function currentHistory() { return state.histories.find(h => h.id === state.acti
 function setCurrentHistoryMessages(messages) { const h = currentHistory(); if (!h) return; h.messages = Array.isArray(messages) ? messages : []; h.updatedAt = new Date().toISOString(); persistHistories(); }
 function cloneMessages(messages) { return Array.isArray(messages) ? messages.map(m => ({ ...m })) : []; }
 function currentHistoryTitle() { const h = currentHistory(); return h ? (h.title || 'Untitled') : 'Untitled'; }
+async function apiJson(path, options = {}) {
+  const res = await fetch(path, { headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }, ...options });
+  const raw = await res.text();
+  let json = {};
+  try { json = raw ? JSON.parse(raw) : {}; } catch (err) { json = {}; }
+  if (!res.ok) {
+    const message = json.error || res.statusText || 'Request failed';
+    throw new Error(message);
+  }
+  return json;
+}
+async function syncConversationsFromServer() {
+  try {
+    const json = await apiJson('/api/conversations');
+    const conversations = Array.isArray(json.conversations) ? json.conversations : [];
+    if (conversations.length) {
+      state.histories = conversations.map(conv => ({
+        id: String(conv.id || ''),
+        title: String(conv.title || 'Untitled'),
+        createdAt: String(conv.createdAt || ''),
+        updatedAt: String(conv.updatedAt || ''),
+        messages: Array.isArray(conv.messages) ? cloneMessages(conv.messages) : [],
+      })).filter(conv => conv.id);
+      state.activeHistoryId = String(json.active_conversation_id || state.activeHistoryId || state.histories[0].id);
+      persistHistories();
+      const active = currentHistory();
+      state.messages = cloneMessages(active ? active.messages : []);
+      renderHistories();
+      render();
+    }
+  } catch (err) {
+    document.getElementById('sessionMeta').textContent = 'Failed to sync conversations: ' + err;
+  }
+}
 function historyTitle(history) { if (!history) return 'Untitled'; if (history.title && history.title.trim()) return history.title.trim(); const firstUser = (history.messages || []).find(m => m.role === 'user' && m.content); return firstUser ? String(firstUser.content).trim().slice(0, 24) || 'Untitled' : 'Untitled'; }
 function renderHistories() {
   const list = document.getElementById('historyList');
@@ -166,23 +200,42 @@ function renderHistories() {
   list.querySelectorAll('[data-history-id]').forEach(btn => btn.addEventListener('click', () => switchHistory(btn.getAttribute('data-history-id'))));
 }
 function syncMessagesFromActiveHistory() { const h = currentHistory(); state.messages = cloneMessages(h ? h.messages : []); render(); renderHistories(); }
-function createNewHistory() {
-  const id = 'chat-' + Date.now().toString(36);
-  state.histories.unshift({ id, title: 'New Chat', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), messages: [] });
-  state.activeHistoryId = id;
-  persistHistories();
-  syncMessagesFromActiveHistory();
+async function createNewHistory() {
+  const json = await apiJson('/api/conversations/new', {
+    method: 'POST',
+    body: JSON.stringify({ title: 'New Chat' }),
+  });
+  void json;
+  await syncConversationsFromServer();
 }
-function switchHistory(id) { const h = state.histories.find(x => x.id === id); if (!h) return; state.activeHistoryId = id; persistHistories(); syncMessagesFromActiveHistory(); }
-function renameActiveHistory() { const h = currentHistory(); if (!h) return; const next = window.prompt('History title', historyTitle(h)); if (next === null) return; h.title = next.trim() || 'Untitled'; h.updatedAt = new Date().toISOString(); persistHistories(); renderHistories(); }
+async function switchHistory(id) {
+  const h = state.histories.find(x => x.id === id);
+  if (!h) return;
+  await apiJson('/api/conversations/select', {
+    method: 'POST',
+    body: JSON.stringify({ conversation_id: id }),
+  });
+  await syncConversationsFromServer();
+}
+async function renameActiveHistory() {
+  const h = currentHistory(); if (!h) return; const next = window.prompt('History title', historyTitle(h)); if (next === null) return;
+  await apiJson('/api/conversations/rename', {
+    method: 'POST',
+    body: JSON.stringify({ conversation_id: h.id, title: next.trim() || 'Untitled' }),
+  });
+  await syncConversationsFromServer();
+}
 function deleteActiveHistory() {
-  if (state.histories.length <= 1) { window.alert('At least one history must remain.'); return; }
-  const h = currentHistory(); if (!h) return;
-  if (!window.confirm(`Delete "${historyTitle(h)}"?`)) return;
-  state.histories = state.histories.filter(x => x.id !== h.id);
-  state.activeHistoryId = state.histories[0].id;
-  persistHistories();
-  syncMessagesFromActiveHistory();
+  return (async () => {
+    if (state.histories.length <= 1) { window.alert('At least one history must remain.'); return; }
+    const h = currentHistory(); if (!h) return;
+    if (!window.confirm(`Delete "${historyTitle(h)}"?`)) return;
+    await apiJson('/api/conversations/delete', {
+      method: 'POST',
+      body: JSON.stringify({ conversation_id: h.id }),
+    });
+    await syncConversationsFromServer();
+  })();
 }
 function renderMarkdown(text) {
   const lines = String(text || '').split('\n'); let out = ''; let inList = false; let inOrdered = false; let inCode = false; let inTable = false;
@@ -271,13 +324,8 @@ async function sendMessage() {
     const raw = await res.text();
     let json = {};
     try { json = raw ? JSON.parse(raw) : {}; } catch (parseErr) { json = { ok: false, error: 'Invalid JSON response', raw }; }
-    await loadMessages();
+    await syncConversationsFromServer();
     await loadContext();
-    const history = currentHistory();
-    if (history && history.title === 'New Chat') {
-      const candidate = state.messages.find(m => m.role === 'user' && m.content);
-      if (candidate) { history.title = String(candidate.content).trim().slice(0, 24) || 'New Chat'; history.updatedAt = new Date().toISOString(); persistHistories(); renderHistories(); }
-    }
     if (!json.ok) {
       const detail = [`HTTP ${res.status} ${res.statusText}`, json.error || '(empty)', json.provider_reason ? `Provider reason: ${json.provider_reason}` : '', json.endpoint ? `Endpoint: ${json.endpoint}` : '', json.timed_out ? 'Timed out on the local proxy' : ''].filter(Boolean).join('\n');
       state.messages.push({ role: 'system', content: detail, timestamp: new Date().toISOString() });
@@ -306,7 +354,7 @@ function toggleContext() {
 }
 document.getElementById('sendBottomBtn').addEventListener('click', sendMessage);
 document.getElementById('refreshBtn').addEventListener('click', loadContext);
-document.getElementById('reloadBtn').addEventListener('click', loadMessages);
+document.getElementById('reloadBtn').addEventListener('click', syncConversationsFromServer);
 document.getElementById('newHistoryBtn').addEventListener('click', createNewHistory);
 document.getElementById('renameHistoryBtn').addEventListener('click', renameActiveHistory);
 document.getElementById('deleteHistoryBtn').addEventListener('click', deleteActiveHistory);
@@ -319,7 +367,7 @@ loadStoredHistories();
 renderHistories();
 toggleContext();
 toggleContext();
-loadMessages().then(loadContext).catch(err => { document.getElementById('sessionMeta').textContent = 'Failed to load context: ' + err; });
+syncConversationsFromServer().then(loadContext).catch(err => { document.getElementById('sessionMeta').textContent = 'Failed to load context: ' + err; });
 </script>
 </body>
 </html>

@@ -635,6 +635,105 @@ QByteArray LocalAiChatServer::routeRequest(const QByteArray& method,
         response["messages"] = jsonMessages;
         return QJsonDocument(response).toJson(QJsonDocument::Compact);
     }
+    if (method == "GET" && path == "/api/conversations") {
+        *statusCode = 200;
+        *statusText = "OK";
+        QJsonArray conversations;
+        if (m_page) {
+            const QVariantList saved = invokeOnPageBlocking(m_page, [this]() {
+                return m_page->m_aiState.conversations;
+            });
+            for (const QVariant& value : saved) {
+                conversations.append(QJsonObject::fromVariantMap(value.toMap()));
+            }
+        }
+        QJsonObject response;
+        response["conversations"] = conversations;
+        response["active_conversation_id"] = m_page ? invokeOnPageBlocking(m_page, [this]() {
+            return m_page->m_aiState.activeConversationId;
+        }) : QString();
+        return QJsonDocument(response).toJson(QJsonDocument::Compact);
+    }
+    if (method == "POST" && path == "/api/conversations/new") {
+        const QJsonObject req = QJsonDocument::fromJson(body).object();
+        const QString title = req.value("title").toString();
+        if (m_page) {
+            invokeOnPageBlocking(m_page, [this, title]() {
+                m_page->onAiCreateConversation(title);
+            });
+        }
+        *statusCode = 200;
+        *statusText = "OK";
+        return QByteArrayLiteral("{\"ok\":true}");
+    }
+    if (method == "POST" && path == "/api/conversations/select") {
+        const QJsonObject req = QJsonDocument::fromJson(body).object();
+        const QString conversationId = req.value("conversation_id").toString();
+        if (conversationId.isEmpty()) {
+            *statusCode = 400;
+            *statusText = "Bad Request";
+            return QByteArrayLiteral("{\"error\":\"conversation_id is required\"}");
+        }
+        if (m_page) {
+            invokeOnPageBlocking(m_page, [this, conversationId]() {
+                for (int row = 0; m_page && m_page->m_aiConversationList && row < m_page->m_aiConversationList->count(); ++row) {
+                    const QString rowId = m_page->m_aiConversationList->item(row)->data(Qt::UserRole).toString();
+                    if (rowId == conversationId) {
+                        m_page->onAiSelectConversation(row);
+                        break;
+                    }
+                }
+            });
+        }
+        *statusCode = 200;
+        *statusText = "OK";
+        return QByteArrayLiteral("{\"ok\":true}");
+    }
+    if (method == "POST" && path == "/api/conversations/rename") {
+        const QJsonObject req = QJsonDocument::fromJson(body).object();
+        const QString conversationId = req.value("conversation_id").toString();
+        const QString title = req.value("title").toString();
+        if (conversationId.isEmpty() || title.trimmed().isEmpty()) {
+            *statusCode = 400;
+            *statusText = "Bad Request";
+            return QByteArrayLiteral("{\"error\":\"conversation_id and title are required\"}");
+        }
+        if (m_page) {
+            invokeOnPageBlocking(m_page, [this, conversationId, title]() {
+                m_page->onAiRenameConversation(conversationId, title);
+            });
+        }
+        *statusCode = 200;
+        *statusText = "OK";
+        return QByteArrayLiteral("{\"ok\":true}");
+    }
+    if (method == "POST" && path == "/api/conversations/delete") {
+        const QJsonObject req = QJsonDocument::fromJson(body).object();
+        const QString conversationId = req.value("conversation_id").toString();
+        if (conversationId.isEmpty()) {
+            *statusCode = 400;
+            *statusText = "Bad Request";
+            return QByteArrayLiteral("{\"error\":\"conversation_id is required\"}");
+        }
+        if (m_page) {
+            invokeOnPageBlocking(m_page, [this, conversationId]() {
+                if (!m_page || !m_page->m_aiConversationList) {
+                    return;
+                }
+                for (int row = 0; row < m_page->m_aiConversationList->count(); ++row) {
+                    const QString rowId = m_page->m_aiConversationList->item(row)->data(Qt::UserRole).toString();
+                    if (rowId == conversationId) {
+                        m_page->m_aiConversationList->setCurrentRow(row);
+                        m_page->onAiDeleteConversation();
+                        break;
+                    }
+                }
+            });
+        }
+        *statusCode = 200;
+        *statusText = "OK";
+        return QByteArrayLiteral("{\"ok\":true}");
+    }
     if (method == "POST" && path == "/api/clear") {
         if (m_page) {
             invokeOnPageBlocking(m_page, [this]() {

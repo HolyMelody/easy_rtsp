@@ -2685,6 +2685,40 @@ void RTSPAnalysisPage::onAiDeleteConversation()
     }
 }
 
+void RTSPAnalysisPage::onAiCreateConversation(const QString& title)
+{
+    onAiNewConversation();
+    if (!title.trimmed().isEmpty()) {
+        if (!m_aiState.conversations.isEmpty()) {
+            QVariantMap conv = m_aiState.conversations.last().toMap();
+            conv["title"] = title.trimmed();
+            conv["updatedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+            m_aiState.conversations.last() = conv;
+            saveAiConversations();
+            refreshAiConversationSidebar();
+        }
+    }
+}
+
+void RTSPAnalysisPage::onAiRenameConversation(const QString& conversationId, const QString& title)
+{
+    const QString trimmed = title.trimmed();
+    if (conversationId.isEmpty() || trimmed.isEmpty()) {
+        return;
+    }
+    for (int i = 0; i < m_aiState.conversations.size(); ++i) {
+        QVariantMap conv = m_aiState.conversations[i].toMap();
+        if (conv.value("id").toString() == conversationId) {
+            conv["title"] = trimmed;
+            conv["updatedAt"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+            m_aiState.conversations[i] = conv;
+            saveAiConversations();
+            refreshAiConversationSidebar();
+            break;
+        }
+    }
+}
+
 void RTSPAnalysisPage::onAiExportContext()
 {
     const QString filePath = QFileDialog::getSaveFileName(

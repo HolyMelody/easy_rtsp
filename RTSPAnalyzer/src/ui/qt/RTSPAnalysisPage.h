@@ -132,6 +132,8 @@ private slots:
     void onAiNewConversation();
     void onAiSelectConversation(int row);
     void onAiDeleteConversation();
+    void onAiRenameConversation(const QString& conversationId, const QString& title);
+    void onAiCreateConversation(const QString& title = QString());
     void onRtspHistorySelected(int index);
     void onRtspHistoryClearRequested();
 
