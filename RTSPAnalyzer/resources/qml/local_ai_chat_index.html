@@ -113,6 +113,26 @@
 const STORAGE_KEY = 'rtsp_analyzer_ai_browser_history_v1';
 const state = { messages: [], contextVisible: true, busy: false, histories: [], activeHistoryId: '' };
 function esc(text) { return String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'); }
+function isMessagesAtBottom() {
+  const root = document.getElementById('messages');
+  if (!root) return true;
+  return root.scrollTop + root.clientHeight >= root.scrollHeight - 16;
+}
+function preserveMessageScroll(fn) {
+  const root = document.getElementById('messages');
+  if (!root) {
+    fn();
+    return;
+  }
+  const atBottom = isMessagesAtBottom();
+  const previousTop = root.scrollTop;
+  fn();
+  if (atBottom) {
+    root.scrollTop = root.scrollHeight;
+  } else {
+    root.scrollTop = previousTop;
+  }
+}
 function loadStoredHistories() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -196,7 +216,9 @@ function renderMarkdown(text) {
 function render() {
   const root = document.getElementById('messages');
   root.innerHTML = state.messages.map(m => `<div class="message" style="margin:10px 0;text-align:${m.role === 'user' ? 'right' : 'left'};"><div style="display:inline-block;max-width:${m.role === 'system' ? '92%' : '84%'};text-align:left;"><div style="font-size:11px;color:${m.role === 'user' ? '#1d4ed8' : '#334155'};font-weight:800;letter-spacing:.5px;text-transform:uppercase;margin:0 8px 5px 8px;">${m.role === 'user' ? 'You' : (m.role === 'assistant' ? 'AI' : 'System')}<span style="color:#94a3b8;font-weight:600;text-transform:none;">${esc(m.timestamp || '')}</span></div><div style="background:${m.role === 'user' ? '#eff6ff' : (m.role === 'assistant' ? '#f8fafc' : '#fff7ed')};border:1px solid ${m.role === 'user' ? '#bfdbfe' : (m.role === 'assistant' ? '#e2e8f0' : '#fed7aa')};border-radius:${m.role === 'user' ? '18px 18px 4px 18px' : '18px 18px 18px 4px'};padding:12px 14px;line-height:1.6;color:#0f172a;">${renderMarkdown(m.content)}</div></div></div>`).join('');
-  root.scrollTop = root.scrollHeight;
+  if (isMessagesAtBottom()) {
+    root.scrollTop = root.scrollHeight;
+  }
 }
 async function loadContext() {
   const res = await fetch('/api/context');
@@ -226,8 +248,10 @@ async function loadMessages() {
     } else {
       state.messages = cloneMessages(incoming);
     }
-    renderHistories();
-    render();
+    preserveMessageScroll(() => {
+      renderHistories();
+      render();
+    });
   } catch (err) {
     document.getElementById('sessionMeta').textContent = 'Failed to load messages: ' + err;
   }
@@ -241,7 +265,7 @@ async function sendMessage() {
   state.busy = true;
   setButtonsDisabled(true);
   state.messages.push({ role: 'assistant', content: 'AI is thinking...', timestamp: new Date().toISOString() });
-  render();
+  preserveMessageScroll(render);
   try {
     const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: prompt, history: historySnapshot }) });
     const raw = await res.text();
@@ -258,13 +282,13 @@ async function sendMessage() {
       const detail = [`HTTP ${res.status} ${res.statusText}`, json.error || '(empty)', json.provider_reason ? `Provider reason: ${json.provider_reason}` : '', json.endpoint ? `Endpoint: ${json.endpoint}` : '', json.timed_out ? 'Timed out on the local proxy' : ''].filter(Boolean).join('\n');
       state.messages.push({ role: 'system', content: detail, timestamp: new Date().toISOString() });
       setCurrentHistoryMessages(state.messages.filter(m => m.content !== 'AI is thinking...'));
-      render();
+      preserveMessageScroll(render);
     }
   } catch (err) {
     state.messages = state.messages.filter(m => m.content !== 'AI is thinking...');
     state.messages.push({ role: 'system', content: String(err), timestamp: new Date().toISOString() });
     setCurrentHistoryMessages(state.messages);
-    render();
+    preserveMessageScroll(render);
   } finally {
     state.busy = false;
     setButtonsDisabled(false);

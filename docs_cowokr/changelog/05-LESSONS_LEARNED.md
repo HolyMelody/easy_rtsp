@@ -13,6 +13,21 @@
 - Local browser chat should reuse the Qt AI evidence contract and not fork a second prompt schema.
 
 ---
+- Lesson ID: LL-20260528-006
+- Date: 2026-05-28
+- Task/Scope: preserve browser scroll position during auto-refresh
+- Symptom: the browser AI page synchronized correctly with the Qt client, but periodic refreshes kept jumping the message view back to the bottom while the user was reading older content.
+- Root Cause: the web page always forced `#messages` to the bottom after render, even when the user was already scrolled away from the tail of the conversation.
+- Fix: added bottom-detection and scroll-preservation logic so refreshes only follow the tail when the user is already there.
+- New Guardrail Added: auto-refresh must respect the user’s current scroll position unless the viewport is already at the bottom of the chat.
+- Verification Evidence (paths): RTSPAnalyzer/resources/qml/local_ai_chat_index.html
+- Agent Tool-Call Notes: this change stayed in the browser rendering shell; no AI provider, tool, or conversation-storage semantics were altered.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: if the chat keeps jumping while polling, check render-time scroll behavior before changing refresh cadence.
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260528-005
 - Date: 2026-05-28
 - Task/Scope: keep browser AI chat synchronized with Qt client conversation state
