@@ -13,6 +13,33 @@
 - Local browser chat should reuse the Qt AI evidence contract and not fork a second prompt schema.
 
 ---
+- Lesson ID: LL-20260528-002
+- Date: 2026-05-28
+- Task/Scope: restore browser-side history conversation management
+- Symptom: the local web AI page kept the current message stream, but the separate browser-side history management surface disappeared after the layout simplification.
+- Root Cause: the browser UI had been reduced to a single conversation panel plus context view, so the history list, rename, delete, and session switching controls were no longer rendered even though the backend message APIs still existed.
+- Fix: added a browser-local history sidebar backed by localStorage, restored session creation/switching/rename/delete controls, and kept the backend `/api/messages` / `/api/chat` flow unchanged.
+- New Guardrail Added: if the browser AI page needs history management, keep it as a separate browser-local session layer and do not overwrite it with the single server message stream.
+- Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/LocalAiChatServer.cpp
+- Agent Tool-Call Notes: this recovery stayed in the web UI shell and local browser state only; provider, tool-call, and RTSP analysis logic were not modified.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: when the history panel disappears from the browser AI page, check whether the localStorage session layer was removed before touching the backend chat API.
+- Related Commit(s): pending
+
+---
+- Lesson ID: LL-20260528-001
+- Date: 2026-05-28
+- Task/Scope: Expert View dashboard stream health consolidation and AI evidence exposure
+- Symptom: the Dashboard showed duplicated stream-health surfaces and the remaining summary block became cramped after the extra copies were removed.
+- Root Cause: the visible summary was still rendered as one dense rich-text block, and the AI evidence path needed an explicit shared `stream_health_summary` instead of relying on widget text.
+- Fix: reduced the Dashboard to one visible Stream Health Summary card, split the content into stable per-line labels to avoid overlap, and exposed `stream_health_summary` through `AiEvidenceProvider` plus shared AI context layers.
+- New Guardrail Added: dashboard summaries should stay single-sourced in the UI while AI consumers read the provider-owned `stream_health_summary` contract, not widget text.
+- Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupDashboard.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Data.cpp; RTSPAnalyzer/src/ui/qt/AiEvidenceProvider.cpp
+- Agent Tool-Call Notes: the fix stayed away from theme, video freeze, audio performance, and data fabrication work; Debug build completed successfully after the UI and provider updates.
+- Environment Judgment: DEV_LOCAL
+
+---
 - Lesson ID: LL-20260527-007
 - Date: 2026-05-27
 - Task/Scope: local browser AI chat timeout and interaction recovery

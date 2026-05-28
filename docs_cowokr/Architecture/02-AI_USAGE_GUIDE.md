@@ -42,6 +42,7 @@ Read these first, in this order:
 - `raw_evidence_bundle` is the composite provider-backed tool for correlated packet, NALU, event, signaling, and SDP windows. It remains bounded and uses `include_sensitive` to gate raw excerpts.
 - The AI tab can expose a local browser chat entry over `127.0.0.1`, but the HTTP layer must remain a thin transport wrapper around the same page/session evidence and tool boundaries.
 - Browser chat should reuse the same bounded context snapshot and tool catalog as the Qt tab, and it should read back persisted messages through the local server instead of maintaining a second divergent prompt contract.
+- Browser-side history management is page-local UI state; keep it in `localStorage` or an equivalent browser session layer so the server-owned message stream is not overwritten by layout simplifications.
 - Audio sync evidence now flows through the same provider boundary: `buildAiEvidenceSnapshot()` passes page-owned `AudioStreamInfo` plus analyzer-backed `AudioVideoSyncMetrics` and `AudioVideoSyncHistory` into `AiEvidenceProvider`.
 - Compact context exposes `audio_video_sync_summary`, and `audio_video_sync_status` returns real `audio_stream`, `current_sync`, and bounded `historical_samples` instead of hard-coded placeholder audio metadata.
 - If runtime-only audio packet/jitter counters are not available from the current frontend session state, the provider must return them as unavailable/null rather than inventing values.

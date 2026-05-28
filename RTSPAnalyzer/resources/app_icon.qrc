@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/">
         <file>app_icon.png</file>
+        <file>qml/local_ai_chat_index.html</file>
     </qresource>
 </RCC>

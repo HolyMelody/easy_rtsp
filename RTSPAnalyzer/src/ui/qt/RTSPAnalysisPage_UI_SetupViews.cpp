@@ -739,7 +739,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
 
     auto* configActions = new QHBoxLayout();
     configActions->setSpacing(6);
-    m_aiSaveConfigBtn = new QPushButton("Save", configCard);
+    m_aiSaveConfigBtn = new QPushButton("Save Config", configCard);
     m_aiDeleteConfigBtn = new QPushButton("Delete", configCard);
     m_aiTestConnectionBtn = new QPushButton("Test", configCard);
     m_aiTestConnectionBtn->setToolTip("Test Connection");
@@ -781,7 +781,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     auto* resultHeader = new QHBoxLayout();
     auto* resultTitle = new QLabel("Conversation", resultPanel);
     resultTitle->setObjectName("aiCardTitle");
-    m_aiExportChatBtn = new QPushButton("Export", resultPanel);
+    m_aiExportChatBtn = new QPushButton("Export Chat", resultPanel);
     m_aiNewChatBtn = new QPushButton("New", resultPanel);
     m_aiClearChatBtn = new QPushButton("Clear", resultPanel);
     m_aiExportChatBtn->setObjectName("aiGhostButton");
@@ -851,7 +851,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiCopyContextBtn = new QPushButton("Copy", inputBar);
     m_aiCopyContextBtn->setObjectName("aiGhostButton");
     m_aiCopyContextBtn->setToolTip("Copy AI context JSON");
-    m_aiExportContextBtn = new QPushButton("Save", inputBar);
+    m_aiExportContextBtn = new QPushButton("Export Context", inputBar);
     m_aiExportContextBtn->setObjectName("aiGhostButton");
     m_aiExportContextBtn->setToolTip("Export AI context JSON to file");
     for (auto* b : {m_aiOpenWebChatBtn, m_aiCopyContextBtn, m_aiExportContextBtn, m_aiRunBtn}) {
