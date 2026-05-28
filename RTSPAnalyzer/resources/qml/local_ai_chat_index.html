@@ -132,6 +132,7 @@ function persistHistories() { try { localStorage.setItem(STORAGE_KEY, JSON.strin
 function currentHistory() { return state.histories.find(h => h.id === state.activeHistoryId) || state.histories[0]; }
 function setCurrentHistoryMessages(messages) { const h = currentHistory(); if (!h) return; h.messages = Array.isArray(messages) ? messages : []; h.updatedAt = new Date().toISOString(); persistHistories(); }
 function cloneMessages(messages) { return Array.isArray(messages) ? messages.map(m => ({ ...m })) : []; }
+function currentHistoryTitle() { const h = currentHistory(); return h ? (h.title || 'Untitled') : 'Untitled'; }
 function historyTitle(history) { if (!history) return 'Untitled'; if (history.title && history.title.trim()) return history.title.trim(); const firstUser = (history.messages || []).find(m => m.role === 'user' && m.content); return firstUser ? String(firstUser.content).trim().slice(0, 24) || 'Untitled' : 'Untitled'; }
 function renderHistories() {
   const list = document.getElementById('historyList');
@@ -210,11 +211,20 @@ async function loadMessages() {
     const json = await res.json();
     const incoming = Array.isArray(json.messages) ? json.messages : [];
     const history = currentHistory();
-    if (history && (!Array.isArray(history.messages) || history.messages.length === 0)) {
+    if (history) {
+      const wasNewChat = history.title === 'New Chat';
       setCurrentHistoryMessages(incoming);
       state.messages = cloneMessages(incoming);
+      if (wasNewChat && incoming.length) {
+        const candidate = incoming.find(m => m.role === 'user' && m.content);
+        if (candidate) {
+          history.title = String(candidate.content).trim().slice(0, 24) || 'New Chat';
+          history.updatedAt = new Date().toISOString();
+          persistHistories();
+        }
+      }
     } else {
-      state.messages = cloneMessages(history ? history.messages : incoming);
+      state.messages = cloneMessages(incoming);
     }
     renderHistories();
     render();
@@ -286,6 +296,11 @@ renderHistories();
 toggleContext();
 toggleContext();
 loadMessages().then(loadContext).catch(err => { document.getElementById('sessionMeta').textContent = 'Failed to load context: ' + err; });
+setInterval(() => {
+  if (!state.busy) {
+    loadMessages().catch(() => {});
+  }
+}, 2500);
 </script>
 </body>
 </html>

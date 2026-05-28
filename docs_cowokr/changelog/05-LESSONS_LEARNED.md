@@ -13,6 +13,21 @@
 - Local browser chat should reuse the Qt AI evidence contract and not fork a second prompt schema.
 
 ---
+- Lesson ID: LL-20260528-005
+- Date: 2026-05-28
+- Task/Scope: keep browser AI chat synchronized with Qt client conversation state
+- Symptom: after sending a message from the web AI page, the Qt client showed the conversation and completed the exchange, but the browser page did not reflect the server-side updates.
+- Root Cause: the browser page only treated `/api/messages` as a bootstrap source when its local conversation was empty, so an existing localStorage thread could block newer server messages from being merged back.
+- Fix: changed the browser page to prefer `/api/messages` as the source of truth, refresh the active browser history from the server response, and poll for changes so the client and browser stay aligned.
+- New Guardrail Added: when the web AI page shares the same conversation engine as the Qt client, the browser must periodically resync from the server rather than relying on one-time local bootstrap state.
+- Verification Evidence (paths): RTSPAnalyzer/resources/qml/local_ai_chat_index.html; RTSPAnalyzer/src/ui/qt/LocalAiChatServer.cpp
+- Agent Tool-Call Notes: this fix stayed at the web transport/view layer and did not alter the AI provider, tool-call execution, or RTSP analyzer pipeline.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: if the web view stops reflecting a Qt-side answer, check the browser refresh path before changing the chat backend.
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260528-004
 - Date: 2026-05-28
 - Task/Scope: tighten Qt AI conversation sidebar width
