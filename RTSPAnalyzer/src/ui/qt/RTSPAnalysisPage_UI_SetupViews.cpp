@@ -636,9 +636,11 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     // Left rail: saved conversation list and session controls.
     auto* conversationSidebar = new QFrame(body);
     conversationSidebar->setObjectName("aiSidebarCard");
+    conversationSidebar->setMinimumWidth(180);
+    conversationSidebar->setMaximumWidth(240);
     auto* conversationSidebarLayout = new QVBoxLayout(conversationSidebar);
-    conversationSidebarLayout->setContentsMargins(14, 14, 14, 14);
-    conversationSidebarLayout->setSpacing(8);
+    conversationSidebarLayout->setContentsMargins(10, 10, 10, 10);
+    conversationSidebarLayout->setSpacing(6);
     auto* conversationKicker = new QLabel("HISTORY", conversationSidebar);
     conversationKicker->setObjectName("aiSectionKicker");
     auto* conversationTitle = new QLabel("Conversations", conversationSidebar);
@@ -650,11 +652,10 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     m_aiConversationList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_aiConversationList->setFrameShape(QFrame::NoFrame);
     m_aiConversationList->setWordWrap(true);
-    m_aiConversationList->setStyleSheet("QListWidget#AiConversationList{background:transparent;border:none;} QListWidget#AiConversationList::item{margin:4px 0;padding:8px 10px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);} QListWidget#AiConversationList::item:selected{background:rgba(37,99,235,0.10);border-color:rgba(37,99,235,0.55);}");
-    m_aiConversationList->setMinimumWidth(220);
+    m_aiConversationList->setStyleSheet("QListWidget#AiConversationList{background:transparent;border:none;} QListWidget#AiConversationList::item{margin:3px 0;padding:7px 8px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);} QListWidget#AiConversationList::item:selected{background:rgba(37,99,235,0.10);border-color:rgba(37,99,235,0.55);}");
     connect(m_aiConversationList, &QListWidget::currentRowChanged, this, &RTSPAnalysisPage::onAiSelectConversation);
     auto* conversationActions = new QHBoxLayout();
-    conversationActions->setSpacing(6);
+    conversationActions->setSpacing(4);
     m_aiNewChatBtn = new QPushButton("New", conversationSidebar);
     m_aiDeleteChatBtn = new QPushButton("Delete", conversationSidebar);
     m_aiNewChatBtn->setObjectName("aiGhostButton");
@@ -669,7 +670,6 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     conversationSidebarLayout->addWidget(conversationTitle);
     conversationSidebarLayout->addWidget(m_aiConversationList, 1);
     conversationSidebarLayout->addLayout(conversationActions);
-    conversationSidebarLayout->addWidget(new QLabel("Saved conversations stay here so you can switch sessions without losing the current thread.", conversationSidebar));
     conversationSidebarLayout->addStretch(0);
     m_aiSidebarWidget = conversationSidebar;
     splitter->addWidget(conversationSidebar);
@@ -953,7 +953,7 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     splitter->addWidget(rightRail);
     splitter->setStretchFactor(0, 1);   // chat grows
     splitter->setStretchFactor(1, 0);   // rail stays at preferred width
-    splitter->setSizes({260, 640, 340});
+    splitter->setSizes({200, 840, 300});
 
     mainLayout->addWidget(body, 1);
 

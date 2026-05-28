@@ -13,6 +13,21 @@
 - Local browser chat should reuse the Qt AI evidence contract and not fork a second prompt schema.
 
 ---
+- Lesson ID: LL-20260528-004
+- Date: 2026-05-28
+- Task/Scope: tighten Qt AI conversation sidebar width
+- Symptom: after restoring the Qt AI conversation sidebar, the left rail consumed too much horizontal space and compressed the main chat area.
+- Root Cause: the sidebar was restored with conservative but oversized defaults, including a wide minimum width and extra explanatory text that was not needed for core switching behavior.
+- Fix: reduced the sidebar minimum/maximum width, tightened margins and item paddings, removed the long helper line, and rebased the splitter sizes so the conversation pane stays compact.
+- New Guardrail Added: when restoring history navigation, keep the sidebar narrow and status-light; the main conversation thread should retain primary width.
+- Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupViews.cpp
+- Agent Tool-Call Notes: this was a layout-only refinement of the client AI tab; persistence and browser AI behavior were unchanged.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: if the AI sidebar crowds the chat, first shrink sidebar bounds and padding before changing storage or list population logic.
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260528-003
 - Date: 2026-05-28
 - Task/Scope: restore Qt client AI conversation sidebar
