@@ -320,11 +320,6 @@ renderHistories();
 toggleContext();
 toggleContext();
 loadMessages().then(loadContext).catch(err => { document.getElementById('sessionMeta').textContent = 'Failed to load context: ' + err; });
-setInterval(() => {
-  if (!state.busy) {
-    loadMessages().catch(() => {});
-  }
-}, 2500);
 </script>
 </body>
 </html>

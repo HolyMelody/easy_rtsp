@@ -13,6 +13,21 @@
 - Local browser chat should reuse the Qt AI evidence contract and not fork a second prompt schema.
 
 ---
+- Lesson ID: LL-20260528-007
+- Date: 2026-05-28
+- Task/Scope: switch browser AI chat from polling to on-demand sync
+- Symptom: the browser view behaved like a live monitor and kept refreshing itself even when the user only wanted to read or manually request updates.
+- Root Cause: the page used periodic polling to mirror Qt-side conversation state, which made it feel non-web-like and caused unnecessary refresh churn.
+- Fix: removed the background poll loop and kept sync on initial load, manual refresh, and post-send refresh only.
+- New Guardrail Added: when the page is serving as a normal chat UI, prefer explicit sync actions over continuous polling unless there is a hard real-time requirement.
+- Verification Evidence (paths): RTSPAnalyzer/resources/qml/local_ai_chat_index.html
+- Agent Tool-Call Notes: this is a transport/UI behavior change only; the Qt client conversation engine and local server APIs were left intact.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: if the page feels too “live”, remove passive polling first and keep only manual or post-action sync.
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260528-006
 - Date: 2026-05-28
 - Task/Scope: preserve browser scroll position during auto-refresh
