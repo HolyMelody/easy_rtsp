@@ -13,6 +13,21 @@
 - Local browser chat should reuse the Qt AI evidence contract and not fork a second prompt schema.
 
 ---
+- Lesson ID: LL-20260528-008
+- Date: 2026-05-28
+- Task/Scope: refresh browser message view after server-side send completes
+- Symptom: the Qt client received and displayed the reply, but the browser page could still remain on an older message list after a send action.
+- Root Cause: the browser send flow was refreshing conversation metadata, but not always reloading the message list from `/api/messages` after the server finished appending the user and assistant turns.
+- Fix: explicitly reload the message list after `POST /api/chat` completes so the browser view is aligned with the same active conversation that the Qt client just updated.
+- New Guardrail Added: after a send action that mutates server-side chat state, the browser must pull the message list before rendering success or error state.
+- Verification Evidence (paths): RTSPAnalyzer/resources/qml/local_ai_chat_index.html; RTSPAnalyzer/src/ui/qt/LocalAiChatServer.cpp
+- Agent Tool-Call Notes: this fix stayed in the browser/transport sync layer and did not alter AI provider logic or chat generation.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: when the browser page lags behind the Qt client after send, reload `/api/messages` immediately after the send response.
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260528-007
 - Date: 2026-05-28
 - Task/Scope: switch browser AI chat from polling to on-demand sync

@@ -325,6 +325,7 @@ async function sendMessage() {
     let json = {};
     try { json = raw ? JSON.parse(raw) : {}; } catch (parseErr) { json = { ok: false, error: 'Invalid JSON response', raw }; }
     await syncConversationsFromServer();
+    await loadMessages();
     await loadContext();
     if (!json.ok) {
       const detail = [`HTTP ${res.status} ${res.statusText}`, json.error || '(empty)', json.provider_reason ? `Provider reason: ${json.provider_reason}` : '', json.endpoint ? `Endpoint: ${json.endpoint}` : '', json.timed_out ? 'Timed out on the local proxy' : ''].filter(Boolean).join('\n');
