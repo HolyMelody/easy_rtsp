@@ -13,6 +13,21 @@
 - Local browser chat should reuse the Qt AI evidence contract and not fork a second prompt schema.
 
 ---
+- Lesson ID: LL-20260528-003
+- Date: 2026-05-28
+- Task/Scope: restore Qt client AI conversation sidebar
+- Symptom: the Qt AI tab still had a multi-conversation data model and persistence code, but the visible conversation history manager was missing from the page after layout changes.
+- Root Cause: `m_aiState.conversations`, `loadAiConversations()`, `saveCurrentConversation()`, and the selection handlers were intact, but the UI assembly no longer instantiated or attached the sidebar list widget that exposed them.
+- Fix: restored a left-side conversation sidebar in `RTSPAnalysisPage_UI_SetupViews.cpp`, wired it to `onAiNewConversation()` / `onAiDeleteConversation()` / `onAiSelectConversation()`, and kept the chat panel focused on the active thread only.
+- New Guardrail Added: if the Qt AI tab keeps multi-conversation state, the sidebar list is part of the contract and must be visible in the UI, not only present in the data model.
+- Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_UI_SetupViews.cpp; RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage_Session.cpp
+- Agent Tool-Call Notes: this repair stayed in the Qt client UI shell and conversation persistence wiring; provider, RTSP analysis, and browser web chat logic were left intact.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Low
+- Reuse Instruction for Next Agent: when the AI tab looks single-session, verify the sidebar widget is actually instantiated and connected before changing storage code.
+- Related Commit(s): pending
+
+---
 - Lesson ID: LL-20260528-002
 - Date: 2026-05-28
 - Task/Scope: restore browser-side history conversation management

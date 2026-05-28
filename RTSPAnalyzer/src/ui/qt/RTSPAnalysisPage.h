@@ -413,7 +413,6 @@ private:
     QPushButton* m_aiExportContextBtn = nullptr;
     QPushButton* m_aiCopyContextBtn = nullptr;
     QPushButton* m_aiExportChatBtn = nullptr;
-    QPushButton* m_aiNewChatBtn = nullptr;
     QPushButton* m_aiClearChatBtn = nullptr;
     QPushButton* m_aiOpenWebChatBtn = nullptr;
     QPushButton* m_aiImmersiveChatBtn = nullptr;
@@ -485,6 +484,8 @@ private:
     AiChatDelegate* m_aiChatDelegate = nullptr;
     LocalAiChatServer* m_localAiChatServer = nullptr;
     QListWidget* m_aiConversationList = nullptr;
+    QPushButton* m_aiNewChatBtn = nullptr;
+    QPushButton* m_aiDeleteChatBtn = nullptr;
     QListWidget* m_aiEvidenceList = nullptr;
     QListWidget* m_aiToolCallList = nullptr;
     QLabel* m_aiStatusLabel = nullptr;

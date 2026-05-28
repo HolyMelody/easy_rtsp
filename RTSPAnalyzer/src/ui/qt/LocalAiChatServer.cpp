@@ -555,7 +555,12 @@ QByteArray LocalAiChatServer::parseBodyForPath(const QByteArray& request, QByteA
         *method = parts.size() > 0 ? parts.at(0) : QByteArrayLiteral("GET");
     }
     if (path) {
-        *path = parts.size() > 1 ? parts.at(1) : QByteArrayLiteral("/");
+        QByteArray rawPath = parts.size() > 1 ? parts.at(1) : QByteArrayLiteral("/");
+        const int queryIndex = rawPath.indexOf('?');
+        if (queryIndex >= 0) {
+            rawPath = rawPath.left(queryIndex);
+        }
+        *path = rawPath.isEmpty() ? QByteArrayLiteral("/") : rawPath;
     }
     const int headerEnd = request.indexOf("\r\n\r\n");
     return headerEnd >= 0 ? request.mid(headerEnd + 4) : QByteArray();
