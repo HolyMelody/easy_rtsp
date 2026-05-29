@@ -1,4 +1,4 @@
-﻿# Backend Docs Index
+# Backend Docs Index
 
 Canonical location for backend docs references.
 

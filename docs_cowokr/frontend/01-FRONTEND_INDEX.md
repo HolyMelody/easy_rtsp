@@ -1,4 +1,4 @@
-﻿# Frontend Docs Index
+# Frontend Docs Index
 
 Canonical location for frontend docs references.
 

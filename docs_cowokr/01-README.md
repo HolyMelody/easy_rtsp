@@ -4,8 +4,8 @@
 
 ## Structure
 - `Architecture/`: AI 快速理解与低 token 导航文档。
-- `frontend/`: 前端域文档入口与迁移索引。
-- `backend/`: 后端域文档入口与迁移索引。
+- `frontend/`: 前端域文档入口与迁移索引，入口文件为 `01-FRONTEND_INDEX.md`。
+- `backend/`: 后端域文档入口与迁移索引，入口文件为 `01-BACKEND_INDEX.md`。
 - `adr/`: 架构决策记录。
 - `changelog/`: 文档与架构变更记录。
 - `governance/`: 文档治理规范与检查流程。
