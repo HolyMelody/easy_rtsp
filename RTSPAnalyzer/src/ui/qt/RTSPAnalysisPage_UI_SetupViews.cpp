@@ -960,6 +960,9 @@ void RTSPAnalysisPage::setupAiAnalysisArea()
     scrollArea->setWidget(page);
     m_aiAnalysisWidget = scrollArea;
     loadAiChatHistory();
+    // Load the persisted conversation list before the first render so the
+    // active conversation and the web API surface start from the same state.
+    loadAiConversations();
     renderAiChatHistory();
 }
 

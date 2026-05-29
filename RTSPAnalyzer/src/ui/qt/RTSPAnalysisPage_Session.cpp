@@ -2637,6 +2637,7 @@ void RTSPAnalysisPage::onAiSelectConversation(int row)
     }
 
     renderAiChatHistory();
+    refreshAiConversationSidebar();
     if (m_aiStatusLabel) {
         m_aiStatusLabel->setText("Conversation loaded");
     }
