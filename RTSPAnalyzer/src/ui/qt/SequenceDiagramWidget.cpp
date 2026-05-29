@@ -15,7 +15,7 @@ SequenceDiagramWidget::SequenceDiagramWidget(QWidget* parent)
 void SequenceDiagramWidget::setRecords(const QVector<SignalingRecord>& records)
 {
     m_records = records;
-    update(); // trigger repaint
+    update();
 }
 
 void SequenceDiagramWidget::clear()
@@ -36,7 +36,7 @@ void SequenceDiagramWidget::mousePressEvent(QMouseEvent* event)
         if (area.rect.contains(event->pos())) {
             if (area.recordIndex >= 0 && area.recordIndex < m_records.size()) {
                 emit recordSelected(m_records[area.recordIndex]);
-                update(); // Could highlight the selected one
+                update();
             }
             return;
         }
@@ -50,20 +50,18 @@ void SequenceDiagramWidget::paintEvent(QPaintEvent* event)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
 
-    m_clickAreas.clear(); // Clear old areas
+    m_clickAreas.clear();
 
     const int w = width();
     const int h = height();
 
-    // Background
     p.fillRect(rect(), QColor("#FFFFFF"));
 
-    // Layout constants
-    const int leftX = 160;      // Client lifeline X
-    const int rightX = w - 160; // Server lifeline X
-    const int topY = 60;        // Start Y for messages
-    const int rowHeight = 48;   // Vertical spacing per message
-    const int headerH = 40;     // Participant box height
+    const int leftX = 160;
+    const int rightX = w - 160;
+    const int topY = 60;
+    const int rowHeight = 48;
+    const int headerH = 40;
 
     // Draw participant boxes
     auto drawParticipant = [&](int x, const QString& name, const QColor& color) {

@@ -943,7 +943,6 @@ void RTSPAnalysisPage::loadAiConversations()
         }
     }
 
-    // Migration: if old single-history exists but no conversations, create one
     if (m_aiState.conversations.isEmpty() && !m_aiState.chatMessages.isEmpty()) {
         QVariantMap conv;
         conv["id"] = QString("conv_%1").arg(QDateTime::currentMSecsSinceEpoch());
@@ -1045,7 +1044,6 @@ void RTSPAnalysisPage::refreshAiConversationSidebar()
     m_aiConversationList->blockSignals(true);
     m_aiConversationList->clear();
 
-    // Show conversations in reverse order (newest first)
     for (int i = m_aiState.conversations.size() - 1; i >= 0; --i) {
         const QVariantMap conv = m_aiState.conversations.at(i).toMap();
         const QString title = conv.value("title").toString();
@@ -2599,7 +2597,6 @@ void RTSPAnalysisPage::onAiNewConversation()
     conv["messages"] = QVariantList();
     m_aiState.conversations.append(conv);
 
-    // Activate the new conversation
     m_aiState.activeConversationId = newId;
     m_aiState.chatMessages.clear();
 
@@ -2648,7 +2645,6 @@ void RTSPAnalysisPage::onAiDeleteConversation()
     if (!m_aiConversationList || m_aiConversationList->currentRow() < 0) return;
 
     const int row = m_aiConversationList->currentRow();
-    // Map sidebar row (reversed order) to conversations index
     const int convIdx = m_aiState.conversations.size() - 1 - row;
     if (convIdx < 0 || convIdx >= m_aiState.conversations.size()) return;
 
