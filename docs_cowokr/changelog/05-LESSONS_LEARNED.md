@@ -333,3 +333,46 @@
 - Production Risk Decision: Medium
 - Reuse Instruction for Next Agent: if this still stutters, capture backlog size, partial-write count, and dropped-byte count during a real session before considering a separate audio thread.
 - Related Commit(s): pending
+
+---
+- Lesson ID: LL-20260602-002
+- Date: 2026-06-02
+- Task/Scope: ExpertTableModel batch update correctness and source-tree cleanup
+- Symptom: Deep Diagnosis packet table batching mutated model caches before Qt begin/end model notifications, and the repository still tracked a malformed path that looked like a pasted copy command.
+- Root Cause: previous performance work optimized visible packet updates but left cache mutation ahead of `beginInsertRows()` / `beginResetModel()`, and a historical accidental file path remained in the Git index.
+- Fix: changed `ExpertTableModel::processBatchUpdates()` to collect pending visible changes first, wrap cache/index mutations in the correct Qt model notification sequence, and removed the malformed tracked source path from the index.
+- New Guardrail Added: model-owned row/cache structure must change only inside the matching Qt begin/end notification block; release cleanup must check tracked paths for command-paste artifacts.
+- Verification Evidence (paths): RTSPAnalyzer/src/ui/qt/ExpertTableModel.cpp; docs_cowokr/Architecture/04-CALL_CHAINS.md
+- Agent Tool-Call Notes: used `git rm --cached` for the malformed tracked path because no normal filesystem entry existed; code change stayed inside the packet table model refresh path.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if packet table flickers or asserts under high packet rate, inspect Qt model begin/end ordering before changing timer cadence.
+- Related Commit(s): pending
+---
+- Lesson ID: LL-20260602-003
+- Date: 2026-06-02
+- Task/Scope: audio output backlog drain smoothing
+- Symptom: audio playback could still show small CPU spikes under sink backpressure because each partial device write erased the consumed prefix from a vector.
+- Root Cause: `audioOutputBacklog.erase(begin, begin + written)` made the hot path O(n) whenever the sink accepted only part of the backlog.
+- Fix: added `audioOutputReadOffset`, advanced the offset after writes and overflow drops, and compacted the vector only when the consumed prefix is large enough to justify the move.
+- New Guardrail Added: PCM output backlog should use an offset/ring-buffer style drain path; do not erase from the front on every partial sink write.
+- Verification Evidence (paths): RTSPAnalyzer/src/application/controllers/RTSPPlayerController.cpp; docs_cowokr/Architecture/16-Device-Side-Encoding-Diagnostic-Data-Contract.md
+- Agent Tool-Call Notes: kept this scoped to audio output backlog mechanics; no FFmpeg connect lifecycle or AI transport changes were made.
+- Environment Judgment: DEV_LOCAL
+- Production Risk Decision: Medium
+- Reuse Instruction for Next Agent: if audio stutter persists, inspect sink latency and backlog metrics before adding threads or UI payload forwarding.
+- Related Commit(s): pending
+## 2026-06-02 - Release hardening: timeout and async web chat
+- Fix: keep RTSP open on the playback thread and rely on FFmpeg interrupt/socket timeouts instead of wrapping avformat_open_input in an async task that still waits after timeout.
+- Fix: local browser AI chat now returns a job id immediately and uses status polling, so slow local models no longer hold the browser POST request open.
+- Build: windeployqt uses --no-compiler-runtime; package MSVC runtime from the release environment and keep PowerShell script entrypoints compatible with Windows PowerShell.
+## 2026-06-02 - Local AI chat HTTP hardening
+- Fix: browser chat job ids now use UUIDs instead of timestamp-derived ids, preventing same-millisecond concurrent submit collisions.
+- Fix: the local HTTP handler now reads the complete Content-Length body up to a 1 MiB cap and returns 413 for oversized requests instead of parsing a truncated prompt/history payload.
+- Fix: page shutdown now stops the local AI chat server explicitly and suppresses late assistant-message appends while the page is tearing down.
+
+## 2026-06-06 - Deployment script packaging guardrail
+- Fix: consolidated one-click dependency/build/launch behavior into `scripts/bootstrap-and-run.ps1` and kept `scripts/run.ps1` as a thin Explorer-friendly wrapper.
+- Fix: added `scripts/package-deployment.ps1` to create a source deployment zip with a generated `Start-EasyPlayer.ps1` target-machine entry.
+- Guardrail: keep deployment packaging source-based unless a release explicitly opts into prebuilt binaries; Qt installation remains interactive unless a verified offline installer flow is added.
+- Verification Evidence (paths): scripts/bootstrap-and-run.ps1; scripts/package-deployment.ps1; scripts/run.ps1; README.md; docs_cowokr/Architecture/03-BUILD_AND_DEBUG.md

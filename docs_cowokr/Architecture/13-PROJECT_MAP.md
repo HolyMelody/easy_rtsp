@@ -1,12 +1,12 @@
 # Project Map
 
 ## Primary Entrypoints
-- Frontend executable entry: `RTSP-Analyzer/src/main.cpp`
-- Frontend main window: `RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage.h`
-- Frontend build config: `RTSP-Analyzer/CMakeLists.txt`
-- Backend executable entry: `RTSP-Analyzer - back/src/probe/main_probe.cpp`
-- Backend control center: `RTSP-Analyzer - back/src/probe/ProbeControlCenter.h`
-- Backend build config: `RTSP-Analyzer - back/CMakeLists.txt`
+- Frontend executable entry: `RTSPAnalyzer/src/main.cpp`
+- Frontend main window: `RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage.h`
+- Frontend build config: `RTSPAnalyzer/CMakeLists.txt`
+- Backend executable entry: `RTSPProbe/src/probe/main_probe.cpp`
+- Backend control center: `RTSPProbe/src/probe/ProbeControlCenter.h`
+- Backend build config: `RTSPProbe/CMakeLists.txt`
 
 ## Hot Navigation Files
 - `docs_cowokr/changelog/05-LESSONS_LEARNED.md`
@@ -23,9 +23,9 @@
 - `src/common` and `src/utility`: shared structs and helpers
 
 ## Data/Control Direction
-1. Frontend sends control messages (`START_CAPTURE`, `STOP_CAPTURE`, etc.) to probe.
-2. Probe captures/parses traffic and emits periodic summary + packet index.
-3. Frontend updates dashboard/expert views and can request packet detail by frame id.
+1. Frontend sends control messages (`START_CAPTURE`, `STOP_CAPTURE`, etc.) to Probe.
+2. Probe captures/parses traffic and emits periodic summary plus packet index.
+3. Frontend updates dashboard and expert views and can request packet detail by frame id.
 
 ## Cache Rule
 - Keep these paths and headings stable.

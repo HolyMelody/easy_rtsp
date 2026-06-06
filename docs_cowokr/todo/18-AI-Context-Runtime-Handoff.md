@@ -2,6 +2,7 @@
 
 ## TL;DR
 - Short current AI Context runtime handoff.
+- This note stays compact so the release path does not accumulate duplicate narrative.
 
 ## Current Status
 - AI Context should be previewed as a human-readable summary, not full JSON.
@@ -15,9 +16,6 @@
 3. Append event snapshots instead of overwriting important changes.
 4. Do not reintroduce a second long-form explanation layer into this handoff.
 
-## Read First
-- [Architecture/16](/D:/WJH/Learn/EasyPlayer/EasyPlayer-RTSP-Win/docs_cowokr/Architecture/16-Device-Side-Encoding-Diagnostic-Data-Contract.md)
-- `docs_cowokr/changelog/05-LESSONS_LEARNED.md`
-
 ## Acceptance
 - Keep this file short.
+- Use the contract document for any deeper semantic changes.
