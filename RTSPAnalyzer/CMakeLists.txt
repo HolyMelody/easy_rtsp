@@ -190,7 +190,7 @@ target_link_libraries(rtsp_analyzer_core PRIVATE
 )
 
 # Link Qt6::Widgets to core library
-target_link_libraries(rtsp_analyzer_core PRIVATE Qt6::Widgets Qt6::Network Qt6::PrintSupport)
+target_link_libraries(rtsp_analyzer_core PRIVATE Qt6::Widgets Qt6::Concurrent Qt6::Network Qt6::PrintSupport)
 target_link_libraries(rtsp_analyzer_core PRIVATE Qt6::Multimedia)
 
 # Add WebEngine support if available
@@ -267,7 +267,7 @@ if(WIN32)
     set(_qt_windeployqt "${CMAKE_PREFIX_PATH}/bin/windeployqt.exe")
     if(EXISTS "${_qt_windeployqt}")
         add_custom_command(TARGET RTSPAnalyzer POST_BUILD
-            COMMAND "${_qt_windeployqt}" --no-translations --no-system-d3d-compiler "$<TARGET_FILE:RTSPAnalyzer>"
+            COMMAND "${_qt_windeployqt}" --no-translations --no-system-d3d-compiler --no-compiler-runtime "$<TARGET_FILE:RTSPAnalyzer>"
             COMMENT "Deploying Qt runtime (windeployqt) for RTSPAnalyzer"
         )
     endif()

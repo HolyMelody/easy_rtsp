@@ -23,11 +23,11 @@ Read these first, in this order:
 - Open source files only after the navigation layer is clear.
 
 ## Fast Triage Rules
-- UI behavior issue: start from `RTSP-Analyzer/src/ui/qt/RTSPAnalysisPage*.cpp`.
-- Probe/backend issue: start from `RTSP-Analyzer - back/src/probe/ProbeControlCenter.cpp`.
+- UI behavior issue: start from `RTSPAnalyzer/src/ui/qt/RTSPAnalysisPage*.cpp`.
+- Probe/backend issue: start from `RTSPProbe/src/probe/ProbeControlCenter.cpp`.
 - Protocol parsing issue: check `analysis/*Parser*` and `probe/engine/*Parser*`.
-- Build/run issue: check `BUILD_AND_DEBUG.md` and root `CMakeLists.txt`.
-- AI context/evidence issue: start from `RTSP-Analyzer/src/ui/qt/AiEvidenceProvider.*`, then check `AiAnalysisOrchestrator.*` for prompt/tool catalog behavior.
+- Build/run issue: check `Architecture/03-BUILD_AND_DEBUG.md` and root `CMakeLists.txt`.
+- AI context/evidence issue: start from `RTSPAnalyzer/src/ui/qt/AiEvidenceProvider.*`, then check `AiAnalysisOrchestrator.*` for prompt/tool catalog behavior.
 
 ## AI Evidence Boundary
 - `AiEvidenceProvider` is the page-side read boundary for AI context snapshots and local AI tool evidence.
@@ -45,6 +45,9 @@ Read these first, in this order:
 - Browser-side history management is page-local UI state; keep it in `localStorage` or an equivalent browser session layer so the server-owned message stream is not overwritten by layout simplifications.
 - The Qt AI tab still owns the canonical multi-conversation store and sidebar. Keep the `Conversation` list visible in the client UI so users can switch sessions locally even when the web entry is also available.
 - Browser rename/new/delete/select actions must update the Qt-side active conversation immediately and then re-pull `/api/conversations` plus `/api/messages` from the server; do not trust the browser's local conversation copy after a mutating action.
+- Browser chat submit is asynchronous: `POST /api/chat` returns `202` with `job_id`, and the browser polls `GET /api/chat/status?job_id=...` until the background model request completes. Do not reintroduce a long synchronous browser request path for slow local models.
+- Local browser chat requests are capped at 1 MiB and must read the complete `Content-Length` body before JSON parsing; large browser history payloads should be summarized client-side instead of expanding the local HTTP request.
+- Local browser chat shutdown must stop the server before page teardown and must not append late model results once `RTSPAnalysisPage` is shutting down.
 - Audio sync evidence now flows through the same provider boundary: `buildAiEvidenceSnapshot()` passes page-owned `AudioStreamInfo` plus analyzer-backed `AudioVideoSyncMetrics` and `AudioVideoSyncHistory` into `AiEvidenceProvider`.
 - Compact context exposes `audio_video_sync_summary`, and `audio_video_sync_status` returns real `audio_stream`, `current_sync`, and bounded `historical_samples` instead of hard-coded placeholder audio metadata.
 - If runtime-only audio packet/jitter counters are not available from the current frontend session state, the provider must return them as unavailable/null rather than inventing values.

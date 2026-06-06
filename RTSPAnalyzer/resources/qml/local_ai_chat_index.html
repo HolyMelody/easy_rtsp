@@ -324,11 +324,14 @@ async function sendMessage() {
     const raw = await res.text();
     let json = {};
     try { json = raw ? JSON.parse(raw) : {}; } catch (parseErr) { json = { ok: false, error: 'Invalid JSON response', raw }; }
+    if (res.status === 202 && json.ok && json.job_id) {
+      json = await waitForChatJob(json.job_id);
+    }
     await syncConversationsFromServer();
     await loadMessages();
     await loadContext();
-    if (!json.ok) {
-      const detail = [`HTTP ${res.status} ${res.statusText}`, json.error || '(empty)', json.provider_reason ? `Provider reason: ${json.provider_reason}` : '', json.endpoint ? `Endpoint: ${json.endpoint}` : '', json.timed_out ? 'Timed out on the local proxy' : ''].filter(Boolean).join('\n');
+    if (!json.ok || json.chat_ok === false) {
+      const detail = [`HTTP ${json.http_status || res.status} ${json.status_text || res.statusText}`, json.error || '(empty)', json.provider_reason ? `Provider reason: ${json.provider_reason}` : '', json.endpoint ? `Endpoint: ${json.endpoint}` : '', json.timed_out ? 'Timed out on the local proxy' : ''].filter(Boolean).join('\n');
       state.messages.push({ role: 'system', content: detail, timestamp: new Date().toISOString() });
       setCurrentHistoryMessages(state.messages.filter(m => m.content !== 'AI is thinking...'));
       preserveMessageScroll(render);
@@ -342,6 +345,20 @@ async function sendMessage() {
     state.busy = false;
     setButtonsDisabled(false);
   }
+}
+async function waitForChatJob(jobId) {
+  const deadline = Date.now() + 20 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    const res = await fetch(`/api/chat/status?job_id=${encodeURIComponent(jobId)}`);
+    const raw = await res.text();
+    let json = {};
+    try { json = raw ? JSON.parse(raw) : {}; } catch (parseErr) { json = { ok: false, error: 'Invalid JSON response', raw }; }
+    if (!json.ok || !json.pending) {
+      return json;
+    }
+  }
+  return { ok: false, error: 'AI job polling timed out in the browser', timed_out: true };
 }
 function setButtonsDisabled(disabled) { ['sendBottomBtn', 'refreshBtn', 'reloadBtn', 'toggleContextBtn', 'clearBtn', 'newLineBtn', 'newHistoryBtn', 'renameHistoryBtn', 'deleteHistoryBtn'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = disabled && (id === 'sendBottomBtn'); }); document.body.style.cursor = disabled ? 'progress' : ''; }
 function toggleContext() {

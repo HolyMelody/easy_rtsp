@@ -2,6 +2,11 @@
 
 #include <QObject>
 #include <QUrl>
+#include <QDateTime>
+#include <QFuture>
+#include <QHash>
+#include <QJsonObject>
+#include <QMutex>
 
 class QTcpServer;
 class QTcpSocket;
@@ -50,6 +55,16 @@ private:
         QStringList toolTrace;
     };
 
+    struct ChatJob {
+        QString id;
+        QString question;
+        bool done = false;
+        ChatResult result;
+        QFuture<void> future;
+        QDateTime createdAt;
+        QDateTime updatedAt;
+    };
+
     QString buildBrowserHistorySummary(const QJsonArray& messages, int maxTurns = 6) const;
     bool fetchRuntimeConfig(AiRuntimeConfig* config, QJsonObject* contextSnapshot) const;
     QJsonObject executeToolOnPage(const QString& toolName,
@@ -59,7 +74,15 @@ private:
     ChatResult runChatPipeline(const QJsonObject& requestJson,
                                const AiRuntimeConfig& runtimeConfig,
                                const QJsonObject& contextSnapshot) const;
-    QByteArray parseBodyForPath(const QByteArray& request, QByteArray* method, QByteArray* path) const;
+    QByteArray parseBodyForPath(const QByteArray& request,
+                                QByteArray* method,
+                                QByteArray* path,
+                                QByteArray* query) const;
+    QString createChatJob(const QJsonObject& requestJson,
+                          const AiRuntimeConfig& runtimeConfig,
+                          const QJsonObject& contextSnapshot,
+                          const QString& question);
+    QJsonObject chatJobStatus(const QString& jobId) const;
     QByteArray buildHtmlPage() const;
     QByteArray buildResponse(int statusCode,
                              const QByteArray& statusText,
@@ -68,7 +91,7 @@ private:
     QByteArray routeRequest(const QByteArray& method,
                             const QByteArray& path,
                             const QByteArray& body,
-                            const QByteArray& contentType,
+                            const QByteArray& query,
                             int* statusCode,
                             QByteArray* statusText);
     void handleClient(QTcpSocket* socket);
@@ -77,6 +100,8 @@ private:
     QTcpServer* m_server = nullptr;
     bool m_workerReady = false;
     quint16 m_port = 0;
+    mutable QMutex m_chatJobsMutex;
+    QHash<QString, ChatJob> m_chatJobs;
 };
 
 } // namespace nccs

@@ -47,12 +47,19 @@
 3. `protocol_lab_report.html` is written in exe directory.
 4. HTTP server serves the report on configured port.
 
+## Chain 7A: Local Browser AI Chat
+1. Browser sends `POST /api/chat` to `LocalAiChatServer`.
+2. Server validates provider config, appends the user message to the Qt-owned conversation, creates a chat job, and returns `202` plus `job_id`.
+3. Background job runs the same bounded context/tool prompt pipeline as the Qt AI tab.
+4. Browser polls `GET /api/chat/status?job_id=...` until the job completes.
+5. Server appends the assistant success/error message to the Qt-owned conversation, and the browser reloads `/api/conversations`, `/api/messages`, and `/api/context`.
+
 ## Chain 8: Coalesced UI Refresh (Frontend)
 1. Packet bursts flow into `PacketIndexManager` and `ExpertTableModel` pending queue.
 2. `ExpertTableModel::processBatchUpdates()` updates model state on batch cadence (200ms):
-   - **Non-filter mode (incremental)**: append new packets to `m_liveWindowCache`, emit `dataChanged(newRowsStart, newRowsEnd)` only for newly visible rows.
-   - **Filter mode**: append matching packets to `m_filteredIndices`, emit full-range `dataChanged` only if structure changed.
-   - Rebuild cache only on offset change (when total > MAX_VISIBLE_ROWS and window slides).
+   - Non-filter mode: call `beginInsertRows()` before appending to `m_liveWindowCache`; use `beginResetModel()` only when the sliding window offset changes.
+   - Filter mode: collect matching packet indices first, call `beginInsertRows()`, then append to `m_filteredIndices`.
+   - Rebuild cache only on offset change when total packets exceed `MAX_VISIBLE_ROWS` and the visible window slides.
 3. `RTSPAnalysisPage` marks tab-level dirty flags instead of forcing immediate tab redraw.
 4. `m_uiRefreshTimer` (single-shot, 33ms) coalesces burst events into one active-tab refresh pass.
 5. Active tab callback consumes store/widget caches (`AnalysisSessionStore`, widget signatures) and avoids full tree rebuild.

@@ -4,6 +4,7 @@
 #include <QIcon>
 #include <QTimer>
 
+#include "ui/qt/LocalAiChatServer.h"
 #include "ui/qt/PacketDetailPresenter.h"
 
 namespace nccs {
@@ -152,6 +153,9 @@ void RTSPAnalysisPage::beginShutdown()
     }
     if (m_refreshCountdownTimer) {
         m_refreshCountdownTimer->stop();
+    }
+    if (m_localAiChatServer) {
+        m_localAiChatServer->stop();
     }
 
     if (m_probeClient && m_probeClient->isConnected()) {

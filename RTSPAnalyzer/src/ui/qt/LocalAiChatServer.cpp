@@ -4,12 +4,16 @@
 #include "ui/qt/AiAnalysisOrchestrator.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QEventLoop>
+#include <QCoreApplication>
+#include <QFuture>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutexLocker>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -20,12 +24,17 @@
 #include <QTimer>
 #include <QRegularExpression>
 #include <QUrlQuery>
+#include <QUuid>
+#include <QtConcurrent/QtConcurrent>
 #include <algorithm>
+#include <cstring>
 #include <type_traits>
 
 namespace nccs {
 
 namespace {
+
+constexpr qsizetype kMaxHttpRequestBytes = 1024 * 1024;
 
 QString escapeHtml(const QString& text)
 {
@@ -279,6 +288,21 @@ void LocalAiChatServer::stop()
 {
     if (m_server->isListening()) {
         m_server->close();
+    }
+    QList<QFuture<void>> futures;
+    {
+        QMutexLocker locker(&m_chatJobsMutex);
+        for (const ChatJob& job : std::as_const(m_chatJobs)) {
+            futures.append(job.future);
+        }
+    }
+    for (QFuture<void>& future : futures) {
+        if (future.isStarted() && !future.isFinished()) {
+            while (!future.isFinished()) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+                QThread::msleep(10);
+            }
+        }
     }
     m_port = 0;
 }
@@ -546,7 +570,10 @@ LocalAiChatServer::ChatResult LocalAiChatServer::runChatPipeline(const QJsonObje
     return result;
 }
 
-QByteArray LocalAiChatServer::parseBodyForPath(const QByteArray& request, QByteArray* method, QByteArray* path) const
+QByteArray LocalAiChatServer::parseBodyForPath(const QByteArray& request,
+                                               QByteArray* method,
+                                               QByteArray* path,
+                                               QByteArray* query) const
 {
     const int firstLineEnd = request.indexOf("\r\n");
     const QByteArray firstLine = firstLineEnd > 0 ? request.left(firstLineEnd) : QByteArray();
@@ -558,12 +585,106 @@ QByteArray LocalAiChatServer::parseBodyForPath(const QByteArray& request, QByteA
         QByteArray rawPath = parts.size() > 1 ? parts.at(1) : QByteArrayLiteral("/");
         const int queryIndex = rawPath.indexOf('?');
         if (queryIndex >= 0) {
+            if (query) {
+                *query = rawPath.mid(queryIndex + 1);
+            }
             rawPath = rawPath.left(queryIndex);
+        } else if (query) {
+            query->clear();
         }
         *path = rawPath.isEmpty() ? QByteArrayLiteral("/") : rawPath;
     }
     const int headerEnd = request.indexOf("\r\n\r\n");
     return headerEnd >= 0 ? request.mid(headerEnd + 4) : QByteArray();
+}
+
+QString LocalAiChatServer::createChatJob(const QJsonObject& requestJson,
+                                         const AiRuntimeConfig& runtimeConfig,
+                                         const QJsonObject& contextSnapshot,
+                                         const QString& question)
+{
+    const QString jobId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    ChatJob job;
+    job.id = jobId;
+    job.question = question;
+    job.createdAt = QDateTime::currentDateTimeUtc();
+    job.updatedAt = job.createdAt;
+
+    {
+        QMutexLocker locker(&m_chatJobsMutex);
+        m_chatJobs.insert(jobId, job);
+    }
+
+    QFuture<void> future = QtConcurrent::run([this, jobId, requestJson, runtimeConfig, contextSnapshot]() {
+        ChatResult chat = runChatPipeline(requestJson, runtimeConfig, contextSnapshot);
+
+        if (m_page && m_page->m_isShuttingDown) {
+            QMutexLocker locker(&m_chatJobsMutex);
+            auto it = m_chatJobs.find(jobId);
+            if (it != m_chatJobs.end()) {
+                it->result = chat;
+                it->done = true;
+                it->updatedAt = QDateTime::currentDateTimeUtc();
+            }
+            return;
+        }
+
+        if (m_page && chat.ok) {
+            invokeOnPageBlocking(m_page, [this, &chat]() {
+                m_page->appendAiChatMessage("assistant", chat.answer.isEmpty() ? QStringLiteral("(empty)") : chat.answer, true);
+            });
+        } else if (m_page && !chat.ok) {
+            invokeOnPageBlocking(m_page, [this, &chat]() {
+                m_page->appendAiChatMessage("assistant", chat.error.isEmpty() ? QStringLiteral("AI request failed") : chat.error, true);
+            });
+        }
+
+        QMutexLocker locker(&m_chatJobsMutex);
+        auto it = m_chatJobs.find(jobId);
+        if (it != m_chatJobs.end()) {
+            it->result = chat;
+            it->done = true;
+            it->updatedAt = QDateTime::currentDateTimeUtc();
+        }
+    });
+
+    {
+        QMutexLocker locker(&m_chatJobsMutex);
+        auto it = m_chatJobs.find(jobId);
+        if (it != m_chatJobs.end()) {
+            it->future = future;
+        }
+    }
+    return jobId;
+}
+
+QJsonObject LocalAiChatServer::chatJobStatus(const QString& jobId) const
+{
+    QMutexLocker locker(&m_chatJobsMutex);
+    const auto it = m_chatJobs.constFind(jobId);
+    if (it == m_chatJobs.constEnd()) {
+        return QJsonObject{{"ok", false}, {"error", "job not found"}};
+    }
+
+    QJsonObject response;
+    response["ok"] = true;
+    response["job_id"] = it->id;
+    response["pending"] = !it->done;
+    response["created_at"] = it->createdAt.toString(Qt::ISODateWithMs);
+    response["updated_at"] = it->updatedAt.toString(Qt::ISODateWithMs);
+    if (it->done) {
+        const ChatResult& chat = it->result;
+        response["chat_ok"] = chat.ok;
+        response["http_status"] = chat.httpStatus;
+        response["status_text"] = chat.statusText;
+        response["answer"] = chat.answer;
+        response["error"] = chat.error;
+        response["provider_reason"] = chat.providerReason;
+        response["endpoint"] = chat.endpoint;
+        response["timed_out"] = chat.timedOut;
+        response["tool_trace"] = chat.toolTrace.isEmpty() ? QJsonArray() : QJsonArray::fromStringList(chat.toolTrace);
+    }
+    return response;
 }
 
 QByteArray LocalAiChatServer::buildHtmlPage() const
@@ -590,11 +711,10 @@ QByteArray LocalAiChatServer::buildResponse(int statusCode,
 QByteArray LocalAiChatServer::routeRequest(const QByteArray& method,
                                            const QByteArray& path,
                                            const QByteArray& body,
-                                           const QByteArray& contentType,
+                                           const QByteArray& query,
                                            int* statusCode,
                                            QByteArray* statusText)
 {
-    Q_UNUSED(contentType);
     if (method == "GET" && (path == "/" || path == "/index.html")) {
         *statusCode = 200;
         *statusText = "OK";
@@ -652,6 +772,23 @@ QByteArray LocalAiChatServer::routeRequest(const QByteArray& method,
         response["active_conversation_id"] = m_page ? invokeOnPageBlocking(m_page, [this]() {
             return m_page->m_aiState.activeConversationId;
         }) : QString();
+        return QJsonDocument(response).toJson(QJsonDocument::Compact);
+    }
+    if (method == "GET" && path == "/api/chat/status") {
+        *statusCode = 200;
+        *statusText = "OK";
+        QUrlQuery queryParams(QString::fromUtf8(query));
+        const QString jobId = queryParams.queryItemValue("job_id");
+        if (jobId.isEmpty()) {
+            *statusCode = 400;
+            *statusText = "Bad Request";
+            return QByteArrayLiteral("{\"ok\":false,\"error\":\"job_id is required\"}");
+        }
+        const QJsonObject response = chatJobStatus(jobId);
+        if (!response.value("ok").toBool()) {
+            *statusCode = 404;
+            *statusText = "Not Found";
+        }
         return QJsonDocument(response).toJson(QJsonDocument::Compact);
     }
     if (method == "POST" && path == "/api/conversations/new") {
@@ -775,30 +912,13 @@ QByteArray LocalAiChatServer::routeRequest(const QByteArray& method,
             });
         }
 
-        const ChatResult chat = runChatPipeline(req, runtimeConfig, contextSnapshot);
+        const QString jobId = createChatJob(req, runtimeConfig, contextSnapshot, question);
         QJsonObject response;
-        response["ok"] = chat.ok;
-        response["http_status"] = chat.httpStatus;
-        response["status_text"] = chat.statusText;
-        response["answer"] = chat.answer;
-        response["error"] = chat.error;
-        response["provider_reason"] = chat.providerReason;
-        response["endpoint"] = chat.endpoint;
-        response["timed_out"] = chat.timedOut;
-        response["tool_trace"] = chat.toolTrace.isEmpty() ? QJsonArray() : QJsonArray::fromStringList(chat.toolTrace);
-
-        if (m_page && chat.ok) {
-            invokeOnPageBlocking(m_page, [this, &chat]() {
-                m_page->appendAiChatMessage("assistant", chat.answer.isEmpty() ? QStringLiteral("(empty)") : chat.answer, true);
-            });
-        } else if (m_page && !chat.ok) {
-            invokeOnPageBlocking(m_page, [this, &chat]() {
-                m_page->appendAiChatMessage("assistant", chat.error.isEmpty() ? QStringLiteral("AI request failed") : chat.error, true);
-            });
-        }
-
-        *statusCode = chat.ok ? 200 : (chat.httpStatus > 0 ? chat.httpStatus : 500);
-        *statusText = chat.ok ? "OK" : "Internal Server Error";
+        response["ok"] = true;
+        response["pending"] = true;
+        response["job_id"] = jobId;
+        *statusCode = 202;
+        *statusText = "Accepted";
         return QJsonDocument(response).toJson(QJsonDocument::Compact);
     }
 
@@ -816,15 +936,66 @@ void LocalAiChatServer::handleClient(QTcpSocket* socket)
         socket->moveToThread(m_server->thread());
     }
     socket->setParent(nullptr);
-    socket->waitForReadyRead(250);
-    const QByteArray request = socket->readAll();
+    QByteArray request;
+    qsizetype expectedBytes = -1;
+    QElapsedTimer timer;
+    timer.start();
+    bool requestTooLarge = false;
+    while (timer.elapsed() < 3000) {
+        if (!socket->bytesAvailable() && !socket->waitForReadyRead(100)) {
+            if (!request.isEmpty() && expectedBytes >= 0 && request.size() >= expectedBytes) {
+                break;
+            }
+            continue;
+        }
+        request += socket->readAll();
+        if (request.size() > kMaxHttpRequestBytes) {
+            requestTooLarge = true;
+            break;
+        }
+        const int headerEnd = request.indexOf("\r\n\r\n");
+        if (headerEnd >= 0) {
+            if (expectedBytes < 0) {
+                expectedBytes = headerEnd + 4;
+                const QByteArray headers = request.left(headerEnd);
+                const QList<QByteArray> lines = headers.split('\n');
+                for (QByteArray line : lines) {
+                    line = line.trimmed();
+                    if (line.toLower().startsWith("content-length:")) {
+                        bool ok = false;
+                        const qlonglong bodyBytes = line.mid(int(strlen("Content-Length:"))).trimmed().toLongLong(&ok);
+                        if (ok && bodyBytes > kMaxHttpRequestBytes) {
+                            requestTooLarge = true;
+                        } else if (ok && bodyBytes > 0) {
+                            expectedBytes += static_cast<qsizetype>(bodyBytes);
+                        }
+                        break;
+                    }
+                }
+            }
+            if (requestTooLarge) {
+                break;
+            }
+            if (request.size() >= expectedBytes) {
+                break;
+            }
+        }
+    }
     QByteArray method;
     QByteArray path;
-    const QByteArray body = parseBodyForPath(request, &method, &path);
+    QByteArray query;
+    const QByteArray body = parseBodyForPath(request, &method, &path, &query);
 
     int statusCode = 200;
     QByteArray statusText = "OK";
-    const QByteArray responseBody = routeRequest(method, path, body, QByteArray(), &statusCode, &statusText);
+    QByteArray responseBody;
+    if (requestTooLarge) {
+        statusCode = 413;
+        statusText = "Payload Too Large";
+        responseBody = QByteArrayLiteral("{\"ok\":false,\"error\":\"request payload is too large\"}");
+    } else {
+        responseBody = routeRequest(method, path, body, query, &statusCode, &statusText);
+    }
     const QByteArray contentType = (path.startsWith("/api/") || path == "/health")
         ? QByteArrayLiteral("application/json")
         : QByteArrayLiteral("text/html");
