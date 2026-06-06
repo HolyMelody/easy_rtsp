@@ -39,6 +39,7 @@ artifacts/archive/docs_cowokr/changelog/repo_size_report_*.md
 *.pcap
 *.vsix
 /_rehost/
+artifacts/deploy/
 
 # Temp and debug files
 temp_*.txt

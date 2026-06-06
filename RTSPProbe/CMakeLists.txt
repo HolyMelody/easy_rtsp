@@ -102,7 +102,7 @@ if(WIN32)
     set(_qt_windeployqt "${CMAKE_PREFIX_PATH}/bin/windeployqt.exe")
     if(EXISTS "${_qt_windeployqt}")
         add_custom_command(TARGET RTSPProbe POST_BUILD
-            COMMAND "${_qt_windeployqt}" --no-translations --no-system-d3d-compiler "$<TARGET_FILE:RTSPProbe>"
+            COMMAND "${_qt_windeployqt}" --no-translations --no-system-d3d-compiler --no-compiler-runtime "$<TARGET_FILE:RTSPProbe>"
             WORKING_DIRECTORY "$<TARGET_FILE_DIR:RTSPProbe>"
             COMMENT "Deploying Qt runtime (windeployqt) for RTSPProbe"
         )

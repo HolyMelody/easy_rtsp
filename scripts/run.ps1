@@ -1,43 +1,45 @@
-#!/usr/bin/env pwsh
-# Quick-start wrapper for Windows users who just want to click and run
+#!/usr/bin/env powershell
+# Explorer-friendly wrapper for the full deployment flow.
 
 param(
-    [string]$Config = "Debug"
+    [ValidateSet("Debug", "Release")]
+    [string]$Config = "Debug",
+    [switch]$SkipDeps,
+    [switch]$SkipBuild,
+    [switch]$NoLaunch,
+    [string]$QtPath = $env:QT_PATH
 )
 
+$ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $PSCommandPath
 $repoRoot = Split-Path -Parent $scriptDir
 
-# Show banner
 Clear-Host
 Write-Host @"
-╔════════════════════════════════════════════════════════════╗
-║         RTSP Analyzer - One-Click Setup & Launch          ║
-╚════════════════════════════════════════════════════════════╝
+============================================================
+        EasyPlayer RTSP Win - One-Click Deploy & Launch
+============================================================
 
-This script will:
-  1. Check your system for required dependencies
-  2. Download/install missing tools (Qt, Wireshark, CMake, MSVC)
-  3. Compile the project
-  4. Launch RTSPAnalyzer.exe
+This flow will:
+  1. Check/install CMake, MSVC Build Tools, Qt, and Wireshark/TShark.
+  2. Configure the root CMake workspace.
+  3. Build RTSPAnalyzer Hub and RTSPProbe.
+  4. Launch RTSPAnalyzer unless -NoLaunch is passed.
 
-Estimated time:
-  - First run: 30-60 min (includes dependency setup)
-  - Subsequent runs: 2-5 min (just compilation)
-
+First run can take 30-60 minutes if dependencies are missing.
 "@ -ForegroundColor Cyan
 
-$proceed = Read-Host "Continue? [y/n]"
-if ($proceed -ne 'y' -and $proceed -ne 'Y') {
-    Write-Host "Cancelled" -ForegroundColor Yellow
+$proceed = Read-Host "Continue? [y/N]"
+if ($proceed -ne "y" -and $proceed -ne "Y") {
+    Write-Host "Cancelled." -ForegroundColor Yellow
     exit 0
 }
 
-# Run bootstrap
-& "$scriptDir\bootstrap-and-run.ps1" -Config $Config
+& "$scriptDir\bootstrap-and-run.ps1" -Config $Config -SkipDeps:$SkipDeps -SkipBuild:$SkipBuild -NoLaunch:$NoLaunch -QtPath $QtPath -RepoRoot $repoRoot
 
-# Keep window open on error
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "`nPress any key to exit..." -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Deployment failed. Press any key to exit..." -ForegroundColor Red
     $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+    exit $LASTEXITCODE
 }
