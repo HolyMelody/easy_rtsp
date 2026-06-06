@@ -16,7 +16,6 @@
 #include <functional>
 #include <thread>
 #include <chrono>
-#include <future>
 #include <atomic>
 #include <algorithm>
 #include <cctype>
@@ -141,6 +140,7 @@ struct RTSPPlayerController::Impl
     QIODevice* audioDevice{nullptr};
     std::vector<uint8_t> audioPcmBuffer;
     std::vector<uint8_t> audioOutputBacklog;
+    size_t audioOutputReadOffset{0};
     int audioPcmLineSize{0};
     qint64 lastAudioStatsPtsMs{-1};
     qint64 lastAudioBackpressureLogMs{0};
@@ -261,6 +261,7 @@ void RTSPPlayerController::cleanup()
         }
         m_impl->audioPcmBuffer.clear();
         m_impl->audioOutputBacklog.clear();
+        m_impl->audioOutputReadOffset = 0;
         m_impl->audioPcmLineSize = 0;
         m_impl->lastAudioStatsPtsMs = -1;
         m_impl->lastAudioBackpressureLogMs = 0;
@@ -401,6 +402,7 @@ bool RTSPPlayerController::stop(int channelId)
         }
         m_impl->audioPcmBuffer.clear();
         m_impl->audioOutputBacklog.clear();
+        m_impl->audioOutputReadOffset = 0;
         m_impl->audioPcmLineSize = 0;
         m_impl->lastAudioStatsPtsMs = -1;
         m_impl->lastAudioBackpressureLogMs = 0;
@@ -575,29 +577,32 @@ void RTSPPlayerController::drainAudioOutput()
         return;
     }
 
-    if (m_impl->audioOutputBacklog.empty()) {
+    if (m_impl->audioOutputReadOffset >= m_impl->audioOutputBacklog.size()) {
+        m_impl->audioOutputBacklog.clear();
+        m_impl->audioOutputReadOffset = 0;
         return;
     }
 
+    const size_t availableBacklog = m_impl->audioOutputBacklog.size() - m_impl->audioOutputReadOffset;
     const qint64 bytesFree = m_impl->audioSink->bytesFree();
     if (bytesFree <= 0) {
         m_impl->audioBackpressureEvents.fetch_add(1, std::memory_order_relaxed);
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
         if (nowMs - m_impl->lastAudioBackpressureLogMs >= 1000) {
             std::cout << "[RTSP] audio sink backpressure, backlog bytes="
-                      << m_impl->audioOutputBacklog.size() << std::endl;
+                      << availableBacklog << std::endl;
             m_impl->lastAudioBackpressureLogMs = nowMs;
         }
         return;
     }
 
-    const qint64 bytesToWrite = qMin<qint64>(bytesFree, static_cast<qint64>(m_impl->audioOutputBacklog.size()));
+    const qint64 bytesToWrite = qMin<qint64>(bytesFree, static_cast<qint64>(availableBacklog));
     if (bytesToWrite <= 0) {
         return;
     }
 
     const qint64 written = m_impl->audioDevice->write(
-        reinterpret_cast<const char*>(m_impl->audioOutputBacklog.data()),
+        reinterpret_cast<const char*>(m_impl->audioOutputBacklog.data() + m_impl->audioOutputReadOffset),
         bytesToWrite);
     if (written <= 0) {
         m_impl->audioBackpressureEvents.fetch_add(1, std::memory_order_relaxed);
@@ -605,16 +610,22 @@ void RTSPPlayerController::drainAudioOutput()
     }
 
     m_impl->audioSinkWrites.fetch_add(1, std::memory_order_relaxed);
-    if (written < static_cast<qint64>(m_impl->audioOutputBacklog.size())) {
+    if (written < static_cast<qint64>(availableBacklog)) {
         m_impl->audioPartialWrites.fetch_add(1, std::memory_order_relaxed);
     }
 
-    if (written >= static_cast<qint64>(m_impl->audioOutputBacklog.size())) {
+    m_impl->audioOutputReadOffset += static_cast<size_t>(written);
+    if (m_impl->audioOutputReadOffset >= m_impl->audioOutputBacklog.size()) {
         m_impl->audioOutputBacklog.clear();
+        m_impl->audioOutputReadOffset = 0;
     } else {
-        m_impl->audioOutputBacklog.erase(
-            m_impl->audioOutputBacklog.begin(),
-            m_impl->audioOutputBacklog.begin() + static_cast<std::ptrdiff_t>(written));
+        const size_t remaining = m_impl->audioOutputBacklog.size() - m_impl->audioOutputReadOffset;
+        if (m_impl->audioOutputReadOffset > remaining && m_impl->audioOutputReadOffset > 64 * 1024) {
+            m_impl->audioOutputBacklog.erase(
+                m_impl->audioOutputBacklog.begin(),
+                m_impl->audioOutputBacklog.begin() + static_cast<std::ptrdiff_t>(m_impl->audioOutputReadOffset));
+            m_impl->audioOutputReadOffset = 0;
+        }
     }
 }
 
@@ -648,6 +659,8 @@ bool RTSPPlayerController::playSelfResearch()
         av_dict_set(&options, "analyzeduration", "1000000", 0);  // 1秒
         av_dict_set(&options, "probesize", "5000000", 0);  // 5MB
         av_dict_set(&options, "stimeout", "10000000", 0);  // 10秒超时（微秒）
+        av_dict_set(&options, "timeout", "10000000", 0);
+        av_dict_set(&options, "rw_timeout", "10000000", 0);
         av_dict_set(&options, "buffer_size", "1048576", 0);  // 1MB
         av_dict_set(&options, "reorder_queue_size", "64", 0); 
         // 只在自动模式下设置prefer_tcp；显式TCP/UDP不应被覆盖
@@ -690,44 +703,9 @@ bool RTSPPlayerController::playSelfResearch()
         };
         m_impl->connectPhase = true;
 
-        // [FIX] On Windows, FFmpeg's interrupt callback is not called during TCP connect()
-        // causing avformat_open_input to hang indefinitely on unreachable hosts.
-        // Use std::async + wait_for to implement hard timeout: set shouldStop to force abort if timeout.
-        LOG_INFO("[RTSP] Calling avformat_open_input (with hard timeout)...");
-        
-        // Capture options by raw pointer so async thread can free it
-        AVDictionary** pOptions = new AVDictionary*(options);
-        auto openFuture = std::async(std::launch::async, [this, pOptions]() -> int {
-            int r = avformat_open_input(&m_impl->formatCtx, m_impl->currentUrl.c_str(), nullptr, pOptions);
-            av_dict_free(pOptions);
-            delete pOptions;
-            return r;
-        });
-        
-        auto timeoutMs = std::chrono::milliseconds(connectTimeoutSec * 1000 + 2000); // 2s longer than interrupt callback
-        auto status = openFuture.wait_for(timeoutMs);
-        
-        if (status == std::future_status::timeout) {
-            // Hard timeout: interrupt callback couldn't abort FFmpeg (Windows TCP connect blocked)
-            LOG_ERROR("[RTSP] HARD TIMEOUT: avformat_open_input did not return within timeout, forcing abort");
-            std::cout << "[RTSP] HARD TIMEOUT: forcing abort after " << connectTimeoutSec << "s" << std::endl;
-            m_impl->shouldStop = true;
-            // Wait for the async worker to actually finish. std::launch::async future destructor blocks anyway;
-            // doing it here explicitly lets us release the AVFormatContext to avoid native heap leaks across retries.
-            openFuture.wait();
-            (void)openFuture.get();
-            if (m_impl->formatCtx) {
-                avformat_close_input(&m_impl->formatCtx);
-                m_impl->formatCtx = nullptr;
-            }
-            m_impl->shouldStop = false;
-            m_impl->connectPhase = false;
-            outRet = AVERROR_EXIT;
-            LOG_ERROR("[RTSP] avformat_open_input hard timeout, resources released");
-            return false;
-        }
-        
-        outRet = openFuture.get();
+        LOG_INFO("[RTSP] Calling avformat_open_input with interrupt and socket timeouts...");
+        outRet = avformat_open_input(&m_impl->formatCtx, m_impl->currentUrl.c_str(), nullptr, &options);
+        av_dict_free(&options);
         
         LOG_INFO(std::string("[RTSP] avformat_open_input returned: ") + std::to_string(outRet));
         
@@ -1285,6 +1263,7 @@ bool RTSPPlayerController::playSelfResearch()
                         m_impl->audioDevice = m_impl->audioSink->start();
                         m_impl->audioBytesPerFrame = qMax(1, audioFormat.channelCount() * 2);
                         m_impl->audioOutputBacklog.clear();
+                        m_impl->audioOutputReadOffset = 0;
 
                         AVChannelLayout outLayout;
                         av_channel_layout_default(&outLayout, audioFormat.channelCount());
@@ -1452,7 +1431,15 @@ void RTSPPlayerController::readLoop(int videoStreamIndex, int audioStreamIndex)
                                     if (pcmSize > 0 && m_impl->audioDevice->isOpen()) {
                                         // Keep the decode loop append-only; audio device writes are drained separately
                                         // so sink backpressure does not turn every frame into a blocking write path.
-                                        const size_t oldBacklogSize = m_impl->audioOutputBacklog.size();
+                                        if (m_impl->audioOutputReadOffset > 0
+                                            && m_impl->audioOutputReadOffset > (m_impl->audioOutputBacklog.size() / 2)) {
+                                            m_impl->audioOutputBacklog.erase(
+                                                m_impl->audioOutputBacklog.begin(),
+                                                m_impl->audioOutputBacklog.begin() + static_cast<std::ptrdiff_t>(m_impl->audioOutputReadOffset));
+                                            m_impl->audioOutputReadOffset = 0;
+                                        }
+
+                                        const size_t oldBacklogSize = m_impl->audioOutputBacklog.size() - m_impl->audioOutputReadOffset;
                                         m_impl->audioOutputBacklog.insert(
                                             m_impl->audioOutputBacklog.end(),
                                             m_impl->audioPcmBuffer.begin(),
@@ -1461,17 +1448,17 @@ void RTSPPlayerController::readLoop(int videoStreamIndex, int audioStreamIndex)
                                         const int bytesPerSecond = qMax(1, outSampleRate * outChannels * 2);
                                         const size_t maxBacklogBytes = static_cast<size_t>(
                                             qMax(bytesPerSecond / 8, (bytesPerSecond * kMaxAudioBacklogMs) / 1000));
-                                        if (m_impl->audioOutputBacklog.size() > maxBacklogBytes) {
-                                            const size_t overflow = m_impl->audioOutputBacklog.size() - maxBacklogBytes;
-                                            m_impl->audioOutputBacklog.erase(
-                                                m_impl->audioOutputBacklog.begin(),
-                                                m_impl->audioOutputBacklog.begin() + static_cast<std::ptrdiff_t>(overflow));
+                                        const size_t availableBacklog = m_impl->audioOutputBacklog.size() - m_impl->audioOutputReadOffset;
+                                        if (availableBacklog > maxBacklogBytes) {
+                                            const size_t overflow = availableBacklog - maxBacklogBytes;
+                                            m_impl->audioOutputReadOffset += overflow;
                                             m_impl->audioDroppedBytes.fetch_add(static_cast<int64_t>(overflow), std::memory_order_relaxed);
                                             m_impl->audioBackpressureEvents.fetch_add(1, std::memory_order_relaxed);
                                             const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
                                             if (nowMs - m_impl->lastAudioBackpressureLogMs >= 1000) {
                                                 std::cout << "[RTSP] audio backlog overflow, dropped bytes="
-                                                          << overflow << " backlog=" << m_impl->audioOutputBacklog.size() << std::endl;
+                                                          << overflow << " backlog="
+                                                          << (m_impl->audioOutputBacklog.size() - m_impl->audioOutputReadOffset) << std::endl;
                                                 m_impl->lastAudioBackpressureLogMs = nowMs;
                                             }
                                         } else if (oldBacklogSize > 0) {

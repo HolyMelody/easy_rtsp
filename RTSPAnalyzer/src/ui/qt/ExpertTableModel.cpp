@@ -465,11 +465,13 @@ void ExpertTableModel::processBatchUpdates()
     bool visibleChanged = false;
     int newRowsStart = -1;
     int newRowsEnd = -1;
+    int afterRowCount = beforeRowCount;
+    int afterOffset = beforeOffset;
 
     if (m_isFiltering && m_manager) {
         const int totalCount = static_cast<int>(m_manager->count());
         const int startIdx = qMax(0, totalCount - static_cast<int>(pendingPackets.size()));
-        const int beforeCount = m_filteredIndices.size();
+        QVector<int> matchedIndices;
 
         for (int i = 0; i < static_cast<int>(pendingPackets.size()); ++i) {
             const int actualIdx = startIdx + i;
@@ -477,65 +479,70 @@ void ExpertTableModel::processBatchUpdates()
                 continue;
             }
             if (packetMatchesFilter(pendingPackets[static_cast<size_t>(i)], m_filterSrc, m_filterDst, m_filterProto, m_hideKeepAlive)) {
-                m_filteredIndices.append(actualIdx);
+                matchedIndices.append(actualIdx);
             }
         }
-        visibleChanged = (m_filteredIndices.size() != beforeCount);
+
+        if (!matchedIndices.isEmpty()) {
+            const int insertStart = m_filteredIndices.size();
+            const int insertEnd = insertStart + matchedIndices.size() - 1;
+            beginInsertRows(QModelIndex(), insertStart, insertEnd);
+            for (const int index : matchedIndices) {
+                m_filteredIndices.append(index);
+            }
+            endInsertRows();
+            visibleChanged = true;
+            newRowsStart = insertStart;
+            newRowsEnd = insertEnd;
+            afterRowCount = m_filteredIndices.size();
+        }
     } else {
-        // 非过滤模式：增量更新缓存
-        if (!pendingPackets.empty()) {
+        if (m_manager && !pendingPackets.empty()) {
             const int oldCacheSize = m_liveWindowCache.size();
             const int totalCount = static_cast<int>(m_manager->count());
             const int newOffset = qMax(0, totalCount - MAX_VISIBLE_ROWS);
 
-            // 检查是否需要重建（偏移变化）
             if (newOffset != m_liveWindowOffset) {
-                // 偏移变化，需要重建
-                rebuildLiveWindowCache();
+                QVector<PacketSummary> rebuiltCache;
+                const int visible = qMin(totalCount, MAX_VISIBLE_ROWS);
+                rebuiltCache.reserve(visible);
+                for (int i = 0; i < visible; ++i) {
+                    rebuiltCache.append(m_manager->getAt(newOffset + i));
+                }
+
+                beginResetModel();
+                m_liveWindowOffset = newOffset;
+                m_liveWindowCache = std::move(rebuiltCache);
+                endResetModel();
+
                 visibleChanged = true;
-                newRowsStart = 0;
+                newRowsStart = m_liveWindowCache.isEmpty() ? -1 : 0;
                 newRowsEnd = m_liveWindowCache.size() - 1;
+                afterRowCount = m_liveWindowCache.size();
+                afterOffset = m_liveWindowOffset;
             } else {
-                // 偏移不变，增量追加
                 const int newPacketsToAdd = qMin(static_cast<int>(pendingPackets.size()),
                                                   MAX_VISIBLE_ROWS - oldCacheSize);
                 if (newPacketsToAdd > 0) {
                     newRowsStart = oldCacheSize;
+                    newRowsEnd = oldCacheSize + newPacketsToAdd - 1;
+                    beginInsertRows(QModelIndex(), newRowsStart, newRowsEnd);
                     for (int i = 0; i < newPacketsToAdd; ++i) {
                         m_liveWindowCache.append(pendingPackets[static_cast<size_t>(i)]);
                     }
-                    newRowsEnd = m_liveWindowCache.size() - 1;
+                    endInsertRows();
                     visibleChanged = true;
+                    afterRowCount = m_liveWindowCache.size();
+                    afterOffset = m_liveWindowOffset;
                 }
             }
         }
     }
 
-    const int afterRowCount = rowCount();
-    const int afterOffset = visibleOffset();
-    const bool structureChanged = (afterRowCount != beforeRowCount);
-
-    if (structureChanged) {
-        // Use incremental insert/remove instead of full reset when possible
-        if (!m_isFiltering && m_liveWindowOffset == m_lastOffset && afterRowCount > beforeRowCount) {
-            // Normal append case: rows grew at the end
-            beginInsertRows(QModelIndex(), beforeRowCount, afterRowCount - 1);
-            endInsertRows();
-        } else if (!m_isFiltering && m_liveWindowOffset == m_lastOffset && afterRowCount < beforeRowCount) {
-            // Rows shrank
-            beginRemoveRows(QModelIndex(), afterRowCount, beforeRowCount - 1);
-            endRemoveRows();
-        } else {
-            // Offset changed or filtering — full reset unavoidable
-            beginResetModel();
-            endResetModel();
-        }
-    } else if (visibleChanged && afterRowCount > 0) {
-        // 只发出变化的行范围
+    if (visibleChanged && afterRowCount == beforeRowCount && afterRowCount > 0) {
         if (newRowsStart >= 0 && newRowsEnd >= 0) {
             emit dataChanged(index(newRowsStart, 0), index(newRowsEnd, columnCount() - 1));
         } else {
-            // 过滤模式或其他情况，发出全量
             emit dataChanged(index(0, 0), index(afterRowCount - 1, columnCount() - 1));
         }
     }
@@ -551,7 +558,7 @@ void ExpertTableModel::processBatchUpdates()
                  << "pendingBefore=" << static_cast<qulonglong>(pendingBefore)
                  << "pendingAfter=0"
                  << "visibleChanged=" << visibleChanged
-                 << "structureChanged=" << structureChanged
+                 << "structureChanged=" << (afterRowCount != beforeRowCount)
                  << "offsetDelta=" << (afterOffset - beforeOffset)
                  << "newRowsRange=[" << newRowsStart << "," << newRowsEnd << "]"
                  << "elapsedMs=" << timer.elapsed();

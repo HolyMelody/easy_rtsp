@@ -206,7 +206,7 @@ Forward path:
 - Packet updates may mark affected tabs dirty, but only the active dirty tab should run its view-local refresh callback.
 - Diagnostic frame ingestion must not be throttled by the render loop; UI repaint can downsample, but GOP detection and keyframe classification must see every decoded frame.
 - Audio analysis events should carry timing/stat fields only. Do not reuse the video preview signal path for compressed audio buffers, and do not require every audio frame to allocate a fresh PCM buffer before reaching analysis.
-- If a waveform helper is present, it should consume bounded PCM snapshots at a reduced UI cadence. Continuous device-output PCM should stay behind a small output backlog/drain path instead of becoming a per-frame queued UI payload.
+- If a waveform helper is present, it should consume bounded PCM snapshots at a reduced UI cadence. Continuous device-output PCM should stay behind a small output backlog/drain path instead of becoming a per-frame queued UI payload. Backlog draining should advance a read offset and compact only occasionally, not erase the vector prefix on every partial sink write.
 - Frame-expand mode should allow a higher zoom ceiling for inspection, and IDR frames should receive stronger visual emphasis than dependent frames when zoomed in.
 - Frame-expand mode should keep the frame number tag separate from the bottom health ribbon so the `#frame` marker never overlaps the `OK` / loss status text.
 
